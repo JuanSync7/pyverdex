@@ -5,8 +5,10 @@ summary: Checks that each reader of the coverage file reports "no data" for a fi
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
+import coverage
 import pytest
 
 from pyverdex.skills import contexts, edge_coverage
@@ -47,3 +49,51 @@ def test_edge_coverage_reports_no_coverage_for_an_unreadable_file(
 def test_coverage_totals_fail_for_an_unreadable_file(project: Path) -> None:
     result = adapters.coverage_totals(project, project / "src")
     assert result.returncode != 0
+
+
+_GOOD_SOURCE = "def helper():\n    return 1\n\ndef top():\n    return helper()\n"
+
+
+def _measured_project(root: Path) -> Path:
+    """A project whose ``.coverage`` is a real database with every line of
+    ``src/m.py`` recorded as run."""
+    src = root / "src"
+    src.mkdir()
+    module = src / "m.py"
+    module.write_text(_GOOD_SOURCE, encoding="utf-8")
+    data = coverage.CoverageData(basename=str(root / ".coverage"))
+    data.add_lines({str(module): [1, 2, 4, 5]})
+    data.write()
+    return root
+
+
+def test_the_measured_project_reads_as_covered(tmp_path: Path) -> None:
+    # The control: without it the two tests below could pass on a fixture that
+    # no reader accepts in the first place.
+    project = _measured_project(tmp_path)
+    assert adapters.coverage_totals(project, project / "src").returncode == 0
+    assert edge_coverage(project, project / "src")["have_coverage"] is True
+
+
+def test_readers_report_no_data_for_a_database_with_a_bad_setting(
+    tmp_path: Path,
+) -> None:
+    project = _measured_project(tmp_path)
+    with sqlite3.connect(project / ".coverage") as db:
+        changed = db.execute(
+            "update meta set value = 'x' where key = 'has_arcs'"
+        ).rowcount
+    db.close()
+    assert changed == 1
+    src = project / "src"
+    assert contexts.read_test_contexts(project, src) is None
+    assert edge_coverage(project, src)["have_coverage"] is False
+    assert adapters.coverage_totals(project, src).returncode != 0
+
+
+def test_readers_skip_a_source_file_python_cannot_decode(tmp_path: Path) -> None:
+    project = _measured_project(tmp_path)
+    src = project / "src"
+    (src / "bad.py").write_text("# coding: made_up_encoding\nx = 1\n", encoding="utf-8")
+    assert adapters.coverage_totals(project, src).returncode == 0
+    assert edge_coverage(project, src)["have_coverage"] is True

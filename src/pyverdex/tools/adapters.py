@@ -413,7 +413,9 @@ def coverage_totals(project_root: Path, source_root: Path) -> ToolResult:
     cov = coverage_lib.Coverage(data_file=str(Path(project_root) / ".coverage"))
     try:
         cov.load()
-    except coverage_lib.CoverageException as exc:  # NoDataError and friends
+    except (coverage_lib.CoverageException, ValueError) as exc:
+        # ValueError: coverage converts a setting stored in the file with
+        # int() and lets the error through when the value is not a number.
         return ToolResult(
             tool="coverage-totals", returncode=2, stderr=f"no coverage data: {exc}"
         )
@@ -439,12 +441,19 @@ def coverage_totals(project_root: Path, source_root: Path) -> ToolResult:
                 have_branch = True
                 tot_branches += numbers.n_branches
                 miss_branches += numbers.n_missing_branches
-        except (AttributeError, TypeError, coverage_lib.CoverageException):
+        except (
+            AttributeError,
+            TypeError,
+            SyntaxError,
+            coverage_lib.CoverageException,
+        ):
             # The private call changed shape or could not read the file: fall
-            # back to the public per-file API for lines only.
+            # back to the public per-file API for lines only. SyntaxError is
+            # what Python raises for an encoding line it does not know, before
+            # coverage gets to wrap it.
             try:
                 analysis = cov.analysis2(str(py))
-            except coverage_lib.CoverageException:
+            except (SyntaxError, coverage_lib.CoverageException):
                 continue
             exec_lines += len(analysis[1])
             miss_lines += len(analysis[3])
