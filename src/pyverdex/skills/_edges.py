@@ -1,4 +1,8 @@
-"""Function-to-function call-edge coverage (Phase F).
+"""
+title: Function call-edge coverage
+summary: Extracts internal function-to-function call edges with the AST and marks an edge exercised when any of its call-site lines ran.
+
+Function-to-function call-edge coverage (Phase F).
 
 The vendored ``coverage_analyzer --edges`` only maps *cross-package, module-to-
 module* edges — it cannot answer "which function calls which, and is that call

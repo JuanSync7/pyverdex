@@ -1,4 +1,9 @@
-"""Deterministic-tool adapter tests (no LLM, no network)."""
+"""
+title: Tool adapter tests
+summary: Checks the adapters over the vendored tools on a vendored tool's own source, with no LLM and no network.
+
+Deterministic-tool adapter tests (no LLM, no network).
+"""
 
 from __future__ import annotations
 

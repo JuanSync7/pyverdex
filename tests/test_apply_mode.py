@@ -1,4 +1,9 @@
-"""Apply-mode (loop-closure) + backend tests — hermetic, FakeBackend only."""
+"""
+title: Apply-mode and backend tests
+summary: Checks the apply-mode loop and the backend helpers using only the fake backend.
+
+Apply-mode (loop-closure) + backend tests — hermetic, FakeBackend only.
+"""
 
 from __future__ import annotations
 

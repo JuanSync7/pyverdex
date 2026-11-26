@@ -1,4 +1,8 @@
-"""Phase G — plumbing/contract locks for system (boundary) coverage + log-path.
+"""
+title: Boundary coverage plumbing tests
+summary: Checks that the audit graph fills the boundary and log-contract state keys and that an integrate-apply record joins to its boundary in the report.
+
+Phase G — plumbing/contract locks for system (boundary) coverage + log-path.
 
 The unit tests in test_report_builder.py exercise the pure join over synthetic
 state. These two tests lock the plumbing that join assumes:

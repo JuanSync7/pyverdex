@@ -1,4 +1,8 @@
-"""Configuration model for the pyverdex engine.
+"""
+title: Engine configuration model
+summary: Pydantic models for thresholds, per-stage enablement and gate mode, loop bounds, model choice and paths, loaded from YAML or the environment.
+
+Configuration model for the pyverdex engine.
 
 A single YAML (or env-overridable) config drives every threshold, which
 stages run, whether each gate is a blocking human approval or automatic, and
@@ -27,6 +31,7 @@ class GateMode(str, Enum):
 
 
 class StageName(str, Enum):
+    """Names of the engine stages: lint, fix, audit, generate, evaluate, integrate and report."""
     lint = "lint"
     fix = "fix"
     audit = "audit"
@@ -107,6 +112,7 @@ class Thresholds(BaseModel):
 
 
 class StageConfig(BaseModel):
+    """Per-stage settings: whether the stage runs and whether its gate is gated or automatic."""
     enabled: bool = True
     gate: GateMode = GateMode.gated
 
@@ -197,6 +203,7 @@ class AuditConfig(BaseModel):
 
 
 class LoopConfig(BaseModel):
+    """Bounds for the audit and generate loop: the maximum cycles and the gaps handled per cycle, each at least one."""
     max_cycles: int = 3  # audit→generate→audit loop bound
     max_gaps_per_cycle: int = 10
 
@@ -209,6 +216,7 @@ class LoopConfig(BaseModel):
 
 
 class PathsConfig(BaseModel):
+    """Locations of the source root, test root, state directory, report directory and checkpoint database, relative to the project root."""
     source_root: str = "src"
     test_root: str = "tests"
     state_dir: str = "project/coverage/state"

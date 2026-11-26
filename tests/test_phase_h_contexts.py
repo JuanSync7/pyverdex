@@ -1,4 +1,8 @@
-"""Phase H1 — per-test dynamic contexts: collection, attribution, verdicts.
+"""
+title: Dynamic context tests
+summary: Checks context collection, test attribution to boundaries and the covered, executed-only and uncovered verdicts.
+
+Phase H1 — per-test dynamic contexts: collection, attribution, verdicts.
 
 Three layers are locked here:
 
@@ -22,7 +26,7 @@ from pathlib import Path
 from pyverdex.config import Config
 from pyverdex.models import DimensionStatus
 from pyverdex.report.builder import build_unified_report
-from pyverdex.skills import _contexts
+from pyverdex.skills import contexts as _contexts
 from pyverdex.skills.audit import build_audit_graph
 from pyverdex.tools import adapters
 from pyverdex.tools.adapters import _contexts_rcfile, _target_run_options

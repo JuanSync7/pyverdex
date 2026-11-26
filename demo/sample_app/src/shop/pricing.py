@@ -1,4 +1,9 @@
-"""Pure pricing logic with tiered discount branches (partially tested)."""
+"""
+title: Tiered pricing
+summary: Computes the spend-tier discount and the final price, as pure functions with several branches.
+
+Pure pricing logic with tiered discount branches (partially tested).
+"""
 
 
 def tier_discount(total: float) -> float:

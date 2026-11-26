@@ -1,3 +1,8 @@
+"""
+title: Inventory tests
+summary: Covers a successful stock reservation in the demo shop app.
+"""
+
 from shop.inventory import reserve
 
 

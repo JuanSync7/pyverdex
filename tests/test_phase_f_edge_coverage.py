@@ -1,4 +1,8 @@
-"""Phase F — function-to-function call-edge coverage.
+"""
+title: Edge coverage tests
+summary: Checks extraction of internal call edges and that an edge counts as exercised only when a call-site line ran.
+
+Phase F — function-to-function call-edge coverage.
 
 Denominator = statically-resolvable internal call edges (caller fn -> callee
 top-level fn in the source tree); numerator = call-site-covered (an edge is
@@ -10,7 +14,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from pyverdex.config import Config
-from pyverdex.skills._edges import (
+from pyverdex.skills import (
     build_function_edges,
     compute_edge_coverage,
     edge_coverage,

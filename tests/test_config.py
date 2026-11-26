@@ -1,3 +1,8 @@
+"""
+title: Config tests
+summary: Checks the default thresholds and loop bounds and the tier classification and line targets.
+"""
+
 from __future__ import annotations
 
 from pathlib import Path

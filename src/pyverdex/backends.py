@@ -1,4 +1,8 @@
-"""Pluggable LLM backends for the judgment nodes, with cross-call memory.
+"""
+title: LLM backends for the judgment nodes
+summary: Defines the LLMBackend interface with retry, an Anthropic API backend, a headless Claude Code backend that resumes one session, a fake backend for tests, and the factory that picks one from config.
+
+Pluggable LLM backends for the judgment nodes, with cross-call memory.
 
 Two real backends:
 
@@ -32,6 +36,7 @@ from .config import Config, ModelConfig
 
 
 class LLMBackend(ABC):
+    """Abstract LLM backend with shared retry and backoff; subclasses implement one call and keep memory across calls."""
     name: str = "abstract"
 
     # diagnostics
@@ -70,6 +75,7 @@ class LLMBackend(ABC):
 
 
 class AnthropicBackend(LLMBackend):
+    """Backend that calls the Anthropic API through langchain-anthropic and keeps a running message history."""
     name = "anthropic"
 
     def __init__(self, mc: ModelConfig) -> None:
@@ -106,6 +112,7 @@ class AnthropicBackend(LLMBackend):
 
 
 class ClaudeCodeBackend(LLMBackend):
+    """Backend that runs the local claude CLI headless and resumes its session so later calls see earlier ones."""
     name = "claude-code"
 
     def __init__(self, mc: ModelConfig, *, timeout: float = 600.0) -> None:
@@ -156,6 +163,7 @@ class FakeBackend(LLMBackend):
 
 
 def backend_available(config: Config) -> bool:
+    """Return True when the configured model provider can be used: an API key, the claude binary, or the fake provider."""
     provider = config.model.provider
     if provider == "anthropic":
         return bool(os.environ.get("ANTHROPIC_API_KEY"))

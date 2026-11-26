@@ -1,4 +1,8 @@
-"""Phase E — breadth groundwork: semantic (import/AST) boundary detection that
+"""
+title: Framework detection tests
+summary: Checks import-based boundary detection against the filename heuristic and the Runner protocol over pytest.
+
+Phase E — breadth groundwork: semantic (import/AST) boundary detection that
 replaces the filename heuristic, and the Runner protocol seam over pytest."""
 
 from __future__ import annotations
@@ -9,7 +13,7 @@ import pytest
 
 from pyverdex.config import Config, GateMode, StageConfig, StageName
 from pyverdex.models import LifecyclePattern
-from pyverdex.skills._detect import detect_boundary, detect_framework
+from pyverdex.skills import detect_boundary, detect_framework
 from pyverdex.skills.evaluate import (
     _category,
     _classify,
@@ -240,7 +244,7 @@ def test_collect_coverage_delegates_to_runner(tmp_path):
 
 
 def test_green_run_delegates_to_runner(tmp_path):
-    from pyverdex.skills._testrun import green_run
+    from pyverdex.skills import green_run
     fake = _RecordingRunner()
     passed, out = green_run(tmp_path, tmp_path / "t.py", runner=fake)
     assert fake.calls == ["green"] and passed is True and out == "ok"

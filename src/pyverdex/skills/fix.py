@@ -1,4 +1,8 @@
-"""`fix` subgraph — remediate lint findings (deterministic + optional LLM).
+"""
+title: Fix subgraph
+summary: Runs ruff --fix, re-checks lint, and when a model is configured asks it for a remediation plan for what remains, behind a gate.
+
+`fix` subgraph — remediate lint findings (deterministic + optional LLM).
 
 Mirrors test-fix: the deterministic, always-safe part is ``ruff --fix``
 (re-verified by re-running the linter). Anything ruff can't auto-fix
@@ -23,6 +27,7 @@ from ._gates import human_gate
 
 
 def build_fix_graph(config: Config, backend: LLMBackend | None = None):
+    """Build the fix stage subgraph, optionally with an LLM backend for the remediation plan."""
     def ruff_fix(state: EngineState) -> dict:
         source = Path(state["source_root"])
         proc = subprocess.run(

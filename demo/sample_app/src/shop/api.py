@@ -1,4 +1,9 @@
-"""Checkout boundary: reads os.environ + json (a runtime-exposed function)."""
+"""
+title: Checkout boundary
+summary: Parses a checkout request, prices it and reserves stock, and reads the environment and JSON as a runtime boundary.
+
+Checkout boundary: reads os.environ + json (a runtime-exposed function).
+"""
 
 import json
 import os

@@ -1,4 +1,8 @@
-"""`generate` subgraph — author tests for audit gaps under gates (apply-mode).
+"""
+title: Generate subgraph
+summary: Asks an LLM to author one test per below-target gap, gates it, and in apply mode writes, validates, green-runs and mutation-checks each test.
+
+`generate` subgraph — author tests for audit gaps under gates (apply-mode).
 
 Flow: ``[SELECT] -> [AUTHOR] -> [GATE] -> [APPLY]``.
 
@@ -74,6 +78,7 @@ def _module_file(source_root: Path, dotted: str) -> Path:
 
 
 def build_generate_graph(config: Config, backend: LLMBackend | None = None):
+    """Build the generate stage subgraph, optionally with an LLM backend, bounded by the loop and generate config."""
     max_gaps = config.loop.max_gaps_per_cycle
     gen = config.generate
     kill_target = config.thresholds.mutation_kill_rate

@@ -1,4 +1,8 @@
-"""Build the unified, multi-dimensional coverage report from engine state.
+"""
+title: Unified coverage report builder
+summary: Merges line, branch, edge, mutation, assertion-quality and boundary data from the engine state into one per-function report with dimension rollups and an overall verdict, and writes it as JSON and HTML.
+
+Build the unified, multi-dimensional coverage report from engine state.
 
 This is the "proper test coverage" output: it merges every dimension that has
 real data — line (coverage.py), branch (branch_mapper), edge/call-graph
@@ -34,6 +38,7 @@ def _key(module: str, fn: str) -> str:
 
 
 def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageReport:
+    """Build the UnifiedCoverageReport from the engine state using the configured thresholds."""
     thresholds = config.thresholds
     coverage = state.get("coverage_report") or {}
     edges_data = state.get("edge_report") or {}
@@ -518,6 +523,7 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
 
 
 def render_html(report: UnifiedCoverageReport) -> str:
+    """Render a UnifiedCoverageReport to an HTML string with the report template."""
     env = Environment(
         loader=FileSystemLoader(str(_TEMPLATES)),
         autoescape=select_autoescape(["html"]),
@@ -526,6 +532,7 @@ def render_html(report: UnifiedCoverageReport) -> str:
 
 
 def write_report(report: UnifiedCoverageReport, report_dir: Path) -> dict[str, str]:
+    """Write the report as coverage-report.json and coverage-report.html in a directory and return both paths."""
     report_dir.mkdir(parents=True, exist_ok=True)
     json_path = report_dir / "coverage-report.json"
     html_path = report_dir / "coverage-report.html"

@@ -1,4 +1,8 @@
-"""Human-in-the-loop gate helper.
+"""
+title: Human gate helper
+summary: Raises a LangGraph interrupt when a stage is gated and passes through when it is automatic, reading the resume decision.
+
+Human-in-the-loop gate helper.
 
 A gate is a LangGraph ``interrupt()`` that fires only when the stage's
 configured :class:`~pyverdex.config.GateMode` is ``gated``. When ``auto``,

@@ -1,3 +1,8 @@
+"""
+title: Pricing tests
+summary: Covers the low discount tiers and the non-VIP final price in the demo shop app.
+"""
+
 from shop.pricing import final_price, tier_discount
 
 

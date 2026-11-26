@@ -1,4 +1,8 @@
-"""Phase B resilience: backend retries, config validation, the weak-test
+"""
+title: Backend resilience tests
+summary: Checks backend retries, config validation, the weak-test pre-screen, and that integrate isolates one candidate's backend failure.
+
+Phase B resilience: backend retries, config validation, the weak-test
 pre-screen, and integrate isolating a per-candidate backend failure."""
 
 from __future__ import annotations

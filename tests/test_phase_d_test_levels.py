@@ -1,4 +1,8 @@
-"""Phase D — test-level taxonomy: the TestLevel enum, --level → stage selection,
+"""
+title: Test level tests
+summary: Checks the TestLevel enum, level-to-stage selection, per-stage level tagging and the audit import-smoke sweep.
+
+Phase D — test-level taxonomy: the TestLevel enum, --level → stage selection,
 per-stage level tagging (generate=unit, integrate=integration), and the audit
 import-smoke sweep. Hermetic (FakeBackend; flakiness stubbed by conftest)."""
 

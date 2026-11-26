@@ -1,4 +1,8 @@
-"""Top-level engine graph: wires the skill subgraphs into one StateGraph.
+"""
+title: Top-level engine graph
+summary: Wires the lint, fix, audit, generate, evaluate, integrate and report subgraphs into one LangGraph graph and builds its initial state and checkpointer.
+
+Top-level engine graph: wires the skill subgraphs into one StateGraph.
 
 Flow (stages present only when enabled in config; audit + report always):
 
@@ -39,6 +43,7 @@ def _post_audit_entry(config: Config) -> str:
 
 
 def build_engine(config: Config, checkpointer=None, backend=None):
+    """Wire the enabled stage subgraphs into the engine graph and compile it with an optional checkpointer and a backend shared by the judgment nodes."""
     g = StateGraph(EngineState)
 
     # One memory-carrying LLM backend per run, shared across judgment nodes.
@@ -118,6 +123,7 @@ def make_checkpointer(config: Config):
 
 
 def initial_state(config: Config) -> EngineState:
+    """Return the starting EngineState for a run, with the project paths from the config and empty accumulators."""
     return EngineState(
         project_root=str(config.root),
         source_root=str(config.abs_source_root),

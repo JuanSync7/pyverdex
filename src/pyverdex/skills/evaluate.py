@@ -1,4 +1,8 @@
-"""`evaluate` subgraph — decide what needs real integration (deterministic).
+"""
+title: Evaluate subgraph
+summary: Classifies boundary gaps, scores each candidate by tier weight, risk weight and coverage gap, and picks a lifecycle pattern to rank integration strategies.
+
+`evaluate` subgraph — decide what needs real integration (deterministic).
 
 Mirrors test-evaluate: classify boundaries, score mock-replacement value with
 ``score = tier_weight * risk_weight * coverage_gap``, and pick a lifecycle
@@ -52,6 +56,7 @@ def _classify_category(module: str, source_root: Path) -> str:
 
 
 def build_evaluate_graph(config: Config):
+    """Build the evaluate stage subgraph that turns boundary gaps into ranked integration strategies."""
     def classify(state: EngineState) -> dict:
         gap_report = state.get("audit_gap_report") or {}
         source_root = Path(state["source_root"])

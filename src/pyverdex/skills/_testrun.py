@@ -1,4 +1,8 @@
-"""Shared test-execution helpers for the apply paths (generate + integrate).
+"""
+title: Test execution helpers
+summary: Parses an authored test, runs it green under pytest and checks it for flakiness, for the generate and integrate apply paths.
+
+Shared test-execution helpers for the apply paths (generate + integrate).
 
 These run an authored test file against the target project — parse it, green-run
 it under pytest, and flakiness-check it. No LLM is involved: this is the
@@ -24,6 +28,7 @@ def test_path(test_root: Path, subdir: str, module: str, fn: str) -> Path:
 
 
 def valid_python(code: str) -> bool:
+    """Return True when the code parses as Python, False on a SyntaxError."""
     try:
         ast.parse(code)
         return True

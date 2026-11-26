@@ -1,4 +1,8 @@
-"""Load vendored SKILL.md / rules / protocol docs and compose system prompts.
+"""
+title: Skill knowledge loader
+summary: Reads the vendored SKILL.md, rule and protocol documents and composes the system prompt each judgment node receives.
+
+Load vendored SKILL.md / rules / protocol docs and compose system prompts.
 
 The original juansync-synapse skills *are* flowcharts-as-markdown with rule
 files. Each LLM node in the engine is given a system prompt distilled from the
@@ -67,6 +71,7 @@ def load_protocol(name: str) -> str:
 
 @lru_cache(maxsize=None)
 def load_tool_doc(tool: str) -> str:
+    """Return the text of the vendored documentation file for the named tool."""
     return _read(TOOLS_DIR / f"{tool}.md")
 
 

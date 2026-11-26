@@ -1,4 +1,8 @@
-"""The LangGraph engine state.
+"""
+title: Engine state
+summary: Defines the LangGraph state as a partial-update TypedDict whose log and errors accumulate and whose other keys are last-write-wins.
+
+The LangGraph engine state.
 
 A ``TypedDict`` (total=False) so every node returns a partial update that
 LangGraph merges in. ``log`` and ``errors`` accumulate across nodes via an
@@ -33,6 +37,7 @@ def _accumulate(left: list[str], right: list[str]) -> list[str]:
 
 class EngineState(TypedDict, total=False):
     # --- inputs / context -------------------------------------------------
+    """State passed between engine nodes: project paths, per-stage report payloads as plain dicts, loop bookkeeping, and the accumulating log and errors."""
     project_root: str
     source_root: str
     test_root: str

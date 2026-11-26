@@ -1,4 +1,8 @@
-"""Generic adapter: point pyverdex at any pytest project and get a Config.
+"""
+title: Project discovery
+summary: Turns a target directory into a Config by reading .pyverdex.yaml or pyproject.toml, or by detecting the source and test layout, and lists the files found.
+
+Generic adapter: point pyverdex at any pytest project and get a Config.
 
 Resolution order for a target directory:
 
@@ -35,6 +39,7 @@ def _iter_py(root: Path):
 
 
 def detect_test_root(root: Path) -> str:
+    """Return the tests directory name: tests or test if present, else the shallowest directory holding test files."""
     for name in ("tests", "test"):
         if (root / name).is_dir():
             return name
@@ -51,6 +56,7 @@ def detect_test_root(root: Path) -> str:
 
 
 def detect_source_root(root: Path, test_root: str) -> str:
+    """Return the source directory name: src if present, else the single top-level importable package, else the project root."""
     if (root / "src").is_dir():
         return "src"
     # a single top-level importable package (has __init__.py), excluding tests
@@ -77,6 +83,7 @@ def _pyproject_overrides(root: Path) -> dict[str, Any]:
 
 
 def discover_config(path: str | Path, **overrides: Any) -> Config:
+    """Build a Config for a project directory from its explicit config or detected layout, with keyword overrides applied; raise NotADirectoryError if the path is not a directory."""
     root = Path(path).resolve()
     if not root.is_dir():
         raise NotADirectoryError(f"not a directory: {root}")

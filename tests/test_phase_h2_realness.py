@@ -1,4 +1,8 @@
-"""Phase H2 — test-realness tiers: classifier, grading, degrade paths.
+"""
+title: Test realness tier tests
+summary: Checks the realness classifier, grading and the paths that degrade without contexts.
+
+Phase H2 — test-realness tiers: classifier, grading, degrade paths.
 
 Locks the review-hardened rules: only dependency-replacing signals set a tier
 (control signals like freezegun NEVER demote), tier = lowest rung touched,
@@ -13,7 +17,7 @@ from pathlib import Path
 from pyverdex.config import Config
 from pyverdex.models import DimensionStatus
 from pyverdex.report.builder import build_unified_report
-from pyverdex.skills import _realness
+from pyverdex.skills import realness as _realness
 from pyverdex.skills.audit import build_audit_graph
 
 

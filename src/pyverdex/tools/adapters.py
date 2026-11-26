@@ -1,4 +1,8 @@
-"""Typed adapters over the vendored deterministic tools.
+"""
+title: Vendored tool adapters
+summary: Runs each vendored tool as a subprocess module, parses its JSON output into a ToolResult, and provides the coverage and test-running helpers.
+
+Typed adapters over the vendored deterministic tools.
 
 Each adapter shells out to one vendored tool via ``python -m
 pyverdex.tools.vendored.<tool>.<tool>`` (so the tools' relative imports keep
@@ -274,6 +278,7 @@ def run_lint(
     exclude: Optional[list[str]] = None,
     timeout: float = 900.0,
 ) -> ToolResult:
+    """Run the lint reporter over a source root, optionally limited to some tools or excluding paths."""
     args = [str(source_root)]
     if tools:
         args += ["--tools", tools]
@@ -283,6 +288,7 @@ def run_lint(
 
 
 def run_secret_scan(file_path: Path, *, timeout: float = 120.0) -> ToolResult:
+    """Run the secret scanner on one file and return its JSON result."""
     return _run_module(
         "secret_scanner.secret_scanner",
         [str(file_path), "--format", "json"],
@@ -508,6 +514,7 @@ def run_branch_map(
     include_private: bool = False,
     timeout: float = 600.0,
 ) -> ToolResult:
+    """Run the branch mapper over a source root, optionally for one module or function."""
     args = [str(source_root)]
     if module:
         args += ["--module", module]
@@ -524,6 +531,7 @@ def run_boundary(
     include_internals: bool = False,
     timeout: float = 600.0,
 ) -> ToolResult:
+    """Run the boundary classifier over a source root, optionally including internal functions."""
     args = [str(source_root)]
     if include_internals:
         args.append("--include-internals")
@@ -537,6 +545,7 @@ def run_log_contract(
     ignore_patterns: Optional[str] = None,
     timeout: float = 600.0,
 ) -> ToolResult:
+    """Run the log contract validator over a source root with an optional policy file and ignore patterns."""
     args = [str(source_root)]
     if policy:
         args += ["--policy", str(policy)]
@@ -559,6 +568,7 @@ def run_assertion_quality(
     min_assertions: int = 2,
     timeout: float = 600.0,
 ) -> ToolResult:
+    """Run the assertion-quality tool over a test root with a score threshold and a minimum assertion count."""
     return _run_module(
         "assertion_quality.assertion_quality",
         [str(test_root), "--threshold", str(threshold),
@@ -577,6 +587,7 @@ def run_mutation(
     timeout: float = 1800.0,
     cwd: Optional[Path] = None,
 ) -> ToolResult:
+    """Run the mutation runner on a module, optionally one function, with a test command and time limits."""
     args = [str(module_path), "--test-cmd", test_cmd,
             "--max-lines", str(max_lines), "--timeout", str(timeout_per_mutant)]
     if function:
@@ -611,6 +622,7 @@ def run_hypothesis_strategies(
     public_only: bool = False,
     timeout: float = 600.0,
 ) -> ToolResult:
+    """Run the Hypothesis strategy generator over a source root, optionally for one module or function."""
     args = [str(source_root)]
     if module:
         args += ["--module", module]

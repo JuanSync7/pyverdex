@@ -1,4 +1,8 @@
-"""LLM client factory for the judgment nodes.
+"""
+title: LLM client factory
+summary: Builds and caches the chat client and offers plain and structured completion helpers for the judgment nodes.
+
+LLM client factory for the judgment nodes.
 
 The deterministic nodes (lint/audit/measurement) never touch this. Only the
 authoring/judgment nodes — fix, generate, evaluate-rationale, integrate —
@@ -38,6 +42,7 @@ def _build(provider: str, model: str, temperature: float, max_tokens: int):
 
 
 def get_chat(mc: ModelConfig):
+    """Return the cached chat client for a ModelConfig; raise ValueError for an unsupported provider."""
     return _build(mc.provider, mc.model, mc.temperature, mc.max_tokens)
 
 

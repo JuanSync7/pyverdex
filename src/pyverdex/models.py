@@ -1,4 +1,8 @@
-"""Cross-stage pydantic contracts for the pyverdex verification engine.
+"""
+title: Cross-stage data models
+summary: Pydantic contracts for engine artifacts passed between stages and for the unified multi-dimensional coverage report.
+
+Cross-stage pydantic contracts for the pyverdex verification engine.
 
 Two groups of models live here:
 
@@ -30,12 +34,14 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class BoundaryTier(str, Enum):
+    """How a function is exposed as a boundary: runtime, logical or internal."""
     runtime = "runtime"
     logical = "logical"
     internal = "internal"
 
 
 class BoundaryCategory(str, Enum):
+    """The kind of external system a boundary talks to: db, api, queue, file or cli."""
     db = "db"
     api = "api"
     queue = "queue"
@@ -44,6 +50,7 @@ class BoundaryCategory(str, Enum):
 
 
 class LifecyclePattern(str, Enum):
+    """How a real-service test sets up and tears down its dependency, such as transaction rollback, vcrpy or tmp_path."""
     transaction_rollback = "transaction-rollback"
     schema_per_test = "schema-per-test"
     vcrpy = "vcrpy"
@@ -56,6 +63,7 @@ class LifecyclePattern(str, Enum):
 
 
 class ExclusionReason(str, Enum):
+    """Why a mock-replacement candidate was left out of the integration plan."""
     low_marginal_gain = "low-marginal-gain"
     low_failure_mode_risk = "low-failure-mode-risk"
     cost_exceeds_budget = "cost-exceeds-budget"
@@ -90,6 +98,7 @@ class TestLevel(str, Enum):
 
 
 class BoundarySummary(BaseModel):
+    """Counts and name lists of the runtime, logical and internal boundary functions found."""
     model_config = ConfigDict(extra="forbid")
 
     runtime_count: int = Field(default=0, ge=0)
@@ -101,6 +110,7 @@ class BoundarySummary(BaseModel):
 
 
 class ReplacementCandidate(BaseModel):
+    """A ranked mock that a real-service test could replace, with its boundary function, tier, category and risk."""
     model_config = ConfigDict(extra="forbid")
 
     rank: int = Field(ge=1)
@@ -119,6 +129,7 @@ class ReplacementCandidate(BaseModel):
 
 
 class ExcludedCandidate(BaseModel):
+    """A candidate left out of the plan, with the reason it was excluded."""
     model_config = ConfigDict(extra="forbid")
 
     candidate: str
@@ -126,6 +137,7 @@ class ExcludedCandidate(BaseModel):
 
 
 class OverMockingWarning(BaseModel):
+    """A test that mocks an internal function, naming the mock target, the test file and the function."""
     model_config = ConfigDict(extra="forbid")
 
     mock_target: str
@@ -157,6 +169,7 @@ class IntegrationStrategy(BaseModel):
 
 
 class ModuleCoverage(BaseModel):
+    """Per-module integration-test status: whether mocked or real integration tests exist, its criticality and source hash."""
     model_config = ConfigDict(extra="forbid")
 
     module_path: str
@@ -214,6 +227,7 @@ class CoverageState(BaseModel):
 
 
 class DimensionStatus(str, Enum):
+    """Verdict of one coverage dimension: pass, warn, fail, not_run or unknown."""
     passed = "pass"
     warn = "warn"
     failed = "fail"
@@ -251,12 +265,14 @@ class FunctionCoverage(BaseModel):
 
 
 class EdgeRecord(BaseModel):
+    """One call edge between modules, with the line of the call site when known."""
     caller_module: str
     callee_module: str
     call_site_line: Optional[int] = None
 
 
 class TestQualityRecord(BaseModel):
+    """Assertion-quality result for one test: its score, assertion count and issues."""
     test_id: str
     score: float
     assertion_count: int = 0
@@ -264,6 +280,7 @@ class TestQualityRecord(BaseModel):
 
 
 class DimensionRollup(BaseModel):
+    """Summary of one coverage dimension: name, status, headline and detail."""
     name: str
     status: DimensionStatus
     headline: str

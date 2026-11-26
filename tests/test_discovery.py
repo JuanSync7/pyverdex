@@ -1,3 +1,8 @@
+"""
+title: Discovery tests
+summary: Checks source and test root detection for the src and flat layouts, explicit YAML config, and the demo project.
+"""
+
 from __future__ import annotations
 
 from pathlib import Path

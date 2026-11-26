@@ -1,4 +1,8 @@
-"""A pty-backed web terminal bridged over a WebSocket.
+"""
+title: Web terminal over WebSocket
+summary: Forks an interactive shell on a pty in the project directory and relays keystrokes, resize messages and shell output over a WebSocket.
+
+A pty-backed web terminal bridged over a WebSocket.
 
 Spawns an interactive shell in the project directory so you can run pytest /
 ``pyverdex run`` straight from the browser. The client (xterm.js) sends raw
@@ -30,6 +34,7 @@ def _set_winsize(fd: int, rows: int, cols: int) -> None:
 
 
 async def pty_terminal(ws: WebSocket, cwd: str, *, shell: Optional[str] = None) -> None:
+    """Accept the WebSocket, start a shell in cwd on a pty, and bridge input and output until either side closes."""
     shell = shell or os.environ.get("SHELL", "/bin/bash")
     await ws.accept()
 

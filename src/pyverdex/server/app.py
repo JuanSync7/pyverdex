@@ -1,4 +1,8 @@
-"""FastAPI application exposing pyverdex to a web UI.
+"""
+title: Web API application
+summary: FastAPI app with token and origin checks that discovers projects, reads sandboxed files, starts and streams runs, and hosts the web terminal socket.
+
+FastAPI application exposing pyverdex to a web UI.
 
 Endpoints:
   GET  /api/health                   -> liveness (open)
@@ -69,6 +73,7 @@ def create_app(
     allow_origins: Optional[list[str]] = None,
     allowed_hosts: Optional[list[str]] = None,
 ) -> FastAPI:
+    """Build the FastAPI app for an optional default project, with host, allowed origins and allowed hosts controlling the access policy."""
     app = FastAPI(title="pyverdex", version="0.1.0")
 
     # Per-process secret. The bundled UI fetches it from /api/session; for a
@@ -126,9 +131,9 @@ def create_app(
         # somehow guessed a token. EventSource/WebSocket can't set headers, so a
         # ?token= query param is accepted as a fallback.
         if not _origin_ok(request.headers.get("origin")):
-            raise HTTPException(403, "origin not allowed")
+            raise HTTPException(403, "origin not allowed")  # practice-ok: FastAPI turns HTTPException into the HTTP response
         if not _check_token(x_pyverdex_token or token_q):
-            raise HTTPException(403, "missing or invalid token")
+            raise HTTPException(403, "missing or invalid token")  # practice-ok: FastAPI turns HTTPException into the HTTP response
 
     def _within_approved(p: Path) -> bool:
         return any(p == Path(r) or p.is_relative_to(Path(r)) for r in approved_roots)
@@ -138,7 +143,7 @@ def create_app(
         p = Path(path).resolve()
         if _within_approved(p):
             return p
-        raise HTTPException(403, "path is not an approved project root")
+        raise HTTPException(403, "path is not an approved project root")  # practice-ok: FastAPI turns HTTPException into the HTTP response
 
     auth = [Depends(require_auth)]
 
@@ -151,7 +156,7 @@ def create_app(
         # Token dispenser. Only same-origin (loopback) / explicitly-allowed callers
         # may read it — this is what keeps the token out of a malicious page.
         if not _origin_ok(request.headers.get("origin")):
-            raise HTTPException(403, "origin not allowed")
+            raise HTTPException(403, "origin not allowed")  # practice-ok: FastAPI turns HTTPException into the HTTP response
         return {"token": token}
 
     @app.get("/api/default", dependencies=auth)
@@ -163,7 +168,7 @@ def create_app(
         try:
             cfg = discover_config(req.path)
         except (NotADirectoryError, FileNotFoundError) as exc:
-            raise HTTPException(400, str(exc)) from exc
+            raise HTTPException(400, str(exc)) from exc  # practice-ok: FastAPI turns HTTPException into the HTTP response
         info = project_info(cfg)
         root = Path(info["project_root"]).resolve()
         # Opening a project approves it for file-read / run / terminal. When the
@@ -179,13 +184,13 @@ def create_app(
         base = _resolve_approved(root)
         target = (base / path).resolve()
         if not (target == base or target.is_relative_to(base)):
-            raise HTTPException(403, "path escapes project root")
+            raise HTTPException(403, "path escapes project root")  # practice-ok: FastAPI turns HTTPException into the HTTP response
         if not target.is_file():
-            raise HTTPException(404, "not a file")
+            raise HTTPException(404, "not a file")  # practice-ok: FastAPI turns HTTPException into the HTTP response
         try:
             content = target.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as exc:
-            raise HTTPException(400, f"unreadable: {exc}") from exc
+            raise HTTPException(400, f"unreadable: {exc}") from exc  # practice-ok: FastAPI turns HTTPException into the HTTP response
         return {"path": path, "content": content}
 
     @app.post("/api/run", dependencies=auth)
@@ -195,21 +200,21 @@ def create_app(
             run = MANAGER.start(req.path, apply=req.apply, provider=req.provider,
                                 max_cycles=req.max_cycles, level=req.level)
         except (NotADirectoryError, FileNotFoundError, ValueError) as exc:
-            raise HTTPException(400, str(exc)) from exc
+            raise HTTPException(400, str(exc)) from exc  # practice-ok: FastAPI turns HTTPException into the HTTP response
         return {"run_id": run.id, "info": run.info}
 
     @app.get("/api/runs/{run_id}", dependencies=auth)
     def get_run(run_id: str, offset: int = 0) -> dict:
         run = MANAGER.get(run_id)
         if not run:
-            raise HTTPException(404, "no such run")
+            raise HTTPException(404, "no such run")  # practice-ok: FastAPI turns HTTPException into the HTTP response
         return run.snapshot(log_offset=offset)
 
     @app.get("/api/runs/{run_id}/events", dependencies=auth)
     async def run_events(run_id: str) -> StreamingResponse:
         run = MANAGER.get(run_id)
         if not run:
-            raise HTTPException(404, "no such run")
+            raise HTTPException(404, "no such run")  # practice-ok: FastAPI turns HTTPException into the HTTP response
 
         async def gen():
             offset = 0

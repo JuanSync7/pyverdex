@@ -1,4 +1,8 @@
-"""Adapter test: whole-codebase coverage totals from a real coverage run.
+"""
+title: Coverage totals tests
+summary: Checks whole-codebase coverage totals from a real run on the sample project, and the result when there is no coverage data.
+
+Adapter test: whole-codebase coverage totals from a real coverage run.
 
 Exercises ``collect_coverage`` (with ``--branch``) and ``coverage_totals`` against
 the sample project, and the graceful-degradation path when there is no data.

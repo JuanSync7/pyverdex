@@ -1,4 +1,8 @@
-"""Per-test coverage contexts + boundary test-attribution (Phase H).
+"""
+title: Per-test coverage contexts
+summary: Reads which test executed each line from the coverage data and joins that onto detected boundaries to attribute tests to them.
+
+Per-test coverage contexts + boundary test-attribution (Phase H).
 
 Phase G could only credit a boundary with tests the *engine* wrote; every
 hand-written test was invisible to the system dimension. coverage.py **dynamic

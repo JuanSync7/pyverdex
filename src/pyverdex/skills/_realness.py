@@ -1,4 +1,8 @@
-"""Static test-realness classifier (Phase H2).
+"""
+title: Test realness classifier
+summary: Tiers each test as mock, fake or real from the dependency-replacing signals it uses, so boundary coverage can be graded by how real its tests are.
+
+Static test-realness classifier (Phase H2).
 
 Phase H1 made the system dimension count every test that exercises a boundary;
 this module answers the follow-up question the report couldn't: *what kind of

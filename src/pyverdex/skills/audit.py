@@ -1,4 +1,8 @@
-"""`audit` subgraph — the multi-dimensional measurement core (deterministic).
+"""
+title: Audit subgraph
+summary: Collects coverage and snapshots line, edge, branch, boundary, assertion-quality and log-path data, scores gaps against targets, and emits the audit gap report.
+
+`audit` subgraph — the multi-dimensional measurement core (deterministic).
 
 Mirrors the test-audit SKILL.md flowchart, condensed to the dimensions that
 have a *real* vendored tool behind them:
@@ -34,6 +38,7 @@ from . import _contexts, _edges, _realness
 
 
 def build_audit_graph(config: Config):
+    """Build the audit stage subgraph that measures coverage and emits the gap report, using the configured thresholds."""
     thresholds = config.thresholds
 
     def collect(state: EngineState) -> dict:

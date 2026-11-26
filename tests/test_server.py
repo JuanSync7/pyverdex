@@ -1,4 +1,8 @@
-"""FastAPI server tests via the in-process TestClient (deterministic run).
+"""
+title: Web server tests
+summary: Checks the server through the in-process test client: the session token, origin policy, sandboxed file reads, and WebSocket rejection before a shell starts.
+
+FastAPI server tests via the in-process TestClient (deterministic run).
 
 Covers the auth hardening: per-process token, loopback-origin policy, the
 origin-gated token dispenser, sandboxed file reads pinned to approved roots, and

@@ -1,4 +1,9 @@
-"""`report` subgraph — assemble + persist the unified coverage report."""
+"""
+title: Report subgraph
+summary: Builds the unified coverage report from the engine state and writes it to the report directory.
+
+`report` subgraph — assemble + persist the unified coverage report.
+"""
 
 from __future__ import annotations
 
@@ -11,6 +16,7 @@ from ..state import EngineState
 
 
 def build_report_graph(config: Config):
+    """Build the report stage subgraph that assembles and saves the unified coverage report."""
     def assemble(state: EngineState) -> dict:
         report = build_unified_report(state, config)
         paths = write_report(report, config.abs_report_dir)

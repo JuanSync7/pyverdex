@@ -1,4 +1,9 @@
-"""End-to-end engine tests on the sample project (deterministic, no LLM)."""
+"""
+title: Engine end-to-end tests
+summary: Runs the engine on the sample project without an LLM and checks its results, including gate resume.
+
+End-to-end engine tests on the sample project (deterministic, no LLM).
+"""
 
 from __future__ import annotations
 

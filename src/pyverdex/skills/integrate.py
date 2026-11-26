@@ -1,4 +1,8 @@
-"""`integrate` subgraph — turn ranked mock-heavy seams into real-service tests.
+"""
+title: Integrate subgraph
+summary: Turns ranked integration strategies into real-service test proposals, gates them, and in apply mode writes and checks each approved test.
+
+`integrate` subgraph — turn ranked mock-heavy seams into real-service tests.
 
 Take the ranked IntegrationStrategy candidates from ``evaluate`` and, per item,
 ask the LLM to propose a real-service test using the assigned lifecycle pattern
@@ -26,6 +30,7 @@ from ._testrun import flakiness, green_run, test_path, valid_python
 
 
 def build_integrate_graph(config: Config, backend: LLMBackend | None = None):
+    """Build the integrate stage subgraph, optionally with an LLM backend."""
     integ = config.integrate
 
     def plan(state: EngineState) -> dict:

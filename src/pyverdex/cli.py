@@ -1,4 +1,8 @@
-"""pyverdex command-line interface.
+"""
+title: Command-line interface
+summary: Typer commands that run the verification engine, resume it after a human gate, and print the version.
+
+pyverdex command-line interface.
 
     pyverdex run [PROJECT_ROOT]      run the verification engine
     pyverdex resume                  resume after a human gate
@@ -40,7 +44,7 @@ def _load_config(config: Optional[str], project_root: Optional[str],
         try:
             cfg.apply_levels(parse_levels(level))
         except ValueError as exc:
-            raise typer.BadParameter(str(exc)) from exc
+            raise typer.BadParameter(str(exc)) from exc  # practice-ok: typer prints BadParameter as the usage error
     if apply:
         # close the loop end-to-end: generate writes+mutates, integrate writes+checks
         cfg.generate.apply = True

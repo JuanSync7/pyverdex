@@ -1,4 +1,8 @@
-"""Semantic boundary detection (import/AST based).
+"""
+title: Semantic boundary detection
+summary: Classifies a module's boundary category and lifecycle pattern from the frameworks it imports, falling back to the filename heuristic when none are found.
+
+Semantic boundary detection (import/AST based).
 
 ``evaluate``'s filename heuristic (``_category``) guesses a boundary's category
 from substrings in its dotted *module name* — so a handler module that in fact

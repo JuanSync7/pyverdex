@@ -1,4 +1,8 @@
-"""`lint` subgraph — the static-analysis stage (deterministic).
+"""
+title: Lint subgraph
+summary: Runs the vendored lint reporter over the source root and records the findings without failing the run.
+
+`lint` subgraph — the static-analysis stage (deterministic).
 
 Mirrors the test-lint SKILL.md flowchart:
 ``[SCAN] -> [RUN-LINTERS] -> [AGGREGATE] -> [EMIT]``. Runs the vendored
@@ -18,6 +22,7 @@ from ..tools import adapters
 
 
 def build_lint_graph(config: Config):
+    """Build the lint stage subgraph that records a lint report."""
     def run_linters(state: EngineState) -> dict:
         source = Path(state["source_root"])
         res = adapters.run_lint(source)

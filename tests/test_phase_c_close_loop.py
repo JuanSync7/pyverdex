@@ -1,4 +1,8 @@
-"""Phase C — close the loop: --apply wiring, integrate apply (write + secret-scan
+"""
+title: Apply-mode loop closure tests
+summary: Checks the apply flag wiring, integrate writing with secret scan and flakiness checks, and the generate flakiness gate, using the fake backend.
+
+Phase C — close the loop: --apply wiring, integrate apply (write + secret-scan
 + flakiness), and the generate flakiness gate. Hermetic (FakeBackend); the slow
 flakiness checker is stubbed stable by the autouse conftest fixture, overridden
 where a test needs a flaky verdict."""

@@ -1,4 +1,9 @@
-"""Unit tests for the unified report merge (synthetic state, no tools run)."""
+"""
+title: Report builder tests
+summary: Checks the unified report merge on synthetic engine state without running any tool.
+
+Unit tests for the unified report merge (synthetic state, no tools run).
+"""
 
 from __future__ import annotations
 

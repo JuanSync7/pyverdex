@@ -1,4 +1,8 @@
-"""In-memory run manager: executes the engine in a thread, streams its log.
+"""
+title: Run manager
+summary: Runs the engine in a background thread per request, keeps each run's status, logs and report in memory, and forces every gate to auto.
+
+In-memory run manager: executes the engine in a thread, streams its log.
 
 Web runs force every gate to ``auto`` (the browser flow is unattended); use the
 CLI / web terminal for the human-gated, interrupt/resume workflow.
@@ -18,6 +22,7 @@ from ..graph import build_engine, initial_state
 
 @dataclass
 class Run:
+    """State of one engine run: its id, project root, status, accumulated logs, report, error and discovery info."""
     id: str
     project_root: str
     status: str = "running"  # running | done | error
@@ -40,6 +45,7 @@ class Run:
 
 
 class RunManager:
+    """Starts engine runs in threads and looks them up by id, guarding the run table with a lock."""
     def __init__(self) -> None:
         self._runs: dict[str, Run] = {}
         self._lock = threading.Lock()
