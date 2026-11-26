@@ -2,8 +2,8 @@
 title: Root agent rules
 kind: rules
 layer: n/a
-status: template
-owner: TBD
+status: stable
+owner: Juan.Kok
 summary: Global rules for any agent working in this repo.
 id: agent
 created: 2026-06-17
@@ -163,3 +163,24 @@ of truth for labeling and the directory taxonomy. Each directory's own
 - Hand a child `os.environ` (directly or through `extra=`), or spawn with
   `os.system`/`os.popen`.
 - Commit secrets to `config/` — only defaults and `*.example.*`.
+
+## pyverdex: rules for this project
+
+- **The engine is `src/pyverdex/`, the web app is `web/`.** The template's
+  example layers (`src/app`, `src/backend`, `src/frontend`) are not the product.
+  The engine's tests are `tests/test_*.py`; the rest of `tests/` is the
+  template's suite, which judges the gates themselves.
+- **Never commit or edit the vendored trees.** `src/pyverdex/tools/vendored/`
+  and `src/pyverdex/knowledge/` are git-ignored checkouts of another repository,
+  filled by `scripts/sync-vendor.sh`. A fix to a vendored tool belongs in that
+  repository, not here.
+- **Python runs through `uv` with Python 3.11**, not the host's system python:
+  `uv sync --extra dev`, then `uv run` or `.venv/bin/python`.
+- **Keep transports thin.** The CLI (`src/pyverdex/cli.py`) and the web API
+  (`src/pyverdex/server/`) call into the engine and hold no measurement logic.
+- **A test file's name must be unique in the whole `tests/` tree.** pytest
+  imports test files by bare name here, so a second `test_config.py` anywhere
+  stops the whole suite at collection.
+- **`docs/SEVEN_STEPS.md` and `web/public/seven-steps.md` are generated.** Change
+  `web/scripts/steps-doc.ts` and run `npm run gen:docs` in `web/`; a web test
+  fails when either file differs from what the generator writes.
