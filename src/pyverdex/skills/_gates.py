@@ -19,7 +19,9 @@ from langgraph.types import interrupt
 from ..config import Config, StageName
 
 
-def human_gate(config: Config, stage: StageName, payload: dict[str, Any]) -> dict[str, Any]:
+def human_gate(
+    config: Config, stage: StageName, payload: dict[str, Any]
+) -> dict[str, Any]:
     """Return the human decision dict. Blocks via interrupt() when gated."""
     if not config.is_gated(stage):
         return {"approve": True, "auto": True, "stage": stage.value}

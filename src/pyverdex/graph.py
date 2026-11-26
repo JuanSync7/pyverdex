@@ -82,9 +82,12 @@ def build_engine(config: Config, checkpointer=None, backend=None):
 
     # --- audit -> generate loop OR fall through ---------------------------
     def after_audit(state: EngineState) -> str:
-        if (gen_on and not state.get("coverage_met")
-                and state.get("cycle", 0) < max_cycles
-                and not state.get("loop_exhausted")):
+        if (
+            gen_on
+            and not state.get("coverage_met")
+            and state.get("cycle", 0) < max_cycles
+            and not state.get("loop_exhausted")
+        ):
             return "generate"
         return _post_audit_entry(config)
 

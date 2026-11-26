@@ -37,6 +37,7 @@ from .config import Config, ModelConfig
 
 class LLMBackend(ABC):
     """Abstract LLM backend with shared retry and backoff; subclasses implement one call and keep memory across calls."""
+
     name: str = "abstract"
 
     # diagnostics
@@ -76,6 +77,7 @@ class LLMBackend(ABC):
 
 class AnthropicBackend(LLMBackend):
     """Backend that calls the Anthropic API through langchain-anthropic and keeps a running message history."""
+
     name = "anthropic"
 
     def __init__(self, mc: ModelConfig) -> None:
@@ -113,6 +115,7 @@ class AnthropicBackend(LLMBackend):
 
 class ClaudeCodeBackend(LLMBackend):
     """Backend that runs the local claude CLI headless and resumes its session so later calls see earlier ones."""
+
     name = "claude-code"
 
     def __init__(self, mc: ModelConfig, *, timeout: float = 600.0) -> None:
@@ -131,15 +134,19 @@ class ClaudeCodeBackend(LLMBackend):
             cmd += ["--resume", self._session_id]
         elif system:
             cmd += ["--append-system-prompt", system.replace("\x00", "")]
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=self._timeout)
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=self._timeout
+        )
         if proc.returncode != 0:
-            raise RuntimeError(f"claude headless failed rc={proc.returncode}: "
-                               f"{proc.stderr[:300]}")
+            raise RuntimeError(
+                f"claude headless failed rc={proc.returncode}: {proc.stderr[:300]}"
+            )
         try:
             data = json.loads(proc.stdout)
         except json.JSONDecodeError as exc:
-            raise RuntimeError(f"claude headless: non-JSON output ({exc}): "
-                               f"{proc.stdout[:200]}") from exc
+            raise RuntimeError(
+                f"claude headless: non-JSON output ({exc}): {proc.stdout[:200]}"
+            ) from exc
         if data.get("is_error"):
             raise RuntimeError(f"claude headless error: {data.get('result')}")
         # chain memory: remember the session so the next call resumes it

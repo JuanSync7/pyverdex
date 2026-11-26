@@ -35,17 +35,28 @@ def build_integrate_graph(config: Config, backend: LLMBackend | None = None):
 
     def plan(state: EngineState) -> dict:
         strategies = state.get("integration_strategies", [])
-        return {"log": [f"integrate/plan: {len(strategies)} items queued "
-                        "(ordered by replacement value)"]}
+        return {
+            "log": [
+                f"integrate/plan: {len(strategies)} items queued "
+                "(ordered by replacement value)"
+            ]
+        }
 
     def convert(state: EngineState) -> dict:
         strategies = state.get("integration_strategies", [])
         if not strategies:
-            return {"int_pending": [], "log": ["integrate/convert: nothing to integrate"]}
+            return {
+                "int_pending": [],
+                "log": ["integrate/convert: nothing to integrate"],
+            }
         if backend is None or not config.is_enabled(StageName.integrate):
-            return {"int_pending": [],
-                    "log": [f"integrate/convert: {len(strategies)} items need real "
-                            "tests (skipped — no backend / stage disabled)"]}
+            return {
+                "int_pending": [],
+                "log": [
+                    f"integrate/convert: {len(strategies)} items need real "
+                    "tests (skipped — no backend / stage disabled)"
+                ],
+            }
         system = build_system_prompt(
             "integrate",
             references=("testcontainers-patterns", "real-api-testing"),
@@ -67,12 +78,19 @@ def build_integrate_graph(config: Config, backend: LLMBackend | None = None):
                 fn = (s.get("candidates") or [{}])[0].get("boundary_fn", "?")
                 errors.append(f"integrate/convert: {fn} failed: {exc}")
                 continue
-            proposals.append({**cand, "proposed_test": code,
-                              "test_level": TestLevel.integration.value})
+            proposals.append(
+                {
+                    **cand,
+                    "proposed_test": code,
+                    "test_level": TestLevel.integration.value,
+                }
+            )
         out: dict = {
             "int_pending": proposals,
-            "log": [f"integrate/convert: drafted {len(proposals)} real-service tests"
-                    + (f", {len(errors)} failed" if errors else "")],
+            "log": [
+                f"integrate/convert: drafted {len(proposals)} real-service tests"
+                + (f", {len(errors)} failed" if errors else "")
+            ],
         }
         if errors:
             out["errors"] = errors
@@ -80,12 +98,18 @@ def build_integrate_graph(config: Config, backend: LLMBackend | None = None):
 
     def gate(state: EngineState) -> dict:
         pending = state.get("int_pending", [])
-        decision = human_gate(config, StageName.integrate, {
-            "proposed_tests": len(pending),
-            "apply": integ.apply,
-        })
-        return {"approvals": {**state.get("approvals", {}), "integrate": decision},
-                "log": [f"integrate/gate: approve={decision.get('approve')}"]}
+        decision = human_gate(
+            config,
+            StageName.integrate,
+            {
+                "proposed_tests": len(pending),
+                "apply": integ.apply,
+            },
+        )
+        return {
+            "approvals": {**state.get("approvals", {}), "integrate": decision},
+            "log": [f"integrate/gate: approve={decision.get('approve')}"],
+        }
 
     def _finalize(state: EngineState, p: dict) -> tuple[dict, str]:
         root = Path(state["project_root"])
@@ -105,7 +129,9 @@ def build_integrate_graph(config: Config, backend: LLMBackend | None = None):
             if not scan.ok or scan.data is None:
                 status = "secret-scan-error"  # security gate fails CLOSED, never skips
             elif scan.data.get("has_secrets"):
-                secrets = [f.get("pattern_name", "?") for f in scan.data.get("findings", [])]
+                secrets = [
+                    f.get("pattern_name", "?") for f in scan.data.get("findings", [])
+                ]
                 status = "secret-found"  # never keep a test that leaks credentials
             elif green_run(root, tpath)[0] is False:
                 status = "red"
@@ -117,8 +143,14 @@ def build_integrate_graph(config: Config, backend: LLMBackend | None = None):
                 status = "pass"
 
         rec = {k: v for k, v in p.items() if k != "proposed_test"}
-        rec.update({"test_path": str(tpath), "gate": status,
-                    "flakiness_fail_rate": fail_rate, "secrets": secrets})
+        rec.update(
+            {
+                "test_path": str(tpath),
+                "gate": status,
+                "flakiness_fail_rate": fail_rate,
+                "secrets": secrets,
+            }
+        )
         return rec, f"integrate/apply: {module}.{fn} -> {tpath.name} [{status}]"
 
     def apply(state: EngineState) -> dict:
@@ -127,25 +159,36 @@ def build_integrate_graph(config: Config, backend: LLMBackend | None = None):
         if not pending:
             return {"int_pending": [], "log": ["integrate/apply: nothing to apply"]}
         if not approved:
-            return {"int_pending": [],
-                    "log": ["integrate/apply: batch rejected at gate; discarded"]}
+            return {
+                "int_pending": [],
+                "log": ["integrate/apply: batch rejected at gate; discarded"],
+            }
         if not integ.apply:
-            return {"generated": [*state.get("generated", []), *pending],
-                    "int_pending": [],
-                    "log": [f"integrate/apply: propose-only, recorded {len(pending)} "
-                            "drafts (set integrate.apply=true to write + check)"]}
+            return {
+                "generated": [*state.get("generated", []), *pending],
+                "int_pending": [],
+                "log": [
+                    f"integrate/apply: propose-only, recorded {len(pending)} "
+                    "drafts (set integrate.apply=true to write + check)"
+                ],
+            }
         finalized, logs, errors = [], [], []
         for p in pending:
             # one bad proposal (e.g. an unwritable path) must not kill the batch
             try:
                 rec, log = _finalize(state, p)
             except Exception as exc:  # noqa: BLE001
-                errors.append(f"integrate/apply: {p.get('boundary_fn', '?')} failed: {exc}")
+                errors.append(
+                    f"integrate/apply: {p.get('boundary_fn', '?')} failed: {exc}"
+                )
                 continue
             finalized.append(rec)
             logs.append(log)
-        out: dict = {"generated": [*state.get("generated", []), *finalized],
-                     "int_pending": [], "log": logs}
+        out: dict = {
+            "generated": [*state.get("generated", []), *finalized],
+            "int_pending": [],
+            "log": logs,
+        }
         if errors:
             out["errors"] = errors
         return out

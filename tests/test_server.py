@@ -61,7 +61,9 @@ def test_pinned_server_does_not_widen_to_discovered_outside_root(tmp_path):
     # With a launch default, opening a project OUTSIDE it must not approve it.
     (tmp_path / "secret.txt").write_text("top secret")
     c, _ = _auothed()
-    c.post("/api/discover", json={"path": str(tmp_path)})  # may 200, but must not approve
+    c.post(
+        "/api/discover", json={"path": str(tmp_path)}
+    )  # may 200, but must not approve
     leaked = c.get("/api/file", params={"root": str(tmp_path), "path": "secret.txt"})
     assert leaked.status_code == 403
 
@@ -72,8 +74,14 @@ def test_cross_origin_cannot_read_token_or_call_api():
     # The token dispenser refuses a non-loopback origin outright…
     assert c.get("/api/session", headers=evil).status_code == 403
     # …and even *with* a valid token, a foreign origin is rejected.
-    assert c.get("/api/file", params={"root": SAMPLE, "path": "src/sample/calc.py"},
-                 headers=evil).status_code == 403
+    assert (
+        c.get(
+            "/api/file",
+            params={"root": SAMPLE, "path": "src/sample/calc.py"},
+            headers=evil,
+        ).status_code
+        == 403
+    )
 
 
 def test_discover_endpoint():
@@ -87,7 +95,9 @@ def test_file_read_is_sandboxed_to_approved_roots():
     ok = c.get("/api/file", params={"root": SAMPLE, "path": "src/sample/calc.py"})
     assert ok.status_code == 200 and "def classify" in ok.json()["content"]
     # Traversal out of an approved root is blocked…
-    escape = c.get("/api/file", params={"root": SAMPLE, "path": "../../../../etc/passwd"})
+    escape = c.get(
+        "/api/file", params={"root": SAMPLE, "path": "../../../../etc/passwd"}
+    )
     assert escape.status_code == 403
     # …and a wholly unapproved root is refused before any read.
     unapproved = c.get("/api/file", params={"root": "/etc", "path": "passwd"})

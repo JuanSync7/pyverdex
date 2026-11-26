@@ -38,7 +38,10 @@ def test_tier_for_classifies():
 def test_cold_tier_reachable_when_configured():
     t = Config(thresholds={"cold_paths": ["_internal", "experimental"]}).thresholds
     assert t.tier_for(is_boundary=False, module="pkg._internal.util") == "cold"
-    assert t.line_target(t.tier_for(is_boundary=False, module="pkg._internal.util")) == 70.0
+    assert (
+        t.line_target(t.tier_for(is_boundary=False, module="pkg._internal.util"))
+        == 70.0
+    )
     # a configured cold path does not override boundary criticality
     assert t.tier_for(is_boundary=True, module="pkg._internal.util") == "critical"
     # unrelated modules stay standard

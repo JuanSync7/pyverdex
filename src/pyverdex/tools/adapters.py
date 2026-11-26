@@ -113,16 +113,23 @@ class Runner(Protocol):
 
     name: str
 
-    def collect_coverage(self, project_root: Path, source_root: Path,
-                         test_root: Path, *, timeout: float = 1800.0,
-                         dynamic_contexts: bool = False) -> "ToolResult":
+    def collect_coverage(
+        self,
+        project_root: Path,
+        source_root: Path,
+        test_root: Path,
+        *,
+        timeout: float = 1800.0,
+        dynamic_contexts: bool = False,
+    ) -> "ToolResult":
         """Run the suite under coverage to leave a ``.coverage`` file in
         ``project_root``. With ``dynamic_contexts`` the run also records
         per-test line attribution (coverage.py dynamic contexts)."""
         ...
 
-    def green_run(self, root: Path, test_path: Path, *,
-                  timeout: float = 120.0) -> tuple[bool, str]:
+    def green_run(
+        self, root: Path, test_path: Path, *, timeout: float = 120.0
+    ) -> tuple[bool, str]:
         """Run one test file; return ``(passed, short_output)``."""
         ...
 
@@ -138,9 +145,11 @@ def _target_run_options(project_root: Path) -> dict[str, str]:
     target's collection options (plugins, concurrency, relative_files, omit,
     include, ...) instead of silently dropping them.
     """
-    for name, section in ((".coveragerc", "run"),
-                          ("setup.cfg", "coverage:run"),
-                          ("tox.ini", "coverage:run")):
+    for name, section in (
+        (".coveragerc", "run"),
+        ("setup.cfg", "coverage:run"),
+        ("tox.ini", "coverage:run"),
+    ):
         path = project_root / name
         if not path.exists():
             continue
@@ -204,13 +213,26 @@ class PytestRunner:
 
     name = "pytest"
 
-    def collect_coverage(self, project_root: Path, source_root: Path,
-                         test_root: Path, *, timeout: float = 1800.0,
-                         dynamic_contexts: bool = False) -> "ToolResult":
+    def collect_coverage(
+        self,
+        project_root: Path,
+        source_root: Path,
+        test_root: Path,
+        *,
+        timeout: float = 1800.0,
+        dynamic_contexts: bool = False,
+    ) -> "ToolResult":
         cmd = [
-            sys.executable, "-m", "coverage", "run",
+            sys.executable,
+            "-m",
+            "coverage",
+            "run",
             "--branch",  # record arc data so coverage_totals() can report branch %
-            f"--source={source_root}", "-m", "pytest", str(test_root), "-q",
+            f"--source={source_root}",
+            "-m",
+            "pytest",
+            str(test_root),
+            "-q",
         ]
         rcfile: Optional[Path] = None
         if dynamic_contexts:
@@ -223,11 +245,20 @@ class PytestRunner:
             except OSError:
                 rcfile = None
         try:
-            proc = subprocess.run(cmd, cwd=str(project_root), capture_output=True,
-                                  text=True, timeout=timeout)
+            proc = subprocess.run(
+                cmd,
+                cwd=str(project_root),
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
         except subprocess.TimeoutExpired:
-            return ToolResult(tool="coverage-run", returncode=124, timed_out=True,
-                              stderr=f"coverage run timed out after {timeout}s")
+            return ToolResult(
+                tool="coverage-run",
+                returncode=124,
+                timed_out=True,
+                stderr=f"coverage run timed out after {timeout}s",
+            )
         finally:
             if rcfile is not None:
                 try:
@@ -236,16 +267,31 @@ class PytestRunner:
                     pass
         # pytest rc: 0 pass, 1 tests failed, 5 no tests collected — all leave a
         # usable .coverage file, so treat anything but a hard error as runnable.
-        return ToolResult(tool="coverage-run", returncode=proc.returncode,
-                          stdout=proc.stdout, stderr=proc.stderr)
+        return ToolResult(
+            tool="coverage-run",
+            returncode=proc.returncode,
+            stdout=proc.stdout,
+            stderr=proc.stderr,
+        )
 
-    def green_run(self, root: Path, test_path: Path, *,
-                  timeout: float = 120.0) -> tuple[bool, str]:
+    def green_run(
+        self, root: Path, test_path: Path, *, timeout: float = 120.0
+    ) -> tuple[bool, str]:
         try:
             proc = subprocess.run(
-                [sys.executable, "-m", "pytest", str(test_path), "-q",
-                 "-p", "no:cacheprovider"],
-                cwd=str(root), capture_output=True, text=True, timeout=timeout,
+                [
+                    sys.executable,
+                    "-m",
+                    "pytest",
+                    str(test_path),
+                    "-q",
+                    "-p",
+                    "no:cacheprovider",
+                ],
+                cwd=str(root),
+                capture_output=True,
+                text=True,
+                timeout=timeout,
             )
         except subprocess.TimeoutExpired:
             return False, "green-run timed out"
@@ -263,7 +309,8 @@ def get_runner(name: str = "pytest") -> Runner:
         return _RUNNERS[name]
     except KeyError:
         raise ValueError(
-            f"unknown runner '{name}'; known: {sorted(_RUNNERS)}") from None
+            f"unknown runner '{name}'; known: {sorted(_RUNNERS)}"
+        ) from None
 
 
 # ---------------------------------------------------------------------------
@@ -318,8 +365,12 @@ def collect_coverage(
     which test executed each line (read back by ``skills._contexts``).
     """
     return (runner or get_runner()).collect_coverage(
-        project_root, source_root, test_root, timeout=timeout,
-        dynamic_contexts=dynamic_contexts)
+        project_root,
+        source_root,
+        test_root,
+        timeout=timeout,
+        dynamic_contexts=dynamic_contexts,
+    )
 
 
 def run_coverage_gaps(
@@ -354,15 +405,19 @@ def coverage_totals(project_root: Path, source_root: Path) -> ToolResult:
     try:
         import coverage as coverage_lib
     except ImportError as exc:  # pragma: no cover - coverage is a hard dep
-        return ToolResult(tool="coverage-totals", returncode=2,
-                          stderr=f"coverage library unavailable: {exc}")
+        return ToolResult(
+            tool="coverage-totals",
+            returncode=2,
+            stderr=f"coverage library unavailable: {exc}",
+        )
 
     cov = coverage_lib.Coverage(data_file=str(Path(project_root) / ".coverage"))
     try:
         cov.load()
     except Exception as exc:  # NoDataError and friends
-        return ToolResult(tool="coverage-totals", returncode=2,
-                          stderr=f"no coverage data: {exc}")
+        return ToolResult(
+            tool="coverage-totals", returncode=2, stderr=f"no coverage data: {exc}"
+        )
 
     exec_lines = miss_lines = 0
     tot_branches = miss_branches = 0
@@ -388,8 +443,11 @@ def coverage_totals(project_root: Path, source_root: Path) -> ToolResult:
         files += 1
 
     if files == 0:
-        return ToolResult(tool="coverage-totals", returncode=2,
-                          stderr=f"no .py files under {source_root}")
+        return ToolResult(
+            tool="coverage-totals",
+            returncode=2,
+            stderr=f"no .py files under {source_root}",
+        )
 
     covered = exec_lines - miss_lines
     data: dict[str, Any] = {
@@ -467,20 +525,36 @@ def run_import_smoke(
     cmd = [sys.executable, "-c", _IMPORT_SMOKE_SRC, str(source_root), *parts]
     try:
         proc = subprocess.run(
-            cmd, cwd=str(project_root), capture_output=True, text=True, timeout=timeout,
+            cmd,
+            cwd=str(project_root),
+            capture_output=True,
+            text=True,
+            timeout=timeout,
         )
     except subprocess.TimeoutExpired:
-        return ToolResult(tool="import-smoke", returncode=124, timed_out=True,
-                          stderr=f"import sweep timed out after {timeout}s")
+        return ToolResult(
+            tool="import-smoke",
+            returncode=124,
+            timed_out=True,
+            stderr=f"import sweep timed out after {timeout}s",
+        )
     if proc.returncode != 0:
-        return ToolResult(tool="import-smoke", returncode=2,
-                          stdout=proc.stdout, stderr=proc.stderr or "import sweep crashed")
+        return ToolResult(
+            tool="import-smoke",
+            returncode=2,
+            stdout=proc.stdout,
+            stderr=proc.stderr or "import sweep crashed",
+        )
     out = proc.stdout.strip()
     try:
         data = json.loads(out)
     except json.JSONDecodeError as exc:
-        return ToolResult(tool="import-smoke", returncode=2, stdout=proc.stdout,
-                          parse_error=f"non-JSON stdout: {exc}")
+        return ToolResult(
+            tool="import-smoke",
+            returncode=2,
+            stdout=proc.stdout,
+            parse_error=f"non-JSON stdout: {exc}",
+        )
     return ToolResult(tool="import-smoke", returncode=0, data=data, stdout=proc.stdout)
 
 
@@ -571,8 +645,13 @@ def run_assertion_quality(
     """Run the assertion-quality tool over a test root with a score threshold and a minimum assertion count."""
     return _run_module(
         "assertion_quality.assertion_quality",
-        [str(test_root), "--threshold", str(threshold),
-         "--min-assertions", str(min_assertions)],
+        [
+            str(test_root),
+            "--threshold",
+            str(threshold),
+            "--min-assertions",
+            str(min_assertions),
+        ],
         timeout=timeout,
     )
 
@@ -588,11 +667,20 @@ def run_mutation(
     cwd: Optional[Path] = None,
 ) -> ToolResult:
     """Run the mutation runner on a module, optionally one function, with a test command and time limits."""
-    args = [str(module_path), "--test-cmd", test_cmd,
-            "--max-lines", str(max_lines), "--timeout", str(timeout_per_mutant)]
+    args = [
+        str(module_path),
+        "--test-cmd",
+        test_cmd,
+        "--max-lines",
+        str(max_lines),
+        "--timeout",
+        str(timeout_per_mutant),
+    ]
     if function:
         args += ["--function", function]
-    return _run_module("mutation_runner.mutation_runner", args, cwd=cwd, timeout=timeout)
+    return _run_module(
+        "mutation_runner.mutation_runner", args, cwd=cwd, timeout=timeout
+    )
 
 
 def run_flakiness(

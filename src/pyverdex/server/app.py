@@ -131,9 +131,13 @@ def create_app(
         # somehow guessed a token. EventSource/WebSocket can't set headers, so a
         # ?token= query param is accepted as a fallback.
         if not _origin_ok(request.headers.get("origin")):
-            raise HTTPException(403, "origin not allowed")  # practice-ok: FastAPI turns HTTPException into the HTTP response
+            raise HTTPException(  # practice-ok: FastAPI makes it the response
+                403, "origin not allowed"
+            )
         if not _check_token(x_pyverdex_token or token_q):
-            raise HTTPException(403, "missing or invalid token")  # practice-ok: FastAPI turns HTTPException into the HTTP response
+            raise HTTPException(  # practice-ok: FastAPI makes it the response
+                403, "missing or invalid token"
+            )
 
     def _within_approved(p: Path) -> bool:
         return any(p == Path(r) or p.is_relative_to(Path(r)) for r in approved_roots)
@@ -143,7 +147,9 @@ def create_app(
         p = Path(path).resolve()
         if _within_approved(p):
             return p
-        raise HTTPException(403, "path is not an approved project root")  # practice-ok: FastAPI turns HTTPException into the HTTP response
+        raise HTTPException(  # practice-ok: FastAPI makes it the response
+            403, "path is not an approved project root"
+        )
 
     auth = [Depends(require_auth)]
 
@@ -156,19 +162,25 @@ def create_app(
         # Token dispenser. Only same-origin (loopback) / explicitly-allowed callers
         # may read it — this is what keeps the token out of a malicious page.
         if not _origin_ok(request.headers.get("origin")):
-            raise HTTPException(403, "origin not allowed")  # practice-ok: FastAPI turns HTTPException into the HTTP response
+            raise HTTPException(  # practice-ok: FastAPI makes it the response
+                403, "origin not allowed"
+            )
         return {"token": token}
 
     @app.get("/api/default", dependencies=auth)
     def default() -> dict:
-        return {"path": str(Path(default_project).resolve()) if default_project else None}
+        return {
+            "path": str(Path(default_project).resolve()) if default_project else None
+        }
 
     @app.post("/api/discover", dependencies=auth)
     def discover(req: DiscoverReq) -> dict:
         try:
             cfg = discover_config(req.path)
         except (NotADirectoryError, FileNotFoundError) as exc:
-            raise HTTPException(400, str(exc)) from exc  # practice-ok: FastAPI turns HTTPException into the HTTP response
+            raise HTTPException(  # practice-ok: FastAPI makes it the response
+                400, str(exc)
+            ) from exc
         info = project_info(cfg)
         root = Path(info["project_root"]).resolve()
         # Opening a project approves it for file-read / run / terminal. When the
@@ -184,37 +196,54 @@ def create_app(
         base = _resolve_approved(root)
         target = (base / path).resolve()
         if not (target == base or target.is_relative_to(base)):
-            raise HTTPException(403, "path escapes project root")  # practice-ok: FastAPI turns HTTPException into the HTTP response
+            raise HTTPException(  # practice-ok: FastAPI makes it the response
+                403, "path escapes project root"
+            )
         if not target.is_file():
-            raise HTTPException(404, "not a file")  # practice-ok: FastAPI turns HTTPException into the HTTP response
+            raise HTTPException(  # practice-ok: FastAPI makes it the response
+                404, "not a file"
+            )
         try:
             content = target.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as exc:
-            raise HTTPException(400, f"unreadable: {exc}") from exc  # practice-ok: FastAPI turns HTTPException into the HTTP response
+            raise HTTPException(  # practice-ok: FastAPI makes it the response
+                400, f"unreadable: {exc}"
+            ) from exc
         return {"path": path, "content": content}
 
     @app.post("/api/run", dependencies=auth)
     def start_run(req: RunReq) -> dict:
         _resolve_approved(req.path)  # only run in an approved project
         try:
-            run = MANAGER.start(req.path, apply=req.apply, provider=req.provider,
-                                max_cycles=req.max_cycles, level=req.level)
+            run = MANAGER.start(
+                req.path,
+                apply=req.apply,
+                provider=req.provider,
+                max_cycles=req.max_cycles,
+                level=req.level,
+            )
         except (NotADirectoryError, FileNotFoundError, ValueError) as exc:
-            raise HTTPException(400, str(exc)) from exc  # practice-ok: FastAPI turns HTTPException into the HTTP response
+            raise HTTPException(  # practice-ok: FastAPI makes it the response
+                400, str(exc)
+            ) from exc
         return {"run_id": run.id, "info": run.info}
 
     @app.get("/api/runs/{run_id}", dependencies=auth)
     def get_run(run_id: str, offset: int = 0) -> dict:
         run = MANAGER.get(run_id)
         if not run:
-            raise HTTPException(404, "no such run")  # practice-ok: FastAPI turns HTTPException into the HTTP response
+            raise HTTPException(  # practice-ok: FastAPI makes it the response
+                404, "no such run"
+            )
         return run.snapshot(log_offset=offset)
 
     @app.get("/api/runs/{run_id}/events", dependencies=auth)
     async def run_events(run_id: str) -> StreamingResponse:
         run = MANAGER.get(run_id)
         if not run:
-            raise HTTPException(404, "no such run")  # practice-ok: FastAPI turns HTTPException into the HTTP response
+            raise HTTPException(  # practice-ok: FastAPI makes it the response
+                404, "no such run"
+            )
 
         async def gen():
             offset = 0
@@ -224,9 +253,17 @@ def create_app(
                 for line in snap["logs"]:
                     yield f"data: {json.dumps({'log': line})}\n\n"
                 if run.status != "running":
-                    yield "data: " + json.dumps({
-                        "status": run.status, "report": run.report, "error": run.error
-                    }) + "\n\n"
+                    yield (
+                        "data: "
+                        + json.dumps(
+                            {
+                                "status": run.status,
+                                "report": run.report,
+                                "error": run.error,
+                            }
+                        )
+                        + "\n\n"
+                    )
                     return
                 await asyncio.sleep(0.4)
 
@@ -253,10 +290,13 @@ def create_app(
     if (STATIC_DIR / "index.html").exists():
         app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="static")
     else:
+
         @app.get("/")
         def _no_ui() -> dict:
-            return {"message": "pyverdex API is up. Frontend not built — see web/ "
-                    "(npm run build) or run the Vite dev server."}
+            return {
+                "message": "pyverdex API is up. Frontend not built — see web/ "
+                "(npm run build) or run the Vite dev server."
+            }
 
     return app
 

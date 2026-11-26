@@ -23,6 +23,7 @@ from ..graph import build_engine, initial_state
 @dataclass
 class Run:
     """State of one engine run: its id, project root, status, accumulated logs, report, error and discovery info."""
+
     id: str
     project_root: str
     status: str = "running"  # running | done | error
@@ -46,6 +47,7 @@ class Run:
 
 class RunManager:
     """Starts engine runs in threads and looks them up by id, guarding the run table with a lock."""
+
     def __init__(self) -> None:
         self._runs: dict[str, Run] = {}
         self._lock = threading.Lock()
@@ -64,8 +66,10 @@ class RunManager:
     ) -> Run:
         cfg = discover_config(path)
         # web flow is unattended: all gates auto
-        cfg.stages = {n: cfg.stage(n).model_copy(update={"gate": GateMode.auto})
-                      for n in StageName}
+        cfg.stages = {
+            n: cfg.stage(n).model_copy(update={"gate": GateMode.auto})
+            for n in StageName
+        }
         if level:
             # restrict to the requested test level(s) (raises ValueError on a bad
             # token — the API layer turns that into a 400)
@@ -78,8 +82,9 @@ class RunManager:
             cfg.loop.max_cycles = max_cycles
         cfg.ensure_dirs()
 
-        run = Run(id=uuid.uuid4().hex[:12], project_root=str(cfg.root),
-                  info=project_info(cfg))
+        run = Run(
+            id=uuid.uuid4().hex[:12], project_root=str(cfg.root), info=project_info(cfg)
+        )
         with self._lock:
             self._runs[run.id] = run
         threading.Thread(target=self._execute, args=(run, cfg), daemon=True).start()
@@ -104,7 +109,9 @@ class RunManager:
                 if values.get("unified_coverage"):
                     run.report = values["unified_coverage"]
             run.status = "done"
-            run.logs.append(f"run finished: {run.report.get('overall_status') if run.report else 'no report'}")
+            run.logs.append(
+                f"run finished: {run.report.get('overall_status') if run.report else 'no report'}"
+            )
         except Exception as exc:  # noqa: BLE001 — report to the UI, never crash the server
             run.status = "error"
             run.error = str(exc)

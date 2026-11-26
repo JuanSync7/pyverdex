@@ -37,8 +37,10 @@ def _apply_cfg(project: Path, tmp_path: Path) -> Config:
     cfg.paths.state_dir = str(tmp_path / "state")
     cfg.generate.apply = True
     cfg.stages = {
-        n: StageConfig(enabled=(n in (StageName.audit, StageName.generate, StageName.report)),
-                       gate=GateMode.auto)
+        n: StageConfig(
+            enabled=(n in (StageName.audit, StageName.generate, StageName.report)),
+            gate=GateMode.auto,
+        )
         for n in StageName
     }
     cfg.ensure_dirs()
@@ -52,7 +54,9 @@ def test_apply_mode_closes_the_loop(tmp_path):
     fake = FakeBackend(lambda _prompt: STRONG_TEST)
 
     eng = build_engine(cfg, backend=fake)
-    state = eng.invoke(initial_state(cfg), {"configurable": {"thread_id": "apply-test"}})
+    state = eng.invoke(
+        initial_state(cfg), {"configurable": {"thread_id": "apply-test"}}
+    )
 
     # the test was authored, written, and mutation-gated
     gen = state["generated"]
@@ -77,7 +81,9 @@ def test_propose_only_writes_nothing(tmp_path):
     fake = FakeBackend(lambda _prompt: STRONG_TEST)
 
     eng = build_engine(cfg, backend=fake)
-    state = eng.invoke(initial_state(cfg), {"configurable": {"thread_id": "propose-test"}})
+    state = eng.invoke(
+        initial_state(cfg), {"configurable": {"thread_id": "propose-test"}}
+    )
 
     assert len(state["generated"]) == 1
     assert "test_path" not in state["generated"][0]  # nothing written

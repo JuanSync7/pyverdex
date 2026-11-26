@@ -35,11 +35,20 @@ def test_classify_units():
     assert classify(0) == "zero"
 '''
 
-INT_CAND = {"module": "sample.calc", "boundary_fn": "classify", "tier": "runtime",
-            "category": "api", "risk": 4, "gap": 0.25, "score": 3.0, "pattern": "vcrpy"}
+INT_CAND = {
+    "module": "sample.calc",
+    "boundary_fn": "classify",
+    "tier": "runtime",
+    "category": "api",
+    "risk": 4,
+    "gap": 0.25,
+    "score": 3.0,
+    "pattern": "vcrpy",
+}
 
 
 # --- TestLevel enum + parse_levels -----------------------------------------
+
 
 def test_testlevel_values_are_strings():
     assert [lvl.value for lvl in TestLevel] == ["smoke", "unit", "integration", "e2e"]
@@ -60,6 +69,7 @@ def test_parse_levels_rejects_unknown():
 
 # --- Config.apply_levels → stage selection ---------------------------------
 
+
 def _enabled(cfg: Config) -> set[str]:
     return {n.value for n in StageName if cfg.is_enabled(n)}
 
@@ -73,7 +83,12 @@ def _leveled(*levels: TestLevel) -> set[str]:
 def test_apply_levels_selects_expected_stages():
     assert _leveled(TestLevel.smoke) == {"audit", "report"}
     assert _leveled(TestLevel.unit) == {"audit", "generate", "report"}
-    assert _leveled(TestLevel.integration) == {"audit", "evaluate", "integrate", "report"}
+    assert _leveled(TestLevel.integration) == {
+        "audit",
+        "evaluate",
+        "integrate",
+        "report",
+    }
     # e2e is reserved: currently aliases the integration pipeline (ADR 0002)
     assert _leveled(TestLevel.e2e) == _leveled(TestLevel.integration)
 
@@ -87,6 +102,7 @@ def test_apply_levels_unions_and_preserves_gate():
 
 
 # --- --level threading through the CLI loader ------------------------------
+
 
 def test_load_config_level_narrows_stages():
     cfg = _load_config(None, str(SAMPLE), None, None, level="smoke")
@@ -104,6 +120,7 @@ def test_load_config_no_level_runs_all_stages():
 
 
 # --- import-smoke sweep -----------------------------------------------------
+
 
 def test_import_smoke_clean_project():
     res = adapters.run_import_smoke(SAMPLE / "src", SAMPLE)
@@ -165,9 +182,15 @@ def test_import_smoke_covers_namespace_packages(tmp_path):
 
 # --- audit wires the smoke sweep into state --------------------------------
 
+
 def _audit_state(cfg: Config) -> dict:
-    return {"project_root": str(cfg.root), "source_root": str(cfg.abs_source_root),
-            "test_root": str(cfg.abs_test_root), "log": [], "errors": []}
+    return {
+        "project_root": str(cfg.root),
+        "source_root": str(cfg.abs_source_root),
+        "test_root": str(cfg.abs_test_root),
+        "log": [],
+        "errors": [],
+    }
 
 
 def _sample_cfg() -> Config:
@@ -193,6 +216,7 @@ def test_audit_import_smoke_toggle_off():
 
 # --- per-stage level tagging (propose-only, no files written) --------------
 
+
 def _propose_cfg(tmp_path: Path) -> Config:
     cfg = Config()
     cfg.project_root = str(SAMPLE)
@@ -208,17 +232,34 @@ def _propose_cfg(tmp_path: Path) -> Config:
 def test_generate_tags_records_unit(tmp_path):
     cfg = _propose_cfg(tmp_path)  # generate.apply stays False => propose-only
     graph = build_generate_graph(cfg, backend=FakeBackend(lambda _p: UNIT_TEST))
-    out = graph.invoke({
-        "project_root": str(cfg.root), "source_root": str(cfg.abs_source_root),
-        "test_root": str(cfg.abs_test_root),
-        "audit_gap_report": {"gaps": [{
-            "module": "sample.calc", "function_name": "classify",
-            "line_start": 1, "line_end": 9, "coverage_pct": 50.0,
-            "missing_lines": [3], "tier": "standard",
-            "reason": "line 50% < 85% (standard)"}]},
-        "gen_handled": [], "gen_pending": [], "generated": [], "approvals": {},
-        "cycle": 0, "log": [], "errors": [],
-    })
+    out = graph.invoke(
+        {
+            "project_root": str(cfg.root),
+            "source_root": str(cfg.abs_source_root),
+            "test_root": str(cfg.abs_test_root),
+            "audit_gap_report": {
+                "gaps": [
+                    {
+                        "module": "sample.calc",
+                        "function_name": "classify",
+                        "line_start": 1,
+                        "line_end": 9,
+                        "coverage_pct": 50.0,
+                        "missing_lines": [3],
+                        "tier": "standard",
+                        "reason": "line 50% < 85% (standard)",
+                    }
+                ]
+            },
+            "gen_handled": [],
+            "gen_pending": [],
+            "generated": [],
+            "approvals": {},
+            "cycle": 0,
+            "log": [],
+            "errors": [],
+        }
+    )
     rec = next(r for r in out["generated"] if r.get("function_name") == "classify")
     assert rec["test_level"] == TestLevel.unit.value
     assert "test_path" not in rec  # propose-only: nothing written
@@ -227,11 +268,20 @@ def test_generate_tags_records_unit(tmp_path):
 def test_integrate_tags_records_integration(tmp_path):
     cfg = _propose_cfg(tmp_path)  # integrate.apply stays False => propose-only
     graph = build_integrate_graph(cfg, backend=FakeBackend(lambda _p: "x = 1\n"))
-    out = graph.invoke({
-        "project_root": str(cfg.root), "test_root": str(cfg.abs_test_root),
-        "integration_strategies": [{"module": "sample.calc", "candidates": [INT_CAND]}],
-        "generated": [], "approvals": {}, "int_pending": [], "log": [], "errors": [],
-    })
+    out = graph.invoke(
+        {
+            "project_root": str(cfg.root),
+            "test_root": str(cfg.abs_test_root),
+            "integration_strategies": [
+                {"module": "sample.calc", "candidates": [INT_CAND]}
+            ],
+            "generated": [],
+            "approvals": {},
+            "int_pending": [],
+            "log": [],
+            "errors": [],
+        }
+    )
     rec = next(r for r in out["generated"] if r.get("boundary_fn") == "classify")
     assert rec["test_level"] == TestLevel.integration.value
     assert "test_path" not in rec  # propose-only

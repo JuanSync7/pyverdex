@@ -23,6 +23,7 @@ from ..tools import adapters
 
 def build_lint_graph(config: Config):
     """Build the lint stage subgraph that records a lint report."""
+
     def run_linters(state: EngineState) -> dict:
         source = Path(state["source_root"])
         res = adapters.run_lint(source)
@@ -36,8 +37,10 @@ def build_lint_graph(config: Config):
         errs = report.get("total_errors", 0)
         return {
             "lint_report": report,
-            "log": [f"lint: {total} issues ({errs} errors) across "
-                    f"{len(report.get('summaries', []))} tools"],
+            "log": [
+                f"lint: {total} issues ({errs} errors) across "
+                f"{len(report.get('summaries', []))} tools"
+            ],
         }
 
     def emit(state: EngineState) -> dict:

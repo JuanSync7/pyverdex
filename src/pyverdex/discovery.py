@@ -26,8 +26,20 @@ import yaml
 from .config import Config
 
 _IGNORE_DIRS = {
-    ".git", ".venv", "venv", "__pycache__", ".tox", ".mypy_cache", ".pytest_cache",
-    ".ruff_cache", "node_modules", "build", "dist", ".eggs", "project", "site-packages",
+    ".git",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".tox",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    "node_modules",
+    "build",
+    "dist",
+    ".eggs",
+    "project",
+    "site-packages",
 }
 
 
@@ -61,8 +73,10 @@ def detect_source_root(root: Path, test_root: str) -> str:
         return "src"
     # a single top-level importable package (has __init__.py), excluding tests
     pkgs = [
-        d.name for d in root.iterdir()
-        if d.is_dir() and d.name not in _IGNORE_DIRS
+        d.name
+        for d in root.iterdir()
+        if d.is_dir()
+        and d.name not in _IGNORE_DIRS
         and d.name not in {test_root, "tests", "test"}
         and (d / "__init__.py").exists()
     ]
@@ -123,7 +137,8 @@ def project_info(cfg: Config) -> dict[str, Any]:
 
     source_files = sorted(_rel(p) for p in _iter_py(src)) if src.is_dir() else []
     test_files = sorted(
-        _rel(p) for p in (_iter_py(test) if test.is_dir() else [])
+        _rel(p)
+        for p in (_iter_py(test) if test.is_dir() else [])
         if p.name.startswith("test_") or p.name.endswith("_test.py")
     )
     return {

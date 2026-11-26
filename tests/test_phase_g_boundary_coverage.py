@@ -35,9 +35,12 @@ SAMPLE = REPO / "examples" / "sample_project"
 
 # --- gap #1: audit really produces boundary_report + log_contract_report ----
 
+
 def _boundary_project(tmp_path: Path) -> Path:
     """A runnable project with a real env_reader boundary and a logged branch."""
-    (tmp_path / "pytest.ini").write_text("[pytest]\npythonpath = src\n", encoding="utf-8")
+    (tmp_path / "pytest.ini").write_text(
+        "[pytest]\npythonpath = src\n", encoding="utf-8"
+    )
     pkg = tmp_path / "src" / "svc"
     pkg.mkdir(parents=True)
     (pkg / "__init__.py").write_text("", encoding="utf-8")
@@ -47,8 +50,8 @@ def _boundary_project(tmp_path: Path) -> Path:
         "log = logging.getLogger(__name__)\n\n"
         "def handler(flag):\n"
         "    if flag:\n"
-        "        log.info('on')\n"                       # a logged branch (log-path)
-        "    return os.environ.get('KEY', 'x')\n",        # os.environ -> env_reader boundary
+        "        log.info('on')\n"  # a logged branch (log-path)
+        "    return os.environ.get('KEY', 'x')\n",  # os.environ -> env_reader boundary
         encoding="utf-8",
     )
     tests = tmp_path / "tests"
@@ -69,8 +72,13 @@ def _audit_cfg(project: Path) -> Config:
 
 
 def _audit_state(cfg: Config) -> dict:
-    return {"project_root": str(cfg.root), "source_root": str(cfg.abs_source_root),
-            "test_root": str(cfg.abs_test_root), "log": [], "errors": []}
+    return {
+        "project_root": str(cfg.root),
+        "source_root": str(cfg.abs_source_root),
+        "test_root": str(cfg.abs_test_root),
+        "log": [],
+        "errors": [],
+    }
 
 
 def test_audit_populates_boundary_and_log_reports(tmp_path):
@@ -79,7 +87,9 @@ def test_audit_populates_boundary_and_log_reports(tmp_path):
 
     # boundary_report: the builder's system-coverage DENOMINATOR source
     assert "boundary_report" in out
-    pairs = {(b["module"], b["function_name"]) for b in out["boundary_report"]["boundaries"]}
+    pairs = {
+        (b["module"], b["function_name"]) for b in out["boundary_report"]["boundaries"]
+    }
     assert ("svc.api", "handler") in pairs  # os.environ read => env_reader boundary
 
     # log_contract_report: source for the previously-dropped log-path dimension
@@ -111,17 +121,25 @@ def test_audit_boundary_report_flows_into_report_dimension(tmp_path):
 
 # --- gap #2: a REAL integrate record marks its boundary covered --------------
 
-CAND = {"module": "sample.calc", "boundary_fn": "classify", "tier": "runtime",
-        "category": "api", "risk": 4, "gap": 0.25, "score": 3.0, "pattern": "vcrpy"}
+CAND = {
+    "module": "sample.calc",
+    "boundary_fn": "classify",
+    "tier": "runtime",
+    "category": "api",
+    "risk": 4,
+    "gap": 0.25,
+    "score": 3.0,
+    "pattern": "vcrpy",
+}
 
-REAL_INT_TEST = '''\
+REAL_INT_TEST = """\
 from sample.calc import classify
 
 
 def test_classify_boundary():
     assert classify(-1) == "neg"
     assert classify(3) == "pos"
-'''
+"""
 
 
 def _integrate_cfg(project: Path, tmp_path: Path) -> Config:
@@ -144,21 +162,37 @@ def test_real_integrate_record_marks_boundary_covered(tmp_path):
 
     # real integrate apply: writes the test, green-runs + secret-scans it (flakiness
     # is the autouse-stubbed stable checker), producing a real passing record.
-    out = build_integrate_graph(cfg, backend=FakeBackend(lambda _p: REAL_INT_TEST)).invoke({
-        "project_root": str(cfg.root), "test_root": str(cfg.abs_test_root),
-        "integration_strategies": [{"module": "sample.calc", "candidates": [CAND]}],
-        "generated": [], "approvals": {}, "log": [], "errors": [], "int_pending": [],
-    })
+    out = build_integrate_graph(
+        cfg, backend=FakeBackend(lambda _p: REAL_INT_TEST)
+    ).invoke(
+        {
+            "project_root": str(cfg.root),
+            "test_root": str(cfg.abs_test_root),
+            "integration_strategies": [{"module": "sample.calc", "candidates": [CAND]}],
+            "generated": [],
+            "approvals": {},
+            "log": [],
+            "errors": [],
+            "int_pending": [],
+        }
+    )
     rec = next(r for r in out["generated"] if r.get("boundary_fn") == "classify")
     assert rec["gate"] == "pass"  # a real green-run produced a passing record
 
     # feed the REAL record + a boundary_report naming that boundary into the builder
     state = {
-        "project_root": str(cfg.root), "source_root": str(cfg.abs_source_root),
+        "project_root": str(cfg.root),
+        "source_root": str(cfg.abs_source_root),
         "test_root": str(cfg.abs_test_root),
-        "boundary_report": {"boundaries": [
-            {"module": "sample.calc", "function_name": "classify",
-             "boundary_type": "exported_public"}]},
+        "boundary_report": {
+            "boundaries": [
+                {
+                    "module": "sample.calc",
+                    "function_name": "classify",
+                    "boundary_type": "exported_public",
+                }
+            ]
+        },
         "generated": out["generated"],
     }
     report = build_unified_report(state, cfg)
@@ -175,27 +209,50 @@ def test_real_integrate_failing_record_does_not_cover_boundary(tmp_path, monkeyp
     numerator requires gate=='pass', not merely that a test was written."""
     from pyverdex.tools import adapters
     from pyverdex.tools.adapters import ToolResult
+
     # force the flakiness checker to reject the written test (gate => flaky)
-    monkeypatch.setattr(adapters, "run_flakiness", lambda *a, **k: ToolResult(
-        tool="flakiness-checker", returncode=1,
-        data={"total_runs": 10, "failures": 7, "fail_rate": 0.7, "status": "flaky"}))
+    monkeypatch.setattr(
+        adapters,
+        "run_flakiness",
+        lambda *a, **k: ToolResult(
+            tool="flakiness-checker",
+            returncode=1,
+            data={"total_runs": 10, "failures": 7, "fail_rate": 0.7, "status": "flaky"},
+        ),
+    )
     project = tmp_path / "proj"
     shutil.copytree(SAMPLE, project)
     cfg = _integrate_cfg(project, tmp_path)
-    out = build_integrate_graph(cfg, backend=FakeBackend(lambda _p: REAL_INT_TEST)).invoke({
-        "project_root": str(cfg.root), "test_root": str(cfg.abs_test_root),
-        "integration_strategies": [{"module": "sample.calc", "candidates": [CAND]}],
-        "generated": [], "approvals": {}, "log": [], "errors": [], "int_pending": [],
-    })
+    out = build_integrate_graph(
+        cfg, backend=FakeBackend(lambda _p: REAL_INT_TEST)
+    ).invoke(
+        {
+            "project_root": str(cfg.root),
+            "test_root": str(cfg.abs_test_root),
+            "integration_strategies": [{"module": "sample.calc", "candidates": [CAND]}],
+            "generated": [],
+            "approvals": {},
+            "log": [],
+            "errors": [],
+            "int_pending": [],
+        }
+    )
     rec = next(r for r in out["generated"] if r.get("boundary_fn") == "classify")
     assert rec["gate"] != "pass"  # rejected
 
     state = {
-        "project_root": str(cfg.root), "source_root": str(cfg.abs_source_root),
+        "project_root": str(cfg.root),
+        "source_root": str(cfg.abs_source_root),
         "test_root": str(cfg.abs_test_root),
-        "boundary_report": {"boundaries": [
-            {"module": "sample.calc", "function_name": "classify",
-             "boundary_type": "exported_public"}]},
+        "boundary_report": {
+            "boundaries": [
+                {
+                    "module": "sample.calc",
+                    "function_name": "classify",
+                    "boundary_type": "exported_public",
+                }
+            ]
+        },
         "generated": out["generated"],
     }
     report = build_unified_report(state, cfg)

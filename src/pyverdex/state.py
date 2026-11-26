@@ -38,6 +38,7 @@ def _accumulate(left: list[str], right: list[str]) -> list[str]:
 class EngineState(TypedDict, total=False):
     # --- inputs / context -------------------------------------------------
     """State passed between engine nodes: project paths, per-stage report payloads as plain dicts, loop bookkeeping, and the accumulating log and errors."""
+
     project_root: str
     source_root: str
     test_root: str
@@ -51,8 +52,12 @@ class EngineState(TypedDict, total=False):
     edge_coverage: dict[str, Any]  # function->function call-edge coverage (Phase F)
     branch_map: dict[str, Any]
     boundary_report: dict[str, Any]
-    test_attribution: dict[str, Any]  # per-test boundary attribution via contexts (Phase H)
-    realness_report: dict[str, Any]  # per-test mock/fake/in_process/real tiers (Phase H2)
+    test_attribution: dict[
+        str, Any
+    ]  # per-test boundary attribution via contexts (Phase H)
+    realness_report: dict[
+        str, Any
+    ]  # per-test mock/fake/in_process/real tiers (Phase H2)
     assertion_report: dict[str, Any]
     log_contract_report: dict[str, Any]
     smoke_report: dict[str, Any]  # import-sweep health {total, imported, failures}

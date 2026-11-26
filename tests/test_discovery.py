@@ -7,7 +7,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pyverdex.discovery import detect_source_root, detect_test_root, discover_config, project_info
+from pyverdex.discovery import (
+    detect_source_root,
+    detect_test_root,
+    discover_config,
+    project_info,
+)
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -23,7 +28,9 @@ def test_src_layout_detection():
 
 def test_flat_layout(tmp_path: Path):
     (tmp_path / "mod.py").write_text("def f(x):\n    return x + 1\n")
-    (tmp_path / "test_mod.py").write_text("from mod import f\n\ndef test_f():\n    assert f(1) == 2\n")
+    (tmp_path / "test_mod.py").write_text(
+        "from mod import f\n\ndef test_f():\n    assert f(1) == 2\n"
+    )
     assert detect_test_root(tmp_path) == "."
     assert detect_source_root(tmp_path, ".") == "."
     cfg = discover_config(tmp_path)

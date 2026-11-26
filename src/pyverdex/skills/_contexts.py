@@ -40,7 +40,8 @@ from ._edges import _module_name
 
 
 def read_test_contexts(
-    project_root: Path, source_root: Path,
+    project_root: Path,
+    source_root: Path,
 ) -> Optional[dict[str, dict[int, set[str]]]]:
     """``{module: {line: {test labels}}}`` from ``.coverage``; ``None`` when
     the DB is absent, unreadable, empty, or holds no per-test contexts."""
@@ -130,7 +131,8 @@ def boundary_test_attribution(
 
 
 def test_attribution(
-    project_root: Path, source_root: Path,
+    project_root: Path,
+    source_root: Path,
     boundaries: Optional[list[dict[str, Any]]],
 ) -> dict[str, Any]:
     """JSON-serializable payload for ``state["test_attribution"]``.
@@ -147,14 +149,18 @@ def test_attribution(
         for ctxs in by_line.values():
             all_tests.update(ctxs)
     attrib = boundary_test_attribution(
-        boundaries or [], contexts, function_spans(Path(source_root)))
+        boundaries or [], contexts, function_spans(Path(source_root))
+    )
     records = [
         {"module": m, "function_name": f, "covering_tests": tests}
         for (m, f), tests in sorted(attrib.items())
     ]
-    return {"have_contexts": True, "boundaries": records,
-            "tests_seen": len(all_tests)}
+    return {"have_contexts": True, "boundaries": records, "tests_seen": len(all_tests)}
 
 
-__all__ = ["read_test_contexts", "function_spans",
-           "boundary_test_attribution", "test_attribution"]
+__all__ = [
+    "read_test_contexts",
+    "function_spans",
+    "boundary_test_attribution",
+    "test_attribution",
+]

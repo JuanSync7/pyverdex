@@ -64,10 +64,13 @@ def _assertion_weakness(code: str, min_assertions: int) -> str:
         return ""  # handled by _valid_python upstream
     asserts = [n for n in ast.walk(tree) if isinstance(n, ast.Assert)]
     if len(asserts) < min_assertions:
-        return (f"only {len(asserts)} assertion(s); need at least "
-                f"{min_assertions} meaningful checks.")
-    tautological = sum(1 for a in asserts
-                       if isinstance(a.test, ast.Constant) and bool(a.test.value))
+        return (
+            f"only {len(asserts)} assertion(s); need at least "
+            f"{min_assertions} meaningful checks."
+        )
+    tautological = sum(
+        1 for a in asserts if isinstance(a.test, ast.Constant) and bool(a.test.value)
+    )
     if tautological == len(asserts):
         return "every assertion is a constant tautology (e.g. `assert True`)."
     return ""
@@ -119,39 +122,72 @@ def build_generate_graph(config: Config, backend: LLMBackend | None = None):
         sel = _unhandled_below_target(state)
         cycle = state.get("cycle", 0) + 1
         if not sel:
-            return {"cycle": cycle, "loop_exhausted": True, "gen_pending": [],
-                    "log": ["generate/author: no unhandled gaps; loop exhausted"]}
+            return {
+                "cycle": cycle,
+                "loop_exhausted": True,
+                "gen_pending": [],
+                "log": ["generate/author: no unhandled gaps; loop exhausted"],
+            }
         if backend is None or not config.is_enabled(StageName.generate):
-            return {"cycle": cycle, "loop_exhausted": True, "gen_pending": [],
-                    "log": [f"generate/author: {len(sel)} gaps need tests (skipped — "
-                            "no LLM backend / stage disabled)"]}
+            return {
+                "cycle": cycle,
+                "loop_exhausted": True,
+                "gen_pending": [],
+                "log": [
+                    f"generate/author: {len(sel)} gaps need tests (skipped — "
+                    "no LLM backend / stage disabled)"
+                ],
+            }
         system = build_system_prompt(
-            "generate", references=("layer-unit", "assertion-policy"))
+            "generate", references=("layer-unit", "assertion-policy")
+        )
         pending = []
         for g in sel:
             try:
                 code = _author_one(system, g)
             except Exception as exc:  # noqa: BLE001
-                return {"cycle": cycle, "loop_exhausted": True, "gen_pending": [],
-                        "errors": [f"generate/author: backend error: {exc}"]}
-            pending.append({"module": g["module"], "function_name": g["function_name"],
-                            "tier": g.get("tier"), "coverage_pct": g.get("coverage_pct"),
-                            "missing_lines": g.get("missing_lines"),
-                            "test_level": TestLevel.unit.value,
-                            "proposed_test": code, "mutation_kill_rate": None})
-        return {"cycle": cycle, "gen_pending": pending,
-                "log": [f"generate/author: drafted {len(pending)} tests via "
-                        f"{backend.name} backend"]}
+                return {
+                    "cycle": cycle,
+                    "loop_exhausted": True,
+                    "gen_pending": [],
+                    "errors": [f"generate/author: backend error: {exc}"],
+                }
+            pending.append(
+                {
+                    "module": g["module"],
+                    "function_name": g["function_name"],
+                    "tier": g.get("tier"),
+                    "coverage_pct": g.get("coverage_pct"),
+                    "missing_lines": g.get("missing_lines"),
+                    "test_level": TestLevel.unit.value,
+                    "proposed_test": code,
+                    "mutation_kill_rate": None,
+                }
+            )
+        return {
+            "cycle": cycle,
+            "gen_pending": pending,
+            "log": [
+                f"generate/author: drafted {len(pending)} tests via "
+                f"{backend.name} backend"
+            ],
+        }
 
     def gate(state: EngineState) -> dict:
         pending = state.get("gen_pending", [])
-        decision = human_gate(config, StageName.generate, {
-            "proposed_tests": len(pending),
-            "modules": sorted({p["module"] for p in pending}),
-            "apply": gen.apply,
-        })
-        return {"approvals": {**state.get("approvals", {}), "generate": decision},
-                "log": [f"generate/gate: approve={decision.get('approve')}"]}
+        decision = human_gate(
+            config,
+            StageName.generate,
+            {
+                "proposed_tests": len(pending),
+                "modules": sorted({p["module"] for p in pending}),
+                "apply": gen.apply,
+            },
+        )
+        return {
+            "approvals": {**state.get("approvals", {}), "generate": decision},
+            "log": [f"generate/gate: approve={decision.get('approve')}"],
+        }
 
     def _finalize_gap(state: EngineState, p: dict, system: str) -> tuple[dict, str]:
         source = Path(state["source_root"])
@@ -181,14 +217,22 @@ def build_generate_graph(config: Config, backend: LLMBackend | None = None):
             elif (fk := flakiness(root, tpath, config.thresholds))[0]:
                 # prove the test is stable before mutation-gating it
                 fail_rate = fk[1]
-                status, feedback = "flaky", (
-                    f"test is flaky (fail rate {fk[1]:.0%} over "
-                    f"{config.thresholds.flakiness_min_runs} runs); make it deterministic.")
+                status, feedback = (
+                    "flaky",
+                    (
+                        f"test is flaky (fail rate {fk[1]:.0%} over "
+                        f"{config.thresholds.flakiness_min_runs} runs); make it deterministic."
+                    ),
+                )
             else:
                 fail_rate = fk[1]
                 res = adapters.run_mutation(
-                    mod_file, function=fn, max_lines=gen.mutation_max_lines,
-                    timeout_per_mutant=gen.mutation_timeout, cwd=root)
+                    mod_file,
+                    function=fn,
+                    max_lines=gen.mutation_max_lines,
+                    timeout_per_mutant=gen.mutation_timeout,
+                    cwd=root,
+                )
                 if not res.ok or res.data is None:
                     status = "mutation-error"
                     break
@@ -197,11 +241,16 @@ def build_generate_graph(config: Config, backend: LLMBackend | None = None):
                 if kill_rate is not None and kill_rate >= kill_target:
                     status = "pass"
                     break
-                alive = [r["mutant"]["mutated_code"] for r in res.data.get("results", [])
-                         if not r.get("killed")][:8]
+                alive = [
+                    r["mutant"]["mutated_code"]
+                    for r in res.data.get("results", [])
+                    if not r.get("killed")
+                ][:8]
                 status = "survived"
-                feedback = "these mutants survived; strengthen assertions:\n" + \
-                    "\n".join(f"- {m}" for m in alive)
+                feedback = (
+                    "these mutants survived; strengthen assertions:\n"
+                    + "\n".join(f"- {m}" for m in alive)
+                )
             # restrengthen unless out of attempts
             if attempt < attempts - 1 and feedback:
                 try:
@@ -212,12 +261,18 @@ def build_generate_graph(config: Config, backend: LLMBackend | None = None):
             else:
                 break
 
-        rec = {**p, "test_path": str(tpath), "mutation_kill_rate": kill_rate,
-               "mutation_survivors": survivors, "flakiness_fail_rate": fail_rate,
-               "gate": status}
+        rec = {
+            **p,
+            "test_path": str(tpath),
+            "mutation_kill_rate": kill_rate,
+            "mutation_survivors": survivors,
+            "flakiness_fail_rate": fail_rate,
+            "gate": status,
+        }
         rec.pop("proposed_test", None)
-        log = (f"generate/apply: {module}.{fn} -> {tpath.name} [{status}"
-               + (f", kill={kill_rate:.0%}]" if isinstance(kill_rate, float) else "]"))
+        log = f"generate/apply: {module}.{fn} -> {tpath.name} [{status}" + (
+            f", kill={kill_rate:.0%}]" if isinstance(kill_rate, float) else "]"
+        )
         return rec, log
 
     def apply(state: EngineState) -> dict:
@@ -228,13 +283,21 @@ def build_generate_graph(config: Config, backend: LLMBackend | None = None):
         if not pending:
             return {"loop_exhausted": True, "log": ["generate/apply: nothing pending"]}
         if not approved:
-            return {"gen_pending": [], "loop_exhausted": True,
-                    "log": ["generate/apply: batch rejected at gate; discarded"]}
+            return {
+                "gen_pending": [],
+                "loop_exhausted": True,
+                "log": ["generate/apply: batch rejected at gate; discarded"],
+            }
         if not gen.apply:
-            return {"generated": [*state.get("generated", []), *pending],
-                    "gen_pending": [], "loop_exhausted": True,
-                    "log": [f"generate/apply: propose-only, recorded {len(pending)} "
-                            "drafts (set generate.apply=true to write + gate)"]}
+            return {
+                "generated": [*state.get("generated", []), *pending],
+                "gen_pending": [],
+                "loop_exhausted": True,
+                "log": [
+                    f"generate/apply: propose-only, recorded {len(pending)} "
+                    "drafts (set generate.apply=true to write + gate)"
+                ],
+            }
 
         system = build_system_prompt("generate", references=("assertion-policy",))
         finalized, logs, errors = [], [], []
@@ -243,17 +306,24 @@ def build_generate_graph(config: Config, backend: LLMBackend | None = None):
             try:
                 rec, log = _finalize_gap(state, p, system)
             except Exception as exc:  # noqa: BLE001
-                rec = {"module": p.get("module"), "function_name": p.get("function_name"),
-                       "gate": "error"}
+                rec = {
+                    "module": p.get("module"),
+                    "function_name": p.get("function_name"),
+                    "gate": "error",
+                }
                 log = f"generate/apply: {p.get('module')}.{p.get('function_name')} [error: {exc}]"
                 errors.append(log)
             finalized.append(rec)
             logs.append(log)
             handled.append(f"{p['module']}::{p['function_name']}")
 
-        out: dict = {"generated": [*state.get("generated", []), *finalized],
-                     "gen_pending": [], "gen_handled": handled, "loop_exhausted": False,
-                     "log": logs}
+        out: dict = {
+            "generated": [*state.get("generated", []), *finalized],
+            "gen_pending": [],
+            "gen_handled": handled,
+            "loop_exhausted": False,
+            "log": logs,
+        }
         if errors:
             out["errors"] = errors
         return out

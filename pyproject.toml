@@ -89,7 +89,6 @@ markers = [
 
 [tool.ruff]
 src = ["src", "tests"]
-line-length = 100
 extend-exclude = ["src/pyverdex/tools/vendored", "src/pyverdex/knowledge", "examples"]
 
 # Practice gates that ride `make lint` into `make verify` (CONVENTIONS §6/§18).

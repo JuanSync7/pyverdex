@@ -36,8 +36,9 @@ def valid_python(code: str) -> bool:
         return False
 
 
-def green_run(root: Path, test_path: Path, timeout: float = 120.0,
-              runner: Optional[Runner] = None) -> tuple[bool, str]:
+def green_run(
+    root: Path, test_path: Path, timeout: float = 120.0, runner: Optional[Runner] = None
+) -> tuple[bool, str]:
     """Run one test file; return (passed, short_output). rc 0 == green.
 
     ``root`` (the target project root) is the cwd so the test resolves the
@@ -47,7 +48,9 @@ def green_run(root: Path, test_path: Path, timeout: float = 120.0,
     return (runner or adapters.get_runner()).green_run(root, test_path, timeout=timeout)
 
 
-def flakiness(root: Path, test_path: Path, thresholds: Thresholds) -> tuple[bool, float | None]:
+def flakiness(
+    root: Path, test_path: Path, thresholds: Thresholds
+) -> tuple[bool, float | None]:
     """Re-run the written test to catch nondeterminism. Returns (is_flaky, fail_rate).
 
     A test only counts as flaky when the checker actually completed the minimum
@@ -58,7 +61,8 @@ def flakiness(root: Path, test_path: Path, thresholds: Thresholds) -> tuple[bool
     """
     try:
         res = adapters.run_flakiness(
-            str(test_path), runs=thresholds.flakiness_min_runs, cwd=root)
+            str(test_path), runs=thresholds.flakiness_min_runs, cwd=root
+        )
     except Exception:  # noqa: BLE001 - flakiness is advisory; never crash the caller
         return False, None
     if not res.ok or res.data is None:
@@ -66,7 +70,9 @@ def flakiness(root: Path, test_path: Path, thresholds: Thresholds) -> tuple[bool
     fail_rate = res.data.get("fail_rate")
     total = res.data.get("total_runs", 0)
     if not isinstance(fail_rate, (int, float)) or total < thresholds.flakiness_min_runs:
-        return False, (float(fail_rate) if isinstance(fail_rate, (int, float)) else None)
+        return False, (
+            float(fail_rate) if isinstance(fail_rate, (int, float)) else None
+        )
     return fail_rate >= thresholds.flakiness_max_fail_rate, float(fail_rate)
 
 

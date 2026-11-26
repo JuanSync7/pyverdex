@@ -28,9 +28,14 @@ app = typer.Typer(add_completion=False, help="Multi-dimensional test-coverage en
 console = Console()
 
 
-def _load_config(config: Optional[str], project_root: Optional[str],
-                 source: Optional[str], test: Optional[str],
-                 level: Optional[str] = None, apply: bool = False) -> Config:
+def _load_config(
+    config: Optional[str],
+    project_root: Optional[str],
+    source: Optional[str],
+    test: Optional[str],
+    level: Optional[str] = None,
+    apply: bool = False,
+) -> Config:
     cfg = Config.load(config)
     if project_root:
         cfg.project_root = project_root
@@ -44,7 +49,9 @@ def _load_config(config: Optional[str], project_root: Optional[str],
         try:
             cfg.apply_levels(parse_levels(level))
         except ValueError as exc:
-            raise typer.BadParameter(str(exc)) from exc  # practice-ok: typer prints BadParameter as the usage error
+            raise typer.BadParameter(  # practice-ok: typer prints it as the usage error
+                str(exc)
+            ) from exc
     if apply:
         # close the loop end-to-end: generate writes+mutates, integrate writes+checks
         cfg.generate.apply = True
@@ -69,13 +76,21 @@ def _print_summary(state: dict) -> None:
     table.add_column("Dimension")
     table.add_column("Status")
     table.add_column("Headline")
-    colour = {"pass": "green", "fail": "red", "warn": "yellow", "not_run": "dim", "unknown": "dim"}
+    colour = {
+        "pass": "green",
+        "fail": "red",
+        "warn": "yellow",
+        "not_run": "dim",
+        "unknown": "dim",
+    }
     for d in uc.get("dimensions", []):
         s = d["status"]
-        table.add_row(d["name"], f"[{colour.get(s,'white')}]{s}[/]", d["headline"])
+        table.add_row(d["name"], f"[{colour.get(s, 'white')}]{s}[/]", d["headline"])
     console.print(table)
-    console.print(f"Overall: [bold]{uc.get('overall_status')}[/bold]  "
-                  f"· report: {state.get('report_path')}")
+    console.print(
+        f"Overall: [bold]{uc.get('overall_status')}[/bold]  "
+        f"· report: {state.get('report_path')}"
+    )
 
 
 def _drive(cfg: Config, first_input, thread: str, assume_yes: bool) -> dict:
@@ -97,14 +112,18 @@ def _drive(cfg: Config, first_input, thread: str, assume_yes: bool) -> dict:
             for itr in getattr(task, "interrupts", []) or []:
                 pending.append(itr.value)
         gate = pending[0] if pending else {"stage": "?"}
-        console.print(f"\n[bold yellow]GATE[/bold yellow] stage="
-                      f"{gate.get('stage')} :: {gate.get('gate')}")
+        console.print(
+            f"\n[bold yellow]GATE[/bold yellow] stage="
+            f"{gate.get('stage')} :: {gate.get('gate')}"
+        )
         if assume_yes:
             console.print("  auto-approving (--yes)")
             payload = Command(resume={"approve": True})
             continue
-        console.print(f"  paused. Resume with: [bold]pyverdex resume "
-                      f"--thread {thread} --approve[/bold]  (or --reject)")
+        console.print(
+            f"  paused. Resume with: [bold]pyverdex resume "
+            f"--thread {thread} --approve[/bold]  (or --reject)"
+        )
         return state
 
 
@@ -116,20 +135,26 @@ def run(
     test: Optional[str] = typer.Option(None, "--test", help="Test root."),
     thread: str = typer.Option("pyverdex", "--thread", help="Run/thread id."),
     level: Optional[str] = typer.Option(
-        None, "--level",
+        None,
+        "--level",
         help="Restrict to test level(s), comma-separated: smoke, unit, integration, "
-             "e2e (e2e currently runs the integration pipeline). Omit to run every "
-             "stage."),
+        "e2e (e2e currently runs the integration pipeline). Omit to run every "
+        "stage.",
+    ),
     yes: bool = typer.Option(False, "--yes", "-y", help="Auto-approve all gates."),
     apply: bool = typer.Option(
-        False, "--apply",
+        False,
+        "--apply",
         help="Close the loop: write approved generated + integration tests to disk "
-             "(default is propose-only)."),
+        "(default is propose-only).",
+    ),
 ) -> None:
     cfg = _load_config(config, project_root, source, test, level, apply)
-    console.print(f"[bold]pyverdex[/bold] verifying [cyan]{cfg.abs_source_root}[/cyan]"
-                  + (f"  [dim](level: {level})[/dim]" if level else "")
-                  + ("  [dim](apply-mode)[/dim]" if apply else ""))
+    console.print(
+        f"[bold]pyverdex[/bold] verifying [cyan]{cfg.abs_source_root}[/cyan]"
+        + (f"  [dim](level: {level})[/dim]" if level else "")
+        + ("  [dim](apply-mode)[/dim]" if apply else "")
+    )
     state = _drive(cfg, initial_state(cfg), thread, yes)
     _print_log(state)
     _print_summary(state)
@@ -142,7 +167,9 @@ def resume(
     project_root: Optional[str] = typer.Option(None, "--project-root"),
     approve: bool = typer.Option(False, "--approve", help="Approve the pending gate."),
     reject: bool = typer.Option(False, "--reject", help="Reject the pending gate."),
-    yes: bool = typer.Option(False, "--yes", "-y", help="Auto-approve remaining gates."),
+    yes: bool = typer.Option(
+        False, "--yes", "-y", help="Auto-approve remaining gates."
+    ),
 ) -> None:
     from langgraph.types import Command
 
@@ -161,9 +188,10 @@ def serve(
     host: str = typer.Option("127.0.0.1", "--host"),
     port: int = typer.Option(8000, "--port"),
     allow_origin: list[str] = typer.Option(
-        [], "--allow-origin",
+        [],
+        "--allow-origin",
         help="Extra origin allowed to reach the API (e.g. https://your.wiki). "
-             "Loopback is always allowed; the bundled UI needs no flag.",
+        "Loopback is always allowed; the bundled UI needs no flag.",
     ),
 ) -> None:
     """Launch the pyverdex web app (dashboard + web terminal)."""
@@ -172,9 +200,13 @@ def serve(
     from .server import create_app
 
     default = str(project_root) if project_root else None
-    app_ = create_app(default_project=default, host=host, allow_origins=list(allow_origin))
-    console.print(f"[bold]pyverdex[/bold] web UI on http://{host}:{port}"
-                  + (f"  (project: {default})" if default else ""))
+    app_ = create_app(
+        default_project=default, host=host, allow_origins=list(allow_origin)
+    )
+    console.print(
+        f"[bold]pyverdex[/bold] web UI on http://{host}:{port}"
+        + (f"  (project: {default})" if default else "")
+    )
     # The same-origin UI fetches this automatically; you only need it to point a
     # different-origin client (e.g. the hosted wiki) at this server.
     console.print(f"[dim]access token:[/dim] [bold]{app_.state.auth_token}[/bold]")

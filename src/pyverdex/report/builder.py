@@ -65,7 +65,9 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
             line_coverage_pct=pct,
             missing_lines=list(g.get("missing_lines", [])),
             line_target=target,
-            line_status=DimensionStatus.failed if pct < target else DimensionStatus.warn,
+            line_status=DimensionStatus.failed
+            if pct < target
+            else DimensionStatus.warn,
         )
 
     # --- branch dimension (structural enumeration per function) ----------
@@ -81,8 +83,11 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
             funcs[k].branch_count = count
         else:
             funcs[k] = FunctionCoverage(
-                module=mod, function_name=name, branch_count=count,
-                line_start=int(f.get("line_start", 0)), line_end=int(f.get("line_end", 0)),
+                module=mod,
+                function_name=name,
+                branch_count=count,
+                line_start=int(f.get("line_start", 0)),
+                line_end=int(f.get("line_end", 0)),
             )
 
     # --- mutation + test-level dimensions (from generate stage, if any) --
@@ -106,15 +111,22 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
     # --- assertion / test-quality dimension ------------------------------
     test_quality: list[TestQualityRecord] = []
     for t in assertion.get("scores", []):
-        tid = (f"{t.get('test_file')}::{t.get('test_function')}"
-               if t.get("test_function") else t.get("test_id", "?"))
-        test_quality.append(TestQualityRecord(
-            test_id=tid,
-            score=float(t.get("quality_score", t.get("score", 0.0))),
-            assertion_count=int(t.get("assertion_count", 0)),
-            issues=[i.get("kind", str(i)) if isinstance(i, dict) else str(i)
-                    for i in (t.get("issues") or [])],
-        ))
+        tid = (
+            f"{t.get('test_file')}::{t.get('test_function')}"
+            if t.get("test_function")
+            else t.get("test_id", "?")
+        )
+        test_quality.append(
+            TestQualityRecord(
+                test_id=tid,
+                score=float(t.get("quality_score", t.get("score", 0.0))),
+                assertion_count=int(t.get("assertion_count", 0)),
+                issues=[
+                    i.get("kind", str(i)) if isinstance(i, dict) else str(i)
+                    for i in (t.get("issues") or [])
+                ],
+            )
+        )
 
     edges = [
         EdgeRecord(
@@ -136,38 +148,61 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
     covered_lines = totals_line.get("covered")
     executable_lines = totals_line.get("executable")
 
-    line_pcts = [f.line_coverage_pct for f in funcs.values() if f.line_coverage_pct is not None]
+    line_pcts = [
+        f.line_coverage_pct for f in funcs.values() if f.line_coverage_pct is not None
+    ]
     overall_line = round(sum(line_pcts) / len(line_pcts), 2) if line_pcts else None
-    line_gaps = sum(1 for f in funcs.values()
-                    if f.line_status in (DimensionStatus.failed, DimensionStatus.warn))
-    boundary_gaps = sum(1 for f in funcs.values()
-                        if f.is_boundary and f.line_status == DimensionStatus.failed)
-    kill_rates = [f.mutation_kill_rate for f in funcs.values()
-                  if f.mutation_kill_rate is not None]
+    line_gaps = sum(
+        1
+        for f in funcs.values()
+        if f.line_status in (DimensionStatus.failed, DimensionStatus.warn)
+    )
+    boundary_gaps = sum(
+        1
+        for f in funcs.values()
+        if f.is_boundary and f.line_status == DimensionStatus.failed
+    )
+    kill_rates = [
+        f.mutation_kill_rate for f in funcs.values() if f.mutation_kill_rate is not None
+    ]
     overall_kill = round(sum(kill_rates) / len(kill_rates), 3) if kill_rates else None
     weak_tests = sum(1 for t in test_quality if t.score < thresholds.assertion_score)
 
     dims: list[DimensionRollup] = []
     if coverage:
-        below = sum(1 for f in funcs.values() if f.line_status == DimensionStatus.failed)
+        below = sum(
+            1 for f in funcs.values() if f.line_status == DimensionStatus.failed
+        )
         if whole_line is not None:
-            head = (f"{whole_line}% line coverage (whole codebase); "
-                    f"{below} below tier target")
+            head = (
+                f"{whole_line}% line coverage (whole codebase); "
+                f"{below} below tier target"
+            )
         elif overall_line is not None:
             head = f"{overall_line}% avg over gap functions; {below} below tier target"
         else:
             head = "no line data"
-        dims.append(DimensionRollup(
-            name="line",
-            status=DimensionStatus.failed if below else DimensionStatus.passed,
-            headline=head,
-            detail={"whole_codebase_pct": whole_line,
+        dims.append(
+            DimensionRollup(
+                name="line",
+                status=DimensionStatus.failed if below else DimensionStatus.passed,
+                headline=head,
+                detail={
+                    "whole_codebase_pct": whole_line,
                     "gap_function_avg_pct": overall_line,
-                    "functions_with_gaps": line_gaps, "boundary_gaps": boundary_gaps},
-        ))
+                    "functions_with_gaps": line_gaps,
+                    "boundary_gaps": boundary_gaps,
+                },
+            )
+        )
     else:
-        dims.append(DimensionRollup(name="line", status=DimensionStatus.not_run,
-                                    headline="no .coverage data (target had no runnable tests?)"))
+        dims.append(
+            DimensionRollup(
+                name="line",
+                status=DimensionStatus.not_run,
+                headline="no .coverage data (target had no runnable tests?)",
+            )
+        )
 
     # edge dimension: lead with function->function coverage %, keep the vendored
     # cross-package module map as supporting detail.
@@ -176,10 +211,12 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
     fe_exercised = fe.get("exercised")
     fe_pct = fe.get("pct")
     if fe_total:
-        head = (f"{fe_pct}% function→function edge coverage "
-                f"({fe_exercised}/{fe_total} internal call edges exercised)"
-                if fe_pct is not None
-                else f"{fe_total} internal call edges mapped (no coverage numerator)")
+        head = (
+            f"{fe_pct}% function→function edge coverage "
+            f"({fe_exercised}/{fe_total} internal call edges exercised)"
+            if fe_pct is not None
+            else f"{fe_total} internal call edges mapped (no coverage numerator)"
+        )
         edge_status = DimensionStatus.passed
     elif edges:
         head = f"{len(edges)} cross-package call edges mapped"
@@ -187,51 +224,82 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
     else:
         head = "no call edges mapped"
         edge_status = DimensionStatus.not_run
-    dims.append(DimensionRollup(
-        name="edge (function-to-function)",
-        status=edge_status,
-        headline=head,
-        detail={
-            "function_edges_total": fe_total or 0,
-            "function_edges_exercised": fe_exercised,
-            "edge_coverage_pct": fe_pct,
-            "uncovered_total": fe.get("uncovered_total", 0),
-            # a short "what to test next" worklist of unexercised edges
-            "uncovered_sample": [
-                f"{e['caller_module']}.{e['caller_function']} → "
-                f"{e['callee_module']}.{e['callee_function']}"
-                for e in fe.get("uncovered", [])[:10]
-            ],
-            "cross_package_edges": len(edges),
-            "new_cross_package_edges": len(edges_data.get("new_edges", [])),
-        },
-    ))
+    dims.append(
+        DimensionRollup(
+            name="edge (function-to-function)",
+            status=edge_status,
+            headline=head,
+            detail={
+                "function_edges_total": fe_total or 0,
+                "function_edges_exercised": fe_exercised,
+                "edge_coverage_pct": fe_pct,
+                "uncovered_total": fe.get("uncovered_total", 0),
+                # a short "what to test next" worklist of unexercised edges
+                "uncovered_sample": [
+                    f"{e['caller_module']}.{e['caller_function']} → "
+                    f"{e['callee_module']}.{e['callee_function']}"
+                    for e in fe.get("uncovered", [])[:10]
+                ],
+                "cross_package_edges": len(edges),
+                "new_cross_package_edges": len(edges_data.get("new_edges", [])),
+            },
+        )
+    )
     branch_mapped = len(branch.get("functions", []))
-    dims.append(DimensionRollup(
-        name="branch",
-        status=(DimensionStatus.passed if (whole_branch is not None or branch_mapped)
-                else DimensionStatus.not_run),
-        headline=(f"{whole_branch}% branch coverage (whole codebase); "
-                  f"{branch_mapped} functions branch-mapped"
-                  if whole_branch is not None
-                  else f"{branch_mapped} functions branch-mapped"),
-        detail={"whole_codebase_pct": whole_branch, "functions_branch_mapped": branch_mapped},
-    ))
-    dims.append(DimensionRollup(
-        name="mutation",
-        status=(DimensionStatus.not_run if overall_kill is None
-                else DimensionStatus.passed if overall_kill >= thresholds.mutation_kill_rate
-                else DimensionStatus.failed),
-        headline=("not run (generate stage produces this)" if overall_kill is None
-                  else f"{overall_kill:.0%} kill-rate over {len(kill_rates)} functions"),
-    ))
-    dims.append(DimensionRollup(
-        name="assertion-quality",
-        status=(DimensionStatus.not_run if not test_quality
-                else DimensionStatus.failed if weak_tests else DimensionStatus.passed),
-        headline=(f"{weak_tests}/{len(test_quality)} tests below {thresholds.assertion_score}"
-                  if test_quality else "not run"),
-    ))
+    dims.append(
+        DimensionRollup(
+            name="branch",
+            status=(
+                DimensionStatus.passed
+                if (whole_branch is not None or branch_mapped)
+                else DimensionStatus.not_run
+            ),
+            headline=(
+                f"{whole_branch}% branch coverage (whole codebase); "
+                f"{branch_mapped} functions branch-mapped"
+                if whole_branch is not None
+                else f"{branch_mapped} functions branch-mapped"
+            ),
+            detail={
+                "whole_codebase_pct": whole_branch,
+                "functions_branch_mapped": branch_mapped,
+            },
+        )
+    )
+    dims.append(
+        DimensionRollup(
+            name="mutation",
+            status=(
+                DimensionStatus.not_run
+                if overall_kill is None
+                else DimensionStatus.passed
+                if overall_kill >= thresholds.mutation_kill_rate
+                else DimensionStatus.failed
+            ),
+            headline=(
+                "not run (generate stage produces this)"
+                if overall_kill is None
+                else f"{overall_kill:.0%} kill-rate over {len(kill_rates)} functions"
+            ),
+        )
+    )
+    dims.append(
+        DimensionRollup(
+            name="assertion-quality",
+            status=(
+                DimensionStatus.not_run
+                if not test_quality
+                else DimensionStatus.failed
+                if weak_tests
+                else DimensionStatus.passed
+            ),
+            headline=(
+                f"{weak_tests}/{len(test_quality)} tests below {thresholds.assertion_score}"
+                if test_quality
+                else "not run"
+            ),
+        )
+    )
     # --- integration dimension (real-service tests written by integrate apply) --
     int_records = [r for r in generated if "boundary_fn" in r and r.get("test_path")]
     int_written = len(int_records)
@@ -243,14 +311,26 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
             by_gate[g] = by_gate.get(g, 0) + 1
         failed = int_written - int_passed
         # list every non-pass outcome (secret-found / secret-scan-error / red / flaky / …)
-        problems = ", ".join(f"{n} {g}" for g, n in sorted(by_gate.items()) if g != "pass")
-        dims.append(DimensionRollup(
-            name="integration (real-service)",
-            status=DimensionStatus.passed if failed == 0 else DimensionStatus.failed,
-            headline=(f"{int_passed}/{int_written} real-service tests pass"
-                      + (f"; {problems}" if problems else "")),
-            detail={"written": int_written, "passed": int_passed, "by_gate": by_gate},
-        ))
+        problems = ", ".join(
+            f"{n} {g}" for g, n in sorted(by_gate.items()) if g != "pass"
+        )
+        dims.append(
+            DimensionRollup(
+                name="integration (real-service)",
+                status=DimensionStatus.passed
+                if failed == 0
+                else DimensionStatus.failed,
+                headline=(
+                    f"{int_passed}/{int_written} real-service tests pass"
+                    + (f"; {problems}" if problems else "")
+                ),
+                detail={
+                    "written": int_written,
+                    "passed": int_passed,
+                    "by_gate": by_gate,
+                },
+            )
+        )
 
     # --- system coverage: are detected boundaries exercised by tests? ---------
     # Numerator (Phase H): Σ over ALL tests via per-test coverage contexts
@@ -321,8 +401,9 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
             if key in seen_bnd:
                 continue
             seen_bnd.add(key)
-            detected.append((b.get("module"), b.get("function_name"),
-                             b.get("boundary_type", "?")))
+            detected.append(
+                (b.get("module"), b.get("function_name"), b.get("boundary_type", "?"))
+            )
         boundaries_total = len(detected)
 
         verdicts: dict[tuple, str] = {}
@@ -337,8 +418,10 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
                 # "covered" (no data is not mock evidence).
                 verdict = "covered"
                 if grade and asserting_tests:
-                    best = max(_tier_rank(tiers_by_key.get(_label_key(t), "unknown"))
-                               for t in asserting_tests)
+                    best = max(
+                        _tier_rank(tiers_by_key.get(_label_key(t), "unknown"))
+                        for t in asserting_tests
+                    )
                     verdict = "real_covered" if best >= 2 else "mock_only"
                 verdicts[key] = verdict
             elif tests:
@@ -346,14 +429,14 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
             else:
                 verdicts[key] = "uncovered"
         _covered_verdicts = {"covered", "real_covered", "mock_only"}
-        boundaries_covered = sum(
-            1 for v in verdicts.values() if v in _covered_verdicts)
+        boundaries_covered = sum(1 for v in verdicts.values() if v in _covered_verdicts)
         boundaries_real_covered = sum(
-            1 for v in verdicts.values() if v == "real_covered")
-        boundaries_mock_only = sum(
-            1 for v in verdicts.values() if v == "mock_only")
+            1 for v in verdicts.values() if v == "real_covered"
+        )
+        boundaries_mock_only = sum(1 for v in verdicts.values() if v == "mock_only")
         boundaries_executed_only = sum(
-            1 for v in verdicts.values() if v == "executed_only")
+            1 for v in verdicts.values() if v == "executed_only"
+        )
         boundary_pct = round(boundaries_covered / boundaries_total * 100.0, 2)
         untested = [d for d in detected if verdicts[(d[0], d[1])] == "uncovered"]
         exec_only = [d for d in detected if verdicts[(d[0], d[1])] == "executed_only"]
@@ -363,54 +446,83 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
         # a report where every covered boundary is an ungraded engine-lift must
         # NOT claim "0% real" (no data is not a zero); all-uncovered is an
         # honest 0 and keeps the realness headline.
-        graded_data = (boundaries_real_covered + boundaries_mock_only > 0
-                       or boundaries_covered == 0)
+        graded_data = (
+            boundaries_real_covered + boundaries_mock_only > 0
+            or boundaries_covered == 0
+        )
         if grade and graded_data:
-            realness_pct = round(
-                boundaries_real_covered / boundaries_total * 100.0, 2)
-            extras = [f"{boundaries_mock_only} mock-only"] if boundaries_mock_only else []
+            realness_pct = round(boundaries_real_covered / boundaries_total * 100.0, 2)
+            extras = (
+                [f"{boundaries_mock_only} mock-only"] if boundaries_mock_only else []
+            )
             if boundaries_executed_only:
                 extras.append(f"{boundaries_executed_only} executed-only")
-            headline = (f"{realness_pct}% of external boundaries are real-tested "
-                        f"({boundaries_real_covered}/{boundaries_total}"
-                        + (f"; {', '.join(extras)}" if extras else "") + ")")
+            headline = (
+                f"{realness_pct}% of external boundaries are real-tested "
+                f"({boundaries_real_covered}/{boundaries_total}"
+                + (f"; {', '.join(extras)}" if extras else "")
+                + ")"
+            )
         elif have_ctx:
-            headline = (f"{boundary_pct}% of external boundaries are exercised by "
-                        f"an asserting test ({boundaries_covered}/{boundaries_total}"
-                        + (f"; {boundaries_executed_only} executed-only"
-                           if boundaries_executed_only else "") + ")")
+            headline = (
+                f"{boundary_pct}% of external boundaries are exercised by "
+                f"an asserting test ({boundaries_covered}/{boundaries_total}"
+                + (
+                    f"; {boundaries_executed_only} executed-only"
+                    if boundaries_executed_only
+                    else ""
+                )
+                + ")"
+            )
         else:  # Phase G fallback: engine-written integration tests only
-            headline = (f"{boundary_pct}% of external boundaries have a passing "
-                        f"integration test ({boundaries_covered}/{boundaries_total})")
-        dims.append(DimensionRollup(
-            name="system (boundary coverage)",
-            # warn (not fail) when boundaries are untested: measure-only runs on a
-            # suite without boundary tests shouldn't red the gate.
-            status=(DimensionStatus.passed if boundaries_covered == boundaries_total
-                    else DimensionStatus.warn),
-            headline=headline,
-            detail={
-                "boundaries_total": boundaries_total,
-                "boundaries_covered": boundaries_covered,
-                "boundaries_executed_only": boundaries_executed_only,
-                "boundaries_real_covered": boundaries_real_covered,
-                "boundaries_mock_only": boundaries_mock_only,
-                "boundary_coverage_pct": boundary_pct,
-                "boundary_realness_pct": realness_pct,
-                "attribution": ("contexts+realness" if grade
-                                else "contexts" if have_ctx else "engine-only"),
-                # loop-closure sub-stat: boundaries with an engine-written pass
-                "engine_covered": sum(1 for d in detected
-                                      if (d[0], d[1]) in engine_keys),
-                # the "what to test next" worklists
-                "untested_sample": [f"{m}.{fn} ({bt})" for m, fn, bt in untested[:10]],
-                "executed_only_sample": [f"{m}.{fn} ({bt})"
-                                         for m, fn, bt in exec_only[:10]],
-                # covered, but only ever against a replaced dependency
-                "mock_only_sample": [f"{m}.{fn} ({bt})"
-                                     for m, fn, bt in mock_only[:10]],
-            },
-        ))
+            headline = (
+                f"{boundary_pct}% of external boundaries have a passing "
+                f"integration test ({boundaries_covered}/{boundaries_total})"
+            )
+        dims.append(
+            DimensionRollup(
+                name="system (boundary coverage)",
+                # warn (not fail) when boundaries are untested: measure-only runs on a
+                # suite without boundary tests shouldn't red the gate.
+                status=(
+                    DimensionStatus.passed
+                    if boundaries_covered == boundaries_total
+                    else DimensionStatus.warn
+                ),
+                headline=headline,
+                detail={
+                    "boundaries_total": boundaries_total,
+                    "boundaries_covered": boundaries_covered,
+                    "boundaries_executed_only": boundaries_executed_only,
+                    "boundaries_real_covered": boundaries_real_covered,
+                    "boundaries_mock_only": boundaries_mock_only,
+                    "boundary_coverage_pct": boundary_pct,
+                    "boundary_realness_pct": realness_pct,
+                    "attribution": (
+                        "contexts+realness"
+                        if grade
+                        else "contexts"
+                        if have_ctx
+                        else "engine-only"
+                    ),
+                    # loop-closure sub-stat: boundaries with an engine-written pass
+                    "engine_covered": sum(
+                        1 for d in detected if (d[0], d[1]) in engine_keys
+                    ),
+                    # the "what to test next" worklists
+                    "untested_sample": [
+                        f"{m}.{fn} ({bt})" for m, fn, bt in untested[:10]
+                    ],
+                    "executed_only_sample": [
+                        f"{m}.{fn} ({bt})" for m, fn, bt in exec_only[:10]
+                    ],
+                    # covered, but only ever against a replaced dependency
+                    "mock_only_sample": [
+                        f"{m}.{fn} ({bt})" for m, fn, bt in mock_only[:10]
+                    ],
+                },
+            )
+        )
 
     # --- log-path coverage (collected by audit, previously never surfaced) -----
     logc = state.get("log_contract_report") or {}
@@ -419,19 +531,25 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
         lp = logc.get("log_path_coverage")
         log_path_pct = round(lp * 100.0, 2) if isinstance(lp, (int, float)) else None
         violations = logc.get("violations", [])
-        dims.append(DimensionRollup(
-            name="log-path",
-            # advisory: violations warn (don't fail the overall gate)
-            status=DimensionStatus.warn if violations else DimensionStatus.passed,
-            headline=(f"{log_path_pct}% log-path coverage "
-                      f"({logc.get('branches_with_log')}/{logc.get('total_branches')} "
-                      "branches log)"
-                      + (f"; {len(violations)} violation(s)" if violations else "")),
-            detail={"log_path_coverage_pct": log_path_pct,
+        dims.append(
+            DimensionRollup(
+                name="log-path",
+                # advisory: violations warn (don't fail the overall gate)
+                status=DimensionStatus.warn if violations else DimensionStatus.passed,
+                headline=(
+                    f"{log_path_pct}% log-path coverage "
+                    f"({logc.get('branches_with_log')}/{logc.get('total_branches')} "
+                    "branches log)"
+                    + (f"; {len(violations)} violation(s)" if violations else "")
+                ),
+                detail={
+                    "log_path_coverage_pct": log_path_pct,
                     "total_branches": logc.get("total_branches"),
                     "branches_with_log": logc.get("branches_with_log"),
-                    "violations": len(violations)},
-        ))
+                    "violations": len(violations),
+                },
+            )
+        )
 
     # --- smoke dimension (import sweep from audit) -----------------------
     smoke = state.get("smoke_report") or {}
@@ -439,14 +557,23 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
     smoke_imported = smoke.get("imported")
     if smoke:
         failures = smoke.get("failures", [])
-        dims.append(DimensionRollup(
-            name="smoke (imports)",
-            status=DimensionStatus.passed if not failures else DimensionStatus.failed,
-            headline=(f"{smoke_imported}/{smoke_total} source modules import cleanly"
-                      + (f"; {len(failures)} fail to import" if failures else "")),
-            detail={"total": smoke_total, "imported": smoke_imported,
-                    "failures": [f.get("module") for f in failures][:20]},
-        ))
+        dims.append(
+            DimensionRollup(
+                name="smoke (imports)",
+                status=DimensionStatus.passed
+                if not failures
+                else DimensionStatus.failed,
+                headline=(
+                    f"{smoke_imported}/{smoke_total} source modules import cleanly"
+                    + (f"; {len(failures)} fail to import" if failures else "")
+                ),
+                detail={
+                    "total": smoke_total,
+                    "imported": smoke_imported,
+                    "failures": [f.get("module") for f in failures][:20],
+                },
+            )
+        )
 
     # --- test-levels dimension (by-level counts of authored/proposed tests) --
     tests_by_level: dict[str, int] = {}
@@ -456,20 +583,26 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
             tests_by_level[lvl] = tests_by_level.get(lvl, 0) + 1
     if tests_by_level:
         summary = ", ".join(f"{n} {lvl}" for lvl, n in sorted(tests_by_level.items()))
-        dims.append(DimensionRollup(
-            name="test-levels",
-            status=DimensionStatus.passed,  # informational rollup, not a gate
-            headline=f"{summary} test(s)",
-            detail={"by_level": tests_by_level},
-        ))
+        dims.append(
+            DimensionRollup(
+                name="test-levels",
+                status=DimensionStatus.passed,  # informational rollup, not a gate
+                headline=f"{summary} test(s)",
+                detail={"by_level": tests_by_level},
+            )
+        )
 
     if state.get("lint_report"):
         lr = state["lint_report"]
-        dims.append(DimensionRollup(
-            name="lint/static",
-            status=DimensionStatus.failed if lr.get("total_errors") else DimensionStatus.passed,
-            headline=f"{lr.get('total_issues', 0)} issues, {lr.get('total_errors', 0)} errors",
-        ))
+        dims.append(
+            DimensionRollup(
+                name="lint/static",
+                status=DimensionStatus.failed
+                if lr.get("total_errors")
+                else DimensionStatus.passed,
+                headline=f"{lr.get('total_issues', 0)} issues, {lr.get('total_errors', 0)} errors",
+            )
+        )
 
     # overall: fail if any dimension failed, warn if any not_run, else pass
     statuses = [d.status for d in dims]
@@ -487,7 +620,9 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
         source_root=state["source_root"],
         test_root=state["test_root"],
         generated_at=datetime.now(tz=timezone.utc),
-        functions=sorted(funcs.values(), key=lambda f: (f.line_coverage_pct or 101, f.module)),
+        functions=sorted(
+            funcs.values(), key=lambda f: (f.line_coverage_pct or 101, f.module)
+        ),
         edges=edges,
         test_quality=test_quality,
         dimensions=dims,

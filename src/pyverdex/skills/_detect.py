@@ -35,20 +35,62 @@ from typing import Optional
 # module touches several — e.g. a repository that imports both sqlalchemy and
 # httpx classifies as db. See ADR 0003 for the precedence rationale.
 _FRAMEWORK_SIGNS: list[tuple[str, tuple[str, ...]]] = [
-    ("db", ("sqlalchemy", "psycopg2", "psycopg", "pymongo", "asyncpg", "sqlite3",
-            "django.db", "mysql", "motor", "aiomysql", "aiosqlite", "redis")),
-    ("queue", ("celery", "kombu", "pika", "dramatiq", "kafka", "confluent_kafka",
-               "aiokafka", "temporalio")),
+    (
+        "db",
+        (
+            "sqlalchemy",
+            "psycopg2",
+            "psycopg",
+            "pymongo",
+            "asyncpg",
+            "sqlite3",
+            "django.db",
+            "mysql",
+            "motor",
+            "aiomysql",
+            "aiosqlite",
+            "redis",
+        ),
+    ),
+    (
+        "queue",
+        (
+            "celery",
+            "kombu",
+            "pika",
+            "dramatiq",
+            "kafka",
+            "confluent_kafka",
+            "aiokafka",
+            "temporalio",
+        ),
+    ),
     ("cli", ("click", "typer", "argparse")),
-    ("api", ("fastapi", "flask", "starlette", "requests", "httpx", "aiohttp",
-             "boto3", "openai", "urllib3", "grpc")),
+    (
+        "api",
+        (
+            "fastapi",
+            "flask",
+            "starlette",
+            "requests",
+            "httpx",
+            "aiohttp",
+            "boto3",
+            "openai",
+            "urllib3",
+            "grpc",
+        ),
+    ),
 ]
 
 # Canonical category → default lifecycle pattern (LifecyclePattern enum values).
 # Single source of truth: evaluate imports this for its filename-fallback path.
 CATEGORY_PATTERN: dict[str, str] = {
-    "db": "transaction-rollback", "api": "vcrpy", "queue": "celery-test-harness",
-    "file": "tmp_path", "cli": "subprocess-capture",
+    "db": "transaction-rollback",
+    "api": "vcrpy",
+    "queue": "celery-test-harness",
+    "file": "tmp_path",
+    "cli": "subprocess-capture",
 }
 
 # Per-category pattern refinements, applied ONLY when that category won precedence
@@ -103,8 +145,10 @@ def _uses_ddl(imported: set[str], tree: ast.AST) -> bool:
     or a create_all/drop_all call."""
     if _matches(imported, "alembic"):
         return True
-    return any(isinstance(node, ast.Attribute) and node.attr in _DDL_ATTRS
-               for node in ast.walk(tree))
+    return any(
+        isinstance(node, ast.Attribute) and node.attr in _DDL_ATTRS
+        for node in ast.walk(tree)
+    )
 
 
 def _pattern_for(category: str, imported: set[str], tree: ast.AST) -> str:

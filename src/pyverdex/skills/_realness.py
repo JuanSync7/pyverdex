@@ -54,13 +54,25 @@ TIER_RANK = {"mock": 0, "fake": 1, "in_process": 2, "real": 3}
 # Dependency-replacing libraries, keyed by their import roots. Anything not
 # listed here (freezegun, hypothesis, numpy, ...) is a NEUTRAL control signal.
 _LIB_TIERS: dict[str, str] = {
-    "unittest.mock": "mock", "mock": "mock", "pytest_mock": "mock",
-    "responses": "mock", "respx": "mock", "requests_mock": "mock",
-    "aioresponses": "mock", "httpretty": "mock", "vcr": "mock",
-    "moto": "fake", "fakeredis": "fake", "mongomock": "fake", "pyfakefs": "fake",
-    "fastapi.testclient": "in_process", "starlette.testclient": "in_process",
-    "django.test": "in_process", "flask.testing": "in_process",
-    "testcontainers": "real", "docker": "real",
+    "unittest.mock": "mock",
+    "mock": "mock",
+    "pytest_mock": "mock",
+    "responses": "mock",
+    "respx": "mock",
+    "requests_mock": "mock",
+    "aioresponses": "mock",
+    "httpretty": "mock",
+    "vcr": "mock",
+    "moto": "fake",
+    "fakeredis": "fake",
+    "mongomock": "fake",
+    "pyfakefs": "fake",
+    "fastapi.testclient": "in_process",
+    "starlette.testclient": "in_process",
+    "django.test": "in_process",
+    "flask.testing": "in_process",
+    "testcontainers": "real",
+    "docker": "real",
 }
 
 # Names that signal dependency replacement when referenced in a test body even
@@ -73,11 +85,22 @@ _NAME_TIERS: dict[str, str] = {
 # Plugin-provided fixtures (not resolvable from conftest ASTs). Neutral
 # fixtures are listed explicitly so a future maintainer sees the decision.
 _PLUGIN_FIXTURES: dict[str, Optional[str]] = {
-    "mocker": "mock", "monkeypatch": "mock",
-    "responses": "mock", "requests_mock": "mock", "httpx_mock": "mock",
-    "tmp_path": None, "tmp_path_factory": None, "tmpdir": None,
-    "caplog": None, "capsys": None, "capfd": None, "capfdbinary": None,
-    "freezer": None, "time_machine": None, "recwarn": None, "request": None,
+    "mocker": "mock",
+    "monkeypatch": "mock",
+    "responses": "mock",
+    "requests_mock": "mock",
+    "httpx_mock": "mock",
+    "tmp_path": None,
+    "tmp_path_factory": None,
+    "tmpdir": None,
+    "caplog": None,
+    "capsys": None,
+    "capfd": None,
+    "capfdbinary": None,
+    "freezer": None,
+    "time_machine": None,
+    "recwarn": None,
+    "request": None,
 }
 
 _MAX_FIXTURE_DEPTH = 8
@@ -102,7 +125,9 @@ class _Module:
         # local name -> tier, for names bound by imports of tiered libraries
         self.name_tiers: dict[str, str] = {}
         # fixture name -> (def node, autouse)
-        self.fixtures: dict[str, tuple[ast.FunctionDef | ast.AsyncFunctionDef, bool]] = {}
+        self.fixtures: dict[
+            str, tuple[ast.FunctionDef | ast.AsyncFunctionDef, bool]
+        ] = {}
         self._index()
 
     def _index(self) -> None:
@@ -133,8 +158,11 @@ def _fixture_decorator(node: ast.FunctionDef | ast.AsyncFunctionDef) -> Optional
     for dec in node.decorator_list:
         call = dec if isinstance(dec, ast.Call) else None
         target = call.func if call else dec
-        name = target.attr if isinstance(target, ast.Attribute) else (
-            target.id if isinstance(target, ast.Name) else None)
+        name = (
+            target.attr
+            if isinstance(target, ast.Attribute)
+            else (target.id if isinstance(target, ast.Name) else None)
+        )
         if name == "fixture":
             autouse = False
             if call:
@@ -152,8 +180,9 @@ def _used_names(node: ast.AST) -> Iterator[str]:
             yield n.id
 
 
-def _body_signals(fn: ast.FunctionDef | ast.AsyncFunctionDef,
-                  module: _Module) -> list[tuple[str, str]]:
+def _body_signals(
+    fn: ast.FunctionDef | ast.AsyncFunctionDef, module: _Module
+) -> list[tuple[str, str]]:
     """(signal, tier) pairs from a function's decorators + body: tiered
     imported names actually referenced, plus bare tiered class names."""
     out: list[tuple[str, str]] = []
@@ -212,8 +241,9 @@ class _Classifier:
             directory = directory.parent
         return chain
 
-    def _fixture_signals(self, name: str, scope: list[_Module],
-                         stack: frozenset[str], depth: int) -> list[tuple[str, str]]:
+    def _fixture_signals(
+        self, name: str, scope: list[_Module], stack: frozenset[str], depth: int
+    ) -> list[tuple[str, str]]:
         """Signals contributed by requesting fixture ``name`` (transitive)."""
         if depth > _MAX_FIXTURE_DEPTH or name in stack:
             return []
@@ -228,8 +258,7 @@ class _Classifier:
             out = _body_signals(node, mod)
             out = [(f"fixture:{name}->{sig}", tier) for sig, tier in out]
             for dep in _param_names(node):
-                out.extend(self._fixture_signals(
-                    dep, scope, stack | {name}, depth + 1))
+                out.extend(self._fixture_signals(dep, scope, stack | {name}, depth + 1))
             return out
         return []  # unresolvable (plugin we don't know, dynamic) -> no signal
 
@@ -252,7 +281,9 @@ class _Classifier:
                     autouse_signals.extend(
                         (f"autouse:{sig}", tier)
                         for sig, tier in self._fixture_signals(
-                            fname, scope, frozenset(), 0))
+                            fname, scope, frozenset(), 0
+                        )
+                    )
         self.autouse_replacements.update(s for s, _t in autouse_signals)
         records: list[dict[str, Any]] = []
         for node in ast.walk(mod.tree):
@@ -272,14 +303,17 @@ class _Classifier:
                 rank = TIER_RANK[t]
                 if best is None or rank < best:
                     best, tier = rank, t
-            records.append({
-                "test_id": f"{test_file.stem}.{node.name}",
-                "file": str(test_file),
-                "line": node.lineno,
-                "tier": tier,
-                "signals": sorted({s for s, _t in signals}
-                                  | {s for s, _t in autouse_signals}),
-            })
+            records.append(
+                {
+                    "test_id": f"{test_file.stem}.{node.name}",
+                    "file": str(test_file),
+                    "line": node.lineno,
+                    "tier": tier,
+                    "signals": sorted(
+                        {s for s, _t in signals} | {s for s, _t in autouse_signals}
+                    ),
+                }
+            )
         return records
 
 
@@ -298,10 +332,14 @@ def classify_tests(test_root: Path, project_root: Path) -> dict[str, Any]:
     counts: dict[str, int] = {}
     for t in tests:
         counts[t["tier"]] = counts.get(t["tier"], 0) + 1
-    return {"have_report": True, "tests": tests, "counts": counts,
-            # ambient replacement the suite applies to EVERY test (autouse) —
-            # surfaced so "real" grades are read with this caveat in mind
-            "autouse_replacements": sorted(clf.autouse_replacements)}
+    return {
+        "have_report": True,
+        "tests": tests,
+        "counts": counts,
+        # ambient replacement the suite applies to EVERY test (autouse) —
+        # surfaced so "real" grades are read with this caveat in mind
+        "autouse_replacements": sorted(clf.autouse_replacements),
+    }
 
 
 __all__ = ["classify_tests", "TIER_RANK"]

@@ -17,13 +17,16 @@ from ..state import EngineState
 
 def build_report_graph(config: Config):
     """Build the report stage subgraph that assembles and saves the unified coverage report."""
+
     def assemble(state: EngineState) -> dict:
         report = build_unified_report(state, config)
         paths = write_report(report, config.abs_report_dir)
         return {
             "unified_coverage": report.model_dump(mode="json"),
             "report_path": paths["html"],
-            "log": [f"report: overall={report.overall_status.value} -> {paths['html']}"],
+            "log": [
+                f"report: overall={report.overall_status.value} -> {paths['html']}"
+            ],
         }
 
     g = StateGraph(EngineState)

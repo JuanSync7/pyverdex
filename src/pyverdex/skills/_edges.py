@@ -44,8 +44,9 @@ def _module_name(path: Path, source_root: Path) -> str:
     return ".".join(parts)
 
 
-def _build_import_map(tree: ast.Module, caller_module: str,
-                      is_init: bool = False) -> dict[str, str]:
+def _build_import_map(
+    tree: ast.Module, caller_module: str, is_init: bool = False
+) -> dict[str, str]:
     """{local_name: dotted_target} for every import (absolute + relative).
 
     Follows Python binding semantics: ``import a.b.c`` binds the top-level name
@@ -79,8 +80,13 @@ def _build_import_map(tree: ast.Module, caller_module: str,
 class _CallVisitor(ast.NodeVisitor):
     """Collect internal function->function edges, keyed by call site line."""
 
-    def __init__(self, caller_module: str, import_map: dict[str, str],
-                 known: set[tuple[str, str]], known_modules: set[str]) -> None:
+    def __init__(
+        self,
+        caller_module: str,
+        import_map: dict[str, str],
+        known: set[tuple[str, str]],
+        known_modules: set[str],
+    ) -> None:
         self.caller_module = caller_module
         self.import_map = import_map
         self.known = known  # {(module, top_level_function)}
@@ -159,18 +165,29 @@ def build_function_edges(source_root: Path) -> list[dict]:
         v = _CallVisitor(mod, imap, known, known_modules)
         v.visit(tree)
         for (cm, cf, em, ef), lines in v.edges.items():
-            edges.append({
-                "caller_module": cm, "caller_function": cf,
-                "callee_module": em, "callee_function": ef,
-                "call_sites": sorted(lines),
-            })
-    edges.sort(key=lambda e: (e["caller_module"], e["caller_function"],
-                              e["callee_module"], e["callee_function"]))
+            edges.append(
+                {
+                    "caller_module": cm,
+                    "caller_function": cf,
+                    "callee_module": em,
+                    "callee_function": ef,
+                    "call_sites": sorted(lines),
+                }
+            )
+    edges.sort(
+        key=lambda e: (
+            e["caller_module"],
+            e["caller_function"],
+            e["callee_module"],
+            e["callee_function"],
+        )
+    )
     return edges
 
 
-def compute_edge_coverage(edges: list[dict],
-                          executed_by_module: dict[str, set[int]]) -> dict:
+def compute_edge_coverage(
+    edges: list[dict], executed_by_module: dict[str, set[int]]
+) -> dict:
     """Pure numerator: an edge is exercised iff any call site executed."""
     exercised = 0
     uncovered: list[dict] = []
@@ -192,8 +209,9 @@ def compute_edge_coverage(edges: list[dict],
     }
 
 
-def _executed_lines_by_module(project_root: Path,
-                              source_root: Path) -> Optional[dict[str, set[int]]]:
+def _executed_lines_by_module(
+    project_root: Path, source_root: Path
+) -> Optional[dict[str, set[int]]]:
     """{module: {executed line numbers}} from ``.coverage``; None if unavailable."""
     try:
         import coverage as coverage_lib
@@ -229,9 +247,14 @@ def edge_coverage(project_root: Path, source_root: Path) -> dict:
     edges = build_function_edges(Path(source_root))
     executed = _executed_lines_by_module(Path(project_root), Path(source_root))
     if executed is None:
-        return {"total": len(edges), "exercised": None, "pct": None,
-                "uncovered_total": len(edges),
-                "uncovered": edges[:_UNCOVERED_CAP], "have_coverage": False}
+        return {
+            "total": len(edges),
+            "exercised": None,
+            "pct": None,
+            "uncovered_total": len(edges),
+            "uncovered": edges[:_UNCOVERED_CAP],
+            "have_coverage": False,
+        }
     return compute_edge_coverage(edges, executed)
 
 
