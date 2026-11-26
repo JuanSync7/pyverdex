@@ -1,11 +1,11 @@
 ---
-title: The seven steps
+title: The seven steps (the copy the web app offers for download)
 kind: doc
 layer: n/a
 status: stable
 owner: Juan.Kok
 summary: How each of the seven pipeline steps operates, why it exists, and how it determines coverage.
-id: seven-steps-doc
+id: seven-steps-download
 created: 2026-06-26
 updated: 2026-11-26
 visibility: public

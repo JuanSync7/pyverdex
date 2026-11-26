@@ -297,7 +297,7 @@ class DimensionRollup(BaseModel):
     name: str
     status: DimensionStatus
     headline: str
-    detail: dict[str, Any] = Field(default_factory=dict[str, Any])
+    detail: dict[str, Any] = Field(default_factory=dict)
 
 
 class UnifiedCoverageReport(BaseModel):

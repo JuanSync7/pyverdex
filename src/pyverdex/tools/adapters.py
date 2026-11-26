@@ -417,6 +417,14 @@ def coverage_totals(project_root: Path, source_root: Path) -> ToolResult:
         return ToolResult(
             tool="coverage-totals", returncode=2, stderr=f"no coverage data: {exc}"
         )
+    # load() accepts an empty file without complaint; with nothing measured the
+    # totals below would read as a real 0%, so say "no data" instead.
+    if not cov.get_data().measured_files():
+        return ToolResult(
+            tool="coverage-totals",
+            returncode=2,
+            stderr="no coverage data: the coverage file holds no measured file",
+        )
 
     exec_lines = miss_lines = 0
     tot_branches = miss_branches = 0
