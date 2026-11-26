@@ -13,6 +13,7 @@ single per-function table plus dimension rollups and an overall verdict.
 
 from __future__ import annotations
 
+import contextlib
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -103,10 +104,10 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
             funcs[k].mutation_survivors = rec.get("mutation_survivors")
         lvl = rec.get("test_level")
         if lvl and funcs[k].test_level is None:
-            try:  # assignment skips validation, so coerce the str to the enum
+            # assignment skips validation, so coerce the str to the enum; an
+            # unrecognised level in state leaves the function untagged
+            with contextlib.suppress(ValueError):
                 funcs[k].test_level = TestLevel(lvl)
-            except ValueError:
-                pass  # unrecognised level in state; leave the function untagged
 
     # --- assertion / test-quality dimension ------------------------------
     test_quality: list[TestQualityRecord] = []

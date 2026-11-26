@@ -223,7 +223,7 @@ def _executed_lines_by_module(
     cov = coverage_lib.Coverage(data_file=str(data_path))
     try:
         cov.load()
-    except Exception:
+    except coverage_lib.CoverageException:
         return None
     # .load() succeeds silently on an empty/absent file in modern coverage.py, so
     # gate on whether any file was actually measured before trusting the numerator.
@@ -234,7 +234,7 @@ def _executed_lines_by_module(
     for py in sorted(Path(source_root).rglob("*.py")):
         try:
             _, statements, _, missing, _ = cov.analysis2(str(py))
-        except Exception:
+        except coverage_lib.CoverageException:
             continue
         result[_module_name(py, Path(source_root))] = set(statements) - set(missing)
         any_data = True

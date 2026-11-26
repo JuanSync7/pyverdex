@@ -127,9 +127,11 @@ def test_run_rejects_unapproved_path(tmp_path):
 def test_terminal_requires_token():
     c, _ = _auothed()
     # No ?token= → the handshake is rejected before any shell is forked.
-    with pytest.raises(WebSocketDisconnect):
-        with c.websocket_connect(f"/ws/terminal?path={SAMPLE}"):
-            pass
+    with (
+        pytest.raises(WebSocketDisconnect),
+        c.websocket_connect(f"/ws/terminal?path={SAMPLE}"),
+    ):
+        pass
 
 
 def test_terminal_websocket_echo_with_token():
@@ -140,7 +142,7 @@ def test_terminal_websocket_echo_with_token():
         for _ in range(30):
             try:
                 got += ws.receive_bytes().decode(errors="ignore")
-            except Exception:
+            except WebSocketDisconnect:
                 break
             if "PYVERDEX_WS_OK" in got:
                 break

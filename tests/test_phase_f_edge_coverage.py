@@ -268,7 +268,7 @@ def test_edge_coverage_end_to_end_with_real_coverage(tmp_path):
 
     sys.path.insert(0, str(root))
     try:
-        import m  # noqa
+        import m
 
         m.top()
     finally:

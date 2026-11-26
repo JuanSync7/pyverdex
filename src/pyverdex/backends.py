@@ -176,9 +176,7 @@ def backend_available(config: Config) -> bool:
         return bool(os.environ.get("ANTHROPIC_API_KEY"))
     if provider == "claude-code":
         return shutil.which("claude") is not None
-    if provider == "fake":
-        return True
-    return False
+    return provider == "fake"
 
 
 def get_backend(config: Config) -> Optional[LLMBackend]:

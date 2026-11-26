@@ -52,8 +52,10 @@ def load_skill_doc(skill_dir: str, *, include_rules: bool = True) -> str:
         parts.append(f"# SKILL: {skill_dir}\n\n{_read(skill_md)}")
     rules_dir = base / "rules"
     if include_rules and rules_dir.is_dir():
-        for rule in sorted(rules_dir.glob("*.md")):
-            parts.append(f"\n\n## RULE: {rule.stem}\n\n{_read(rule)}")
+        parts.extend(
+            f"\n\n## RULE: {rule.stem}\n\n{_read(rule)}"
+            for rule in sorted(rules_dir.glob("*.md"))
+        )
     return "\n".join(parts).strip()
 
 

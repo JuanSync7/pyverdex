@@ -18,6 +18,7 @@ Exit-code convention inherited from the tools: ``0`` = pass/clean,
 from __future__ import annotations
 
 import configparser
+import contextlib
 import json
 import os
 import subprocess
@@ -261,10 +262,8 @@ class PytestRunner:
             )
         finally:
             if rcfile is not None:
-                try:
+                with contextlib.suppress(OSError):
                     rcfile.unlink()
-                except OSError:
-                    pass
         # pytest rc: 0 pass, 1 tests failed, 5 no tests collected — all leave a
         # usable .coverage file, so treat anything but a hard error as runnable.
         return ToolResult(
@@ -414,7 +413,7 @@ def coverage_totals(project_root: Path, source_root: Path) -> ToolResult:
     cov = coverage_lib.Coverage(data_file=str(Path(project_root) / ".coverage"))
     try:
         cov.load()
-    except Exception as exc:  # NoDataError and friends
+    except coverage_lib.CoverageException as exc:  # NoDataError and friends
         return ToolResult(
             tool="coverage-totals", returncode=2, stderr=f"no coverage data: {exc}"
         )
@@ -432,11 +431,12 @@ def coverage_totals(project_root: Path, source_root: Path) -> ToolResult:
                 have_branch = True
                 tot_branches += numbers.n_branches
                 miss_branches += numbers.n_missing_branches
-        except Exception:
-            # Fall back to the public per-file API for lines only.
+        except (AttributeError, TypeError, coverage_lib.CoverageException):
+            # The private call changed shape or could not read the file: fall
+            # back to the public per-file API for lines only.
             try:
                 analysis = cov.analysis2(str(py))
-            except Exception:
+            except coverage_lib.CoverageException:
                 continue
             exec_lines += len(analysis[1])
             miss_lines += len(analysis[3])

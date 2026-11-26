@@ -13,6 +13,7 @@ window resizes; the shell's output is streamed back as binary frames.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import fcntl
 import json
 import os
@@ -27,10 +28,8 @@ from fastapi import WebSocket, WebSocketDisconnect
 
 
 def _set_winsize(fd: int, rows: int, cols: int) -> None:
-    try:
+    with contextlib.suppress(OSError):
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
-    except OSError:
-        pass
 
 
 async def pty_terminal(ws: WebSocket, cwd: str, *, shell: Optional[str] = None) -> None:
@@ -40,10 +39,8 @@ async def pty_terminal(ws: WebSocket, cwd: str, *, shell: Optional[str] = None) 
 
     pid, fd = pty.fork()
     if pid == 0:  # child → become the shell
-        try:
+        with contextlib.suppress(OSError):
             os.chdir(cwd)
-        except OSError:
-            pass
         env = os.environ.copy()
         env["TERM"] = "xterm-256color"
         env["PYVERDEX_WEB_TERMINAL"] = "1"
@@ -102,14 +99,10 @@ async def pty_terminal(ws: WebSocket, cwd: str, *, shell: Optional[str] = None) 
         pass
     finally:
         stop.set()
-        try:
+        with contextlib.suppress(ProcessLookupError):
             os.kill(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        try:
+        with contextlib.suppress(OSError):
             os.close(fd)
-        except OSError:
-            pass
         sender.cancel()
 
 

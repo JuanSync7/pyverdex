@@ -323,7 +323,7 @@ class Config(BaseSettings):
     @field_validator("runner")
     @classmethod
     def _known_runner(cls, v: str) -> str:
-        if v not in {"pytest"}:
+        if v != "pytest":
             raise ValueError("runner must be 'pytest' (the only runner today)")
         return v
 

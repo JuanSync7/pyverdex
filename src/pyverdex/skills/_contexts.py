@@ -55,7 +55,7 @@ def read_test_contexts(
     cov = coverage_lib.Coverage(data_file=str(data_path))
     try:
         cov.load()
-    except Exception:
+    except coverage_lib.CoverageException:
         return None
     data = cov.get_data()
     if not data.measured_files():

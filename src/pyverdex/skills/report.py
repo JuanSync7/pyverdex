@@ -7,7 +7,6 @@ summary: Builds the unified coverage report from the engine state and writes it 
 
 from __future__ import annotations
 
-
 from langgraph.graph import END, START, StateGraph
 
 from ..config import Config

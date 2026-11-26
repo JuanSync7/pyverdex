@@ -107,10 +107,11 @@ def _drive(cfg: Config, first_input, thread: str, assume_yes: bool) -> dict:
         if not snap.next:
             return state  # finished
         # a gate interrupted the run
-        pending = []
-        for task in snap.tasks:
-            for itr in getattr(task, "interrupts", []) or []:
-                pending.append(itr.value)
+        pending = [
+            itr.value
+            for task in snap.tasks
+            for itr in getattr(task, "interrupts", []) or []
+        ]
         gate = pending[0] if pending else {"stage": "?"}
         console.print(
             f"\n[bold yellow]GATE[/bold yellow] stage="
@@ -187,7 +188,7 @@ def serve(
     project_root: Optional[str] = typer.Argument(None, help="Default project to load."),
     host: str = typer.Option("127.0.0.1", "--host"),
     port: int = typer.Option(8000, "--port"),
-    allow_origin: list[str] = typer.Option(
+    allow_origin: list[str] = typer.Option(  # noqa: B008 - typer reads the option from the default
         [],
         "--allow-origin",
         help="Extra origin allowed to reach the API (e.g. https://your.wiki). "
@@ -215,11 +216,12 @@ def serve(
 
 @app.command()
 def version() -> None:
+    from importlib.metadata import PackageNotFoundError
     from importlib.metadata import version as v
 
     try:
         console.print(f"pyverdex {v('pyverdex')}")
-    except Exception:
+    except PackageNotFoundError:
         console.print("pyverdex (dev)")
 
 

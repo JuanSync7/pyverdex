@@ -31,7 +31,6 @@ from pyverdex.skills.audit import build_audit_graph
 from pyverdex.tools import adapters
 from pyverdex.tools.adapters import _contexts_rcfile, _target_run_options
 
-
 # --- fixture: the spike project (known line numbers matter below) -----------
 
 API_SRC = """\
