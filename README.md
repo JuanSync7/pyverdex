@@ -92,7 +92,7 @@ uv run pyverdex run /path/to/project -c config/default.yaml --yes
 
 # Stop at the first human gate, then resume after review:
 uv run pyverdex run /path/to/project -c config/default.yaml --thread myrun
-uv run pyverdex resume --thread myrun --approve     # or --reject
+uv run pyverdex resume --thread myrun --project-root /path/to/project -c config/default.yaml --approve     # or --reject
 
 # Any pytest project works — layout is auto-detected (src/, package, or flat):
 uv run pyverdex run /path/to/any/pytest/project --yes
@@ -167,7 +167,7 @@ changing the code.
 | types (strict) | `make typecheck` |
 | the engine's own tests | `uv run pytest tests/test_*.py` |
 | the web app's tests | `npm run test:run` in `web/` |
-| everything, with an evidence record | `make verify` |
+| all of the above except the web app's tests, with an evidence record | `make verify` |
 
 The engine lives in `src/pyverdex/` and the web app in `web/`. The template's
 own example layers (`src/app`, `src/backend`, `src/frontend`) sit beside them.
@@ -178,7 +178,9 @@ own example layers (`src/app`, `src/backend`, `src/frontend`) sit beside them.
   report are complete and tested.
 - `generate` supports **apply-mode** (write test → mutation-gate → re-audit), and
   is **propose-only by default** (`generate.apply: false`) so nothing is written
-  unattended unless you opt in. `fix`/`integrate` remain propose-only.
+  unattended unless you opt in. `integrate` likewise writes tests only with
+  `--apply`. `fix` does change files: it runs `ruff check --fix` on the source
+  before its gate; only its LLM remediation plan is a proposal.
 - Two LLM backends (`anthropic`, `claude-code`) with cross-call memory; the
   deterministic measurement + report run with no backend at all.
 - Only the 10 tools that actually existed upstream are vendored; the SKILL docs
