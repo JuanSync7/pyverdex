@@ -223,9 +223,10 @@ def _executed_lines_by_module(
     cov = coverage_lib.Coverage(data_file=str(data_path))
     try:
         cov.load()
-    except (coverage_lib.CoverageException, ValueError):
-        # ValueError: coverage converts a setting stored in the file with int() and
-        # lets the error through when the value is not a number.
+    except Exception:  # noqa: BLE001 - any failure to load is "no data"
+        # Broad on purpose: besides its own error type, coverage lets through
+        # ValueError and TypeError (a damaged setting) and ImportError (a
+        # configured plugin that is not installed).
         return None
     # .load() succeeds silently on an empty/absent file in modern coverage.py, so
     # gate on whether any file was actually measured before trusting the numerator.
@@ -236,8 +237,9 @@ def _executed_lines_by_module(
     for py in sorted(Path(source_root).rglob("*.py")):
         try:
             _, statements, _, missing, _ = cov.analysis2(str(py))
-        except (SyntaxError, coverage_lib.CoverageException):
-            # SyntaxError: an encoding line Python does not know.
+        except Exception:  # noqa: BLE001 - a file that cannot be analysed is skipped
+            # Broad on purpose: Python raises SyntaxError, LookupError or
+            # UnicodeError for an encoding line before coverage wraps it.
             continue
         result[_module_name(py, Path(source_root))] = set(statements) - set(missing)
         any_data = True

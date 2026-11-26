@@ -75,14 +75,16 @@ def test_the_measured_project_reads_as_covered(tmp_path: Path) -> None:
     assert edge_coverage(project, project / "src")["have_coverage"] is True
 
 
-def test_readers_report_no_data_for_a_database_with_a_bad_setting(
-    tmp_path: Path,
+@pytest.mark.parametrize("value", ["'x'", "NULL"])
+def test_readers_report_no_data_for_any_damaged_setting(
+    tmp_path: Path, value: str
 ) -> None:
     project = _measured_project(tmp_path)
-    with sqlite3.connect(project / ".coverage") as db:
-        changed = db.execute(
-            "update meta set value = 'x' where key = 'has_arcs'"
-        ).rowcount
+    db = sqlite3.connect(project / ".coverage")
+    changed = db.execute(
+        f"update meta set value = {value} where key = 'has_arcs'"
+    ).rowcount
+    db.commit()
     db.close()
     assert changed == 1
     src = project / "src"
@@ -91,9 +93,26 @@ def test_readers_report_no_data_for_a_database_with_a_bad_setting(
     assert adapters.coverage_totals(project, src).returncode != 0
 
 
-def test_readers_skip_a_source_file_python_cannot_decode(tmp_path: Path) -> None:
+def test_readers_report_no_data_when_a_configured_plugin_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _measured_project(tmp_path)
+    (project / ".coveragerc").write_text(
+        "[run]\nplugins = pyverdex_missing_coverage_plugin\n", encoding="utf-8"
+    )
+    monkeypatch.chdir(project)  # coverage reads .coveragerc from where it runs
+    src = project / "src"
+    assert contexts.read_test_contexts(project, src) is None
+    assert edge_coverage(project, src)["have_coverage"] is False
+    assert adapters.coverage_totals(project, src).returncode != 0
+
+
+@pytest.mark.parametrize("codec", ["made_up_encoding", "base64_codec", "undefined"])
+def test_readers_skip_a_source_file_with_any_unusable_encoding_line(
+    tmp_path: Path, codec: str
+) -> None:
     project = _measured_project(tmp_path)
     src = project / "src"
-    (src / "bad.py").write_text("# coding: made_up_encoding\nx = 1\n", encoding="utf-8")
+    (src / "bad.py").write_text(f"# coding: {codec}\nx = 1\n", encoding="utf-8")
     assert adapters.coverage_totals(project, src).returncode == 0
     assert edge_coverage(project, src)["have_coverage"] is True

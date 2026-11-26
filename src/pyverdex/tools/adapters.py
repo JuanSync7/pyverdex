@@ -413,9 +413,11 @@ def coverage_totals(project_root: Path, source_root: Path) -> ToolResult:
     cov = coverage_lib.Coverage(data_file=str(Path(project_root) / ".coverage"))
     try:
         cov.load()
-    except (coverage_lib.CoverageException, ValueError) as exc:
-        # ValueError: coverage converts a setting stored in the file with
-        # int() and lets the error through when the value is not a number.
+    except Exception as exc:  # noqa: BLE001 - see the comment below
+        # Broad on purpose. coverage wraps most failures in its own error type
+        # but lets others through: ValueError and TypeError for a damaged
+        # setting, ImportError for a configured plugin that is not installed.
+        # Whatever the cause, a file that cannot be loaded is "no data".
         return ToolResult(
             tool="coverage-totals", returncode=2, stderr=f"no coverage data: {exc}"
         )
@@ -441,19 +443,14 @@ def coverage_totals(project_root: Path, source_root: Path) -> ToolResult:
                 have_branch = True
                 tot_branches += numbers.n_branches
                 miss_branches += numbers.n_missing_branches
-        except (
-            AttributeError,
-            TypeError,
-            SyntaxError,
-            coverage_lib.CoverageException,
-        ):
-            # The private call changed shape or could not read the file: fall
-            # back to the public per-file API for lines only. SyntaxError is
-            # what Python raises for an encoding line it does not know, before
-            # coverage gets to wrap it.
+        except Exception:  # noqa: BLE001 - see the comment below
+            # Broad on purpose. Either the private call changed shape, or the
+            # source cannot be read: Python raises SyntaxError, LookupError or
+            # UnicodeError for an encoding line before coverage wraps it. Fall
+            # back to the public per-file API for lines only.
             try:
                 analysis = cov.analysis2(str(py))
-            except (SyntaxError, coverage_lib.CoverageException):
+            except Exception:  # noqa: BLE001 - same failures; skip the file
                 continue
             exec_lines += len(analysis[1])
             miss_lines += len(analysis[3])

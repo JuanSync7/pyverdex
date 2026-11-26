@@ -55,9 +55,10 @@ def read_test_contexts(
     cov = coverage_lib.Coverage(data_file=str(data_path))
     try:
         cov.load()
-    except (coverage_lib.CoverageException, ValueError):
-        # ValueError: coverage converts a setting stored in the file with int() and
-        # lets the error through when the value is not a number.
+    except Exception:  # noqa: BLE001 - any failure to load is "no data"
+        # Broad on purpose: besides its own error type, coverage lets through
+        # ValueError and TypeError (a damaged setting) and ImportError (a
+        # configured plugin that is not installed).
         return None
     data = cov.get_data()
     if not data.measured_files():

@@ -227,12 +227,11 @@ def serve(
 
 @app.command()
 def version() -> None:
-    from importlib.metadata import PackageNotFoundError
     from importlib.metadata import version as v
 
     try:
         console.print(f"pyverdex {v('pyverdex')}")
-    except PackageNotFoundError:
+    except Exception:  # noqa: BLE001 - not installed or unreadable metadata: say "dev"
         console.print("pyverdex (dev)")
 
 
