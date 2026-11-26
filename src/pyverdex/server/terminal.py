@@ -48,7 +48,7 @@ async def pty_terminal(ws: WebSocket, cwd: str, *, shell: Optional[str] = None) 
         os._exit(1)  # pragma: no cover
 
     loop = asyncio.get_running_loop()
-    queue: asyncio.Queue = asyncio.Queue()
+    queue: asyncio.Queue[bytes | None] = asyncio.Queue()
     stop = threading.Event()
 
     def reader() -> None:

@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 # Cap the "what to test next" worklist embedded in state/report so a large
 # codebase can't bloat the JSON; the full total is always reported alongside.
@@ -137,7 +137,7 @@ class _CallVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
 
-def build_function_edges(source_root: Path) -> list[dict]:
+def build_function_edges(source_root: Path) -> list[dict[str, Any]]:
     """Static function->function call edges to internal top-level functions.
 
     Two passes: gather every module's top-level function set (the resolvable
@@ -160,7 +160,7 @@ def build_function_edges(source_root: Path) -> list[dict]:
                 known.add((mod, n.name))
 
     known_modules = set(parsed)
-    edges: list[dict] = []
+    edges: list[dict[str, Any]] = []
     for mod, (tree, imap) in parsed.items():
         v = _CallVisitor(mod, imap, known, known_modules)
         v.visit(tree)
@@ -186,11 +186,11 @@ def build_function_edges(source_root: Path) -> list[dict]:
 
 
 def compute_edge_coverage(
-    edges: list[dict], executed_by_module: dict[str, set[int]]
-) -> dict:
+    edges: list[dict[str, Any]], executed_by_module: dict[str, set[int]]
+) -> dict[str, Any]:
     """Pure numerator: an edge is exercised iff any call site executed."""
     exercised = 0
-    uncovered: list[dict] = []
+    uncovered: list[dict[str, Any]] = []
     for e in edges:
         hit_lines = executed_by_module.get(e["caller_module"], set())
         if any(ln in hit_lines for ln in e["call_sites"]):
@@ -241,7 +241,7 @@ def _executed_lines_by_module(
     return result if any_data else None
 
 
-def edge_coverage(project_root: Path, source_root: Path) -> dict:
+def edge_coverage(project_root: Path, source_root: Path) -> dict[str, Any]:
     """Function-edge coverage for a project. JSON-serializable; degrades to
     ``exercised=None, pct=None`` (just the mapped total) with no coverage data."""
     edges = build_function_edges(Path(source_root))

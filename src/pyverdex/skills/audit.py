@@ -27,21 +27,22 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 
 from ..config import Config
 from ..models import AuditGapReport, CoverageGapRecord, CoverageState, ModuleCoverage
-from ..state import EngineState
+from ..state import EngineGraph, EngineState
 from ..tools import adapters
 from . import _contexts, _edges, _realness
 
 
-def build_audit_graph(config: Config):
+def build_audit_graph(config: Config) -> EngineGraph:
     """Build the audit stage subgraph that measures coverage and emits the gap report, using the configured thresholds."""
     thresholds = config.thresholds
 
-    def collect(state: EngineState) -> dict:
+    def collect(state: EngineState) -> dict[str, Any]:
         root = Path(state["project_root"])
         source = Path(state["source_root"])
         test = Path(state["test_root"])
@@ -66,11 +67,11 @@ def build_audit_graph(config: Config):
         )
         return {"log": [msg]}
 
-    def snapshot(state: EngineState) -> dict:
+    def snapshot(state: EngineState) -> dict[str, Any]:
         source = Path(state["source_root"])
         root = Path(state["project_root"])
         test = Path(state["test_root"])
-        out: dict = {"log": []}
+        out: dict[str, Any] = {"log": []}
 
         # smoke: does every source module import? (the fast, no-LLM 'smoke' signal)
         if config.audit.import_smoke and source.exists():
@@ -189,7 +190,7 @@ def build_audit_graph(config: Config):
                 out["log_contract_report"] = lc.data
         return out
 
-    def score(state: EngineState) -> dict:
+    def score(state: EngineState) -> dict[str, Any]:
         report = state.get("coverage_report") or {}
         raw_gaps = report.get("gaps", [])
         records: list[CoverageGapRecord] = []

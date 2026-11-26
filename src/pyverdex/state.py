@@ -17,6 +17,8 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Optional, TypedDict
 
+from langgraph.graph.state import CompiledStateGraph
+
 
 def _accumulate(left: list[str], right: list[str]) -> list[str]:
     """Reducer for log/errors that is safe across nested subgraphs.
@@ -86,3 +88,8 @@ class EngineState(TypedDict, total=False):
 
 
 __all__ = ["EngineState"]
+
+
+# What every stage builder and the engine builder return: a compiled graph whose
+# state, input and output are all EngineState, with no run context.
+EngineGraph = CompiledStateGraph[EngineState, None, EngineState, EngineState]

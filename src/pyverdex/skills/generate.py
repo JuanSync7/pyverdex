@@ -27,6 +27,7 @@ from __future__ import annotations
 import ast
 import re
 from pathlib import Path
+from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 
@@ -34,7 +35,7 @@ from ..backends import LLMBackend
 from ..config import Config, StageName
 from ..knowledge import build_system_prompt
 from ..models import TestLevel
-from ..state import EngineState
+from ..state import EngineGraph, EngineState
 from ..tools import adapters
 from ._gates import human_gate
 from ._testrun import flakiness, green_run, test_path, valid_python
@@ -46,7 +47,7 @@ def _strip_code(text: str) -> str:
     """Extract Python from an LLM reply: prefer the largest fenced block, else
     the whole text. Surrounding prose (a common LLM habit) is discarded."""
     text = (text or "").replace("\x00", "")
-    blocks = _FENCE_BLOCK.findall(text)
+    blocks: list[str] = _FENCE_BLOCK.findall(text)
     if blocks:
         return max(blocks, key=len).strip() + "\n"
     return text.strip() + "\n"
@@ -80,13 +81,15 @@ def _module_file(source_root: Path, dotted: str) -> Path:
     return source_root.joinpath(*dotted.split(".")).with_suffix(".py")
 
 
-def build_generate_graph(config: Config, backend: LLMBackend | None = None):
+def build_generate_graph(
+    config: Config, backend: LLMBackend | None = None
+) -> EngineGraph:
     """Build the generate stage subgraph, optionally with an LLM backend, bounded by the loop and generate config."""
     max_gaps = config.loop.max_gaps_per_cycle
     gen = config.generate
     kill_target = config.thresholds.mutation_kill_rate
 
-    def _unhandled_below_target(state: EngineState) -> list[dict]:
+    def _unhandled_below_target(state: EngineState) -> list[dict[str, Any]]:
         handled = set(state.get("gen_handled", []))
         gaps = (state.get("audit_gap_report") or {}).get("gaps", [])
         out = []
@@ -98,7 +101,7 @@ def build_generate_graph(config: Config, backend: LLMBackend | None = None):
             out.append(g)
         return out[:max_gaps]
 
-    def _author_one(system: str, g: dict, feedback: str = "") -> str:
+    def _author_one(system: str, g: dict[str, Any], feedback: str = "") -> str:
         prompt = (
             "Write ONE pytest test module (descriptive docstring, at least "
             f"{config.thresholds.assertion_min} meaningful assertions) covering the "
@@ -110,15 +113,17 @@ def build_generate_graph(config: Config, backend: LLMBackend | None = None):
         )
         if feedback:
             prompt += f"\n\nThe previous attempt was rejected: {feedback}"
+        if backend is None:
+            raise RuntimeError("generate/author: called with no LLM backend")
         return _strip_code(backend.invoke(prompt, system=system))
 
     # ---- nodes ----------------------------------------------------------
 
-    def select(state: EngineState) -> dict:
+    def select(state: EngineState) -> dict[str, Any]:
         sel = _unhandled_below_target(state)
         return {"log": [f"generate/select: {len(sel)} unhandled below-target gaps"]}
 
-    def author(state: EngineState) -> dict:
+    def author(state: EngineState) -> dict[str, Any]:
         sel = _unhandled_below_target(state)
         cycle = state.get("cycle", 0) + 1
         if not sel:
@@ -173,7 +178,7 @@ def build_generate_graph(config: Config, backend: LLMBackend | None = None):
             ],
         }
 
-    def gate(state: EngineState) -> dict:
+    def gate(state: EngineState) -> dict[str, Any]:
         pending = state.get("gen_pending", [])
         decision = human_gate(
             config,
@@ -189,7 +194,9 @@ def build_generate_graph(config: Config, backend: LLMBackend | None = None):
             "log": [f"generate/gate: approve={decision.get('approve')}"],
         }
 
-    def _finalize_gap(state: EngineState, p: dict, system: str) -> tuple[dict, str]:
+    def _finalize_gap(
+        state: EngineState, p: dict[str, Any], system: str
+    ) -> tuple[dict[str, Any], str]:
         source = Path(state["source_root"])
         root = Path(state["project_root"])
         test_root = Path(state["test_root"])
@@ -275,7 +282,7 @@ def build_generate_graph(config: Config, backend: LLMBackend | None = None):
         )
         return rec, log
 
-    def apply(state: EngineState) -> dict:
+    def apply(state: EngineState) -> dict[str, Any]:
         pending = state.get("gen_pending", [])
         approved = state.get("approvals", {}).get("generate", {}).get("approve", False)
         handled = list(state.get("gen_handled", []))
@@ -317,7 +324,7 @@ def build_generate_graph(config: Config, backend: LLMBackend | None = None):
             logs.append(log)
             handled.append(f"{p['module']}::{p['function_name']}")
 
-        out: dict = {
+        out: dict[str, Any] = {
             "generated": [*state.get("generated", []), *finalized],
             "gen_pending": [],
             "gen_handled": handled,

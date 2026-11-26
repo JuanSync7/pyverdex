@@ -97,6 +97,15 @@
         ],
         "aad.*": [
           "ignore_missing_imports"
+        ],
+        "pyverdex.tools.vendored.*": [
+          "ignore_errors"
+        ],
+        "shop": [
+          "ignore_missing_imports"
+        ],
+        "shop.*": [
+          "ignore_missing_imports"
         ]
       },
       "ratchet": {

@@ -64,6 +64,7 @@ dev = [
   "mypy==2.1.0",
   "httpx",
   "jsonschema",
+  "types-pyyaml",   # stubs for the yaml config loader, so strict mypy can read it
 ]
 # Optional agent-runtime engines. The default 'inprocess' runtime is pure
 # stdlib (no install); install an engine only if you select it by name, e.g.
@@ -157,6 +158,7 @@ files = ["src", "models", "demo", "agents", "evals"]
 # would make its app.py a top-level `app` and collide with src/app/.
 explicit_package_bases = true
 mypy_path = ["src"]
+plugins = ["pydantic.mypy"]    # pydantic models (ours and langchain's) take field names, not aliases
 strict = true                  # the whole strict set (implies no_implicit_optional, disallow_any_generics, warn_return_any, warn_unused_ignores, disallow_untyped_defs, ...)
 warn_unreachable = true        # not in --strict: flag code mypy proves can never run
 
@@ -226,3 +228,20 @@ disallow_incomplete_defs = false
 disallow_untyped_calls = false
 disallow_untyped_decorators = false
 disallow_any_generics = false
+
+[[tool.mypy.overrides]]
+# src/pyverdex/tools/vendored/ is a git-ignored checkout of another repo's tools
+# (scripts/sync-vendor.sh): it is not this repo's code, it is never committed and
+# it must not be edited here. mypy still reads it because pyverdex imports it, so
+# without this block the verdict would depend on whether the checkout is present.
+# Removed when: the vendored tools leave the tree (ADR 0009) or arrive as an
+# installed, typed package.
+module = ["pyverdex.tools.vendored.*"]
+ignore_errors = true
+
+[[tool.mypy.overrides]]
+# `shop` is demo/sample_app/src/shop, the sample project pyverdex verifies. Its own
+# pytest.ini puts it on the path, so it resolves only when that project runs.
+# Removed when: the sample project moves under examples/ and out of the typed roots.
+module = ["shop", "shop.*"]
+ignore_missing_imports = true

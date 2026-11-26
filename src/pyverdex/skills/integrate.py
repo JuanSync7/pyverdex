@@ -16,6 +16,7 @@ propose-only: proposals are surfaced for the gate and recorded, no files written
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 
@@ -23,17 +24,19 @@ from ..backends import LLMBackend
 from ..config import Config, StageName
 from ..knowledge import build_system_prompt
 from ..models import TestLevel
-from ..state import EngineState
+from ..state import EngineGraph, EngineState
 from ..tools import adapters
 from ._gates import human_gate
 from ._testrun import flakiness, green_run, test_path, valid_python
 
 
-def build_integrate_graph(config: Config, backend: LLMBackend | None = None):
+def build_integrate_graph(
+    config: Config, backend: LLMBackend | None = None
+) -> EngineGraph:
     """Build the integrate stage subgraph, optionally with an LLM backend."""
     integ = config.integrate
 
-    def plan(state: EngineState) -> dict:
+    def plan(state: EngineState) -> dict[str, Any]:
         strategies = state.get("integration_strategies", [])
         return {
             "log": [
@@ -42,7 +45,7 @@ def build_integrate_graph(config: Config, backend: LLMBackend | None = None):
             ]
         }
 
-    def convert(state: EngineState) -> dict:
+    def convert(state: EngineState) -> dict[str, Any]:
         strategies = state.get("integration_strategies", [])
         if not strategies:
             return {
@@ -61,7 +64,7 @@ def build_integrate_graph(config: Config, backend: LLMBackend | None = None):
             "integrate",
             references=("testcontainers-patterns", "real-api-testing"),
         )
-        proposals: list[dict] = []
+        proposals: list[dict[str, Any]] = []
         errors: list[str] = []
         for s in strategies[: config.loop.max_gaps_per_cycle]:
             # one bad candidate or LLM failure must not abort the whole stage
@@ -85,7 +88,7 @@ def build_integrate_graph(config: Config, backend: LLMBackend | None = None):
                     "test_level": TestLevel.integration.value,
                 }
             )
-        out: dict = {
+        out: dict[str, Any] = {
             "int_pending": proposals,
             "log": [
                 f"integrate/convert: drafted {len(proposals)} real-service tests"
@@ -96,7 +99,7 @@ def build_integrate_graph(config: Config, backend: LLMBackend | None = None):
             out["errors"] = errors
         return out
 
-    def gate(state: EngineState) -> dict:
+    def gate(state: EngineState) -> dict[str, Any]:
         pending = state.get("int_pending", [])
         decision = human_gate(
             config,
@@ -111,7 +114,7 @@ def build_integrate_graph(config: Config, backend: LLMBackend | None = None):
             "log": [f"integrate/gate: approve={decision.get('approve')}"],
         }
 
-    def _finalize(state: EngineState, p: dict) -> tuple[dict, str]:
+    def _finalize(state: EngineState, p: dict[str, Any]) -> tuple[dict[str, Any], str]:
         root = Path(state["project_root"])
         test_root = Path(state["test_root"])
         module, fn = p["module"], p["boundary_fn"]
@@ -153,7 +156,7 @@ def build_integrate_graph(config: Config, backend: LLMBackend | None = None):
         )
         return rec, f"integrate/apply: {module}.{fn} -> {tpath.name} [{status}]"
 
-    def apply(state: EngineState) -> dict:
+    def apply(state: EngineState) -> dict[str, Any]:
         pending = state.get("int_pending", [])
         approved = state.get("approvals", {}).get("integrate", {}).get("approve", False)
         if not pending:
@@ -184,7 +187,7 @@ def build_integrate_graph(config: Config, backend: LLMBackend | None = None):
                 continue
             finalized.append(rec)
             logs.append(log)
-        out: dict = {
+        out: dict[str, Any] = {
             "generated": [*state.get("generated", []), *finalized],
             "int_pending": [],
             "log": logs,

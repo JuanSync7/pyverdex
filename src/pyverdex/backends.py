@@ -151,7 +151,8 @@ class ClaudeCodeBackend(LLMBackend):
             raise RuntimeError(f"claude headless error: {data.get('result')}")
         # chain memory: remember the session so the next call resumes it
         self._session_id = data.get("session_id") or self._session_id
-        return data.get("result", "")
+        result: str = data.get("result", "")
+        return result
 
 
 class FakeBackend(LLMBackend):

@@ -7,17 +7,19 @@ summary: Builds the unified coverage report from the engine state and writes it 
 
 from __future__ import annotations
 
+from typing import Any
+
 from langgraph.graph import END, START, StateGraph
 
 from ..config import Config
 from ..report.builder import build_unified_report, write_report
-from ..state import EngineState
+from ..state import EngineGraph, EngineState
 
 
-def build_report_graph(config: Config):
+def build_report_graph(config: Config) -> EngineGraph:
     """Build the report stage subgraph that assembles and saves the unified coverage report."""
 
-    def assemble(state: EngineState) -> dict:
+    def assemble(state: EngineState) -> dict[str, Any]:
         report = build_unified_report(state, config)
         paths = write_report(report, config.abs_report_dir)
         return {

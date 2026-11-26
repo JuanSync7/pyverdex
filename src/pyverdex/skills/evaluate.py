@@ -15,11 +15,12 @@ still carry line gaps rather than from a mock inventory.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 
 from ..config import Config, StageName
-from ..state import EngineState
+from ..state import EngineGraph, EngineState
 from ._detect import CATEGORY_PATTERN as _PATTERN
 from ._detect import detect_boundary, detect_framework
 from ._gates import human_gate
@@ -55,13 +56,13 @@ def _classify_category(module: str, source_root: Path) -> str:
     return detect_framework(module, source_root) or _category(module)
 
 
-def build_evaluate_graph(config: Config):
+def build_evaluate_graph(config: Config) -> EngineGraph:
     """Build the evaluate stage subgraph that turns boundary gaps into ranked integration strategies."""
 
-    def classify(state: EngineState) -> dict:
+    def classify(state: EngineState) -> dict[str, Any]:
         gap_report = state.get("audit_gap_report") or {}
         source_root = Path(state["source_root"])
-        candidates: list[dict] = []
+        candidates: list[dict[str, Any]] = []
         for g in gap_report.get("gaps", []):
             if not g.get("is_boundary"):
                 continue
@@ -92,7 +93,7 @@ def build_evaluate_graph(config: Config):
             ],
         }
 
-    def gate(state: EngineState) -> dict:
+    def gate(state: EngineState) -> dict[str, Any]:
         strategies = state.get("integration_strategies", [])
         decision = human_gate(
             config,

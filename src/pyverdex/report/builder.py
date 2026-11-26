@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
@@ -358,7 +359,7 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
             if r.get("boundary_fn") and r.get("test_path") and r.get("gate") == "pass"
         }
         # covering tests per boundary from dynamic contexts (hand-written + engine)
-        covering: dict[tuple, list[str]] = {
+        covering: dict[tuple[Any, Any], list[str]] = {
             (b.get("module"), b.get("function_name")): b.get("covering_tests", [])
             for b in attribution.get("boundaries", [])
         }
@@ -371,14 +372,14 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
             if s.get("has_meaningful_assertion")
         }
 
-        def _label_key(label: str) -> tuple:
+        def _label_key(label: str) -> tuple[str, str]:
             parts = label.rsplit(".", 2)
             return (parts[-2], parts[-1]) if len(parts) >= 2 else ("", label)
 
         # test tiers from the realness classifier (Phase H2), keyed like labels.
         # Grading needs contexts (else the fallback must stay Phase G exact).
         realness = state.get("realness_report") or {}
-        tiers_by_key: dict[tuple, str] = {}
+        tiers_by_key: dict[tuple[str, str], str] = {}
         for t in realness.get("tests", []):
             stem, _, fn = str(t.get("test_id", "")).rpartition(".")
             if stem:
@@ -395,8 +396,8 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
         # function (strict priority), but keep the denominator robust to any
         # repeat so it can't diverge from the set-based numerators below. On a
         # repeat, the FIRST boundary_type wins (classifier priority order).
-        detected: list[tuple] = []
-        seen_bnd: set[tuple] = set()
+        detected: list[tuple[Any, Any, Any]] = []
+        seen_bnd: set[tuple[Any, Any]] = set()
         for b in bnd_list:
             key = (b.get("module"), b.get("function_name"))
             if key in seen_bnd:
@@ -407,7 +408,7 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
             )
         boundaries_total = len(detected)
 
-        verdicts: dict[tuple, str] = {}
+        verdicts: dict[tuple[Any, Any], str] = {}
         for m, fn, _bt in detected:
             key = (m, fn)
             tests = covering.get(key, []) if have_ctx else []

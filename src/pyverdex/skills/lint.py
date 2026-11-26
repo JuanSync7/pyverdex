@@ -13,18 +13,19 @@ records a LintReport. Classifies only — never fails the build on findings.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 
 from ..config import Config
-from ..state import EngineState
+from ..state import EngineGraph, EngineState
 from ..tools import adapters
 
 
-def build_lint_graph(config: Config):
+def build_lint_graph(config: Config) -> EngineGraph:
     """Build the lint stage subgraph that records a lint report."""
 
-    def run_linters(state: EngineState) -> dict:
+    def run_linters(state: EngineState) -> dict[str, Any]:
         source = Path(state["source_root"])
         res = adapters.run_lint(source)
         if not res.ok:
@@ -43,7 +44,7 @@ def build_lint_graph(config: Config):
             ],
         }
 
-    def emit(state: EngineState) -> dict:
+    def emit(state: EngineState) -> dict[str, Any]:
         # lint never hard-gates; findings are surfaced to fix/audit downstream
         return {"log": ["lint: report emitted -> lint_report"]}
 

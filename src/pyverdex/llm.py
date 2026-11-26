@@ -14,11 +14,14 @@ from __future__ import annotations
 
 import os
 from functools import lru_cache
-from typing import Optional, TypeVar
+from typing import TYPE_CHECKING, Optional, TypeVar
 
 from pydantic import BaseModel
 
 from .config import Config, ModelConfig
+
+if TYPE_CHECKING:
+    from langchain_anthropic import ChatAnthropic
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -29,7 +32,9 @@ def llm_available() -> bool:
 
 
 @lru_cache(maxsize=4)
-def _build(provider: str, model: str, temperature: float, max_tokens: int):
+def _build(
+    provider: str, model: str, temperature: float, max_tokens: int
+) -> ChatAnthropic:
     if provider != "anthropic":
         raise ValueError(f"unsupported LLM provider: {provider!r}")
     from langchain_anthropic import ChatAnthropic
@@ -41,7 +46,7 @@ def _build(provider: str, model: str, temperature: float, max_tokens: int):
     )
 
 
-def get_chat(mc: ModelConfig):
+def get_chat(mc: ModelConfig) -> ChatAnthropic:
     """Return the cached chat client for a ModelConfig; raise ValueError for an unsupported provider."""
     return _build(mc.provider, mc.model, mc.temperature, mc.max_tokens)
 

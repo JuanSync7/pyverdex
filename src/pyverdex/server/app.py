@@ -35,8 +35,9 @@ from __future__ import annotations
 import asyncio
 import json
 import secrets
+from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket
@@ -120,7 +121,9 @@ def create_app(
         return origin.rstrip("/") in extra_origins
 
     def _check_token(supplied: Optional[str]) -> bool:
-        return bool(supplied) and secrets.compare_digest(supplied, token)
+        if not supplied:
+            return False
+        return secrets.compare_digest(supplied, token)
 
     def require_auth(
         request: Request,
@@ -154,11 +157,11 @@ def create_app(
     auth = [Depends(require_auth)]
 
     @app.get("/api/health")
-    def health() -> dict:
+    def health() -> dict[str, Any]:
         return {"ok": True}
 
     @app.get("/api/session")
-    def session(request: Request) -> dict:
+    def session(request: Request) -> dict[str, Any]:
         # Token dispenser. Only same-origin (loopback) / explicitly-allowed callers
         # may read it — this is what keeps the token out of a malicious page.
         if not _origin_ok(request.headers.get("origin")):
@@ -168,13 +171,13 @@ def create_app(
         return {"token": token}
 
     @app.get("/api/default", dependencies=auth)
-    def default() -> dict:
+    def default() -> dict[str, Any]:
         return {
             "path": str(Path(default_project).resolve()) if default_project else None
         }
 
     @app.post("/api/discover", dependencies=auth)
-    def discover(req: DiscoverReq) -> dict:
+    def discover(req: DiscoverReq) -> dict[str, Any]:
         try:
             cfg = discover_config(req.path)
         except (NotADirectoryError, FileNotFoundError) as exc:
@@ -192,7 +195,7 @@ def create_app(
         return info
 
     @app.get("/api/file", dependencies=auth)
-    def read_file(root: str = Query(...), path: str = Query(...)) -> dict:
+    def read_file(root: str = Query(...), path: str = Query(...)) -> dict[str, Any]:
         base = _resolve_approved(root)
         target = (base / path).resolve()
         if not (target == base or target.is_relative_to(base)):
@@ -212,7 +215,7 @@ def create_app(
         return {"path": path, "content": content}
 
     @app.post("/api/run", dependencies=auth)
-    def start_run(req: RunReq) -> dict:
+    def start_run(req: RunReq) -> dict[str, Any]:
         _resolve_approved(req.path)  # only run in an approved project
         try:
             run = MANAGER.start(
@@ -229,7 +232,7 @@ def create_app(
         return {"run_id": run.id, "info": run.info}
 
     @app.get("/api/runs/{run_id}", dependencies=auth)
-    def get_run(run_id: str, offset: int = 0) -> dict:
+    def get_run(run_id: str, offset: int = 0) -> dict[str, Any]:
         run = MANAGER.get(run_id)
         if not run:
             raise HTTPException(  # practice-ok: FastAPI makes it the response
@@ -245,7 +248,7 @@ def create_app(
                 404, "no such run"
             )
 
-        async def gen():
+        async def gen() -> AsyncIterator[str]:
             offset = 0
             while True:
                 snap = run.snapshot(log_offset=offset)
@@ -292,7 +295,7 @@ def create_app(
     else:
 
         @app.get("/")
-        def _no_ui() -> dict:
+        def _no_ui() -> dict[str, Any]:
             return {
                 "message": "pyverdex API is up. Frontend not built — see web/ "
                 "(npm run build) or run the Vite dev server."

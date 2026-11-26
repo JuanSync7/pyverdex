@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import Enum
-from typing import Optional
+from typing import Any, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -297,7 +297,7 @@ class DimensionRollup(BaseModel):
     name: str
     status: DimensionStatus
     headline: str
-    detail: dict = Field(default_factory=dict)
+    detail: dict[str, Any] = Field(default_factory=dict[str, Any])
 
 
 class UnifiedCoverageReport(BaseModel):

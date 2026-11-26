@@ -15,7 +15,7 @@ pauses; pass ``--yes`` to auto-approve all gates (CI), or resume later with
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 import typer
 from rich.console import Console
@@ -23,6 +23,12 @@ from rich.table import Table
 
 from .config import Config, parse_levels
 from .graph import build_engine, initial_state, make_checkpointer
+
+if TYPE_CHECKING:
+    from langchain_core.runnables import RunnableConfig
+    from langgraph.types import Command
+
+    from .state import EngineState
 
 app = typer.Typer(add_completion=False, help="Multi-dimensional test-coverage engine.")
 console = Console()
@@ -60,14 +66,14 @@ def _load_config(
     return cfg
 
 
-def _print_log(state: dict) -> None:
+def _print_log(state: dict[str, Any]) -> None:
     for line in state.get("log", []):
         console.print(f"  [dim]·[/dim] {line}")
     for err in state.get("errors", []):
         console.print(f"  [red]![/red] {err}")
 
 
-def _print_summary(state: dict) -> None:
+def _print_summary(state: dict[str, Any]) -> None:
     uc = state.get("unified_coverage")
     if not uc:
         console.print("[yellow]No unified report produced.[/yellow]")
@@ -93,16 +99,21 @@ def _print_summary(state: dict) -> None:
     )
 
 
-def _drive(cfg: Config, first_input, thread: str, assume_yes: bool) -> dict:
+def _drive(
+    cfg: Config,
+    first_input: EngineState | Command[Any],
+    thread: str,
+    assume_yes: bool,
+) -> dict[str, Any]:
     from langgraph.types import Command
 
     checkpointer = make_checkpointer(cfg)
     engine = build_engine(cfg, checkpointer=checkpointer)
-    run_cfg = {"configurable": {"thread_id": thread}}
+    run_cfg: RunnableConfig = {"configurable": {"thread_id": thread}}
 
-    payload = first_input
+    payload: EngineState | Command[Any] = first_input
     while True:
-        state = engine.invoke(payload, run_cfg)
+        state: dict[str, Any] = engine.invoke(payload, run_cfg)
         snap = engine.get_state(run_cfg)
         if not snap.next:
             return state  # finished

@@ -18,6 +18,7 @@ Resolution order for a target directory:
 from __future__ import annotations
 
 import tomllib
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -43,7 +44,7 @@ _IGNORE_DIRS = {
 }
 
 
-def _iter_py(root: Path):
+def _iter_py(root: Path) -> Iterator[Path]:
     for p in root.rglob("*.py"):
         if any(part in _IGNORE_DIRS or part.endswith(".egg-info") for part in p.parts):
             continue

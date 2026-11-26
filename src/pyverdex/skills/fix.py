@@ -15,21 +15,22 @@ from __future__ import annotations
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 
 from ..backends import LLMBackend
 from ..config import Config, StageName
 from ..knowledge import build_system_prompt
-from ..state import EngineState
+from ..state import EngineGraph, EngineState
 from ..tools import adapters
 from ._gates import human_gate
 
 
-def build_fix_graph(config: Config, backend: LLMBackend | None = None):
+def build_fix_graph(config: Config, backend: LLMBackend | None = None) -> EngineGraph:
     """Build the fix stage subgraph, optionally with an LLM backend for the remediation plan."""
 
-    def ruff_fix(state: EngineState) -> dict:
+    def ruff_fix(state: EngineState) -> dict[str, Any]:
         source = Path(state["source_root"])
         proc = subprocess.run(
             [sys.executable, "-m", "ruff", "check", "--fix", str(source)],
@@ -51,7 +52,7 @@ def build_fix_graph(config: Config, backend: LLMBackend | None = None):
             ],
         }
 
-    def llm_plan(state: EngineState) -> dict:
+    def llm_plan(state: EngineState) -> dict[str, Any]:
         report = state.get("lint_report") or {}
         non_ruff = [i for i in report.get("issues", []) if i.get("tool") != "ruff"]
         if not non_ruff:
@@ -82,7 +83,7 @@ def build_fix_graph(config: Config, backend: LLMBackend | None = None):
             "log": [f"fix: LLM remediation plan for {len(non_ruff)} findings"],
         }
 
-    def gate(state: EngineState) -> dict:
+    def gate(state: EngineState) -> dict[str, Any]:
         decision = human_gate(
             config,
             StageName.fix,
