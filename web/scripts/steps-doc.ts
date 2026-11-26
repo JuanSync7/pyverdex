@@ -75,7 +75,13 @@ ${step.outcome}
 `;
 }
 
-export function renderStepsMarkdown(): string {
+// The same text is committed twice: under docs/ (the original) and under
+// web/public/ (the copy the app offers for download). The document index keys
+// every file by its id, so the copy carries its own id and says it is a copy.
+export type StepsDocVariant = "doc" | "download";
+
+export function renderStepsMarkdown(variant: StepsDocVariant = "doc"): string {
+  const isCopy = variant === "download";
   // A GitHub-renderable pipeline diagram: reuse the wiki's Mermaid source but
   // drop the `class …` role assignments, whose classDefs are injected only at
   // runtime in the app and would be undefined on GitHub.
@@ -102,17 +108,17 @@ export function renderStepsMarkdown(): string {
   ].join("\n");
 
   return `---
-title: The seven steps
+title: The seven steps${isCopy ? " (the copy the web app offers for download)" : ""}
 kind: doc
 layer: n/a
 status: stable
 owner: Juan.Kok
 summary: How each of the seven pipeline steps operates, why it exists, and how it determines coverage.
-id: seven-steps-doc
+id: ${isCopy ? "seven-steps-download" : "seven-steps-doc"}
 created: 2026-06-26
-updated: 2026-06-30
+updated: 2026-11-26
 visibility: public
-canonical: true
+canonical: ${isCopy ? "false" : "true"}
 ---
 
 # The seven steps

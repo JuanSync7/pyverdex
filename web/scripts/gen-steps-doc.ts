@@ -9,14 +9,13 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderStepsMarkdown } from "./steps-doc";
 
-const md = renderStepsMarkdown();
-
 const targets = [
-  new URL("../../docs/SEVEN_STEPS.md", import.meta.url),
-  new URL("../public/seven-steps.md", import.meta.url),
-];
+  ["doc", new URL("../../docs/SEVEN_STEPS.md", import.meta.url)],
+  ["download", new URL("../public/seven-steps.md", import.meta.url)],
+] as const;
 
-for (const url of targets) {
+for (const [variant, url] of targets) {
+  const md = renderStepsMarkdown(variant);
   const path = fileURLToPath(url);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, md, "utf8");

@@ -9,11 +9,21 @@ import { STEPS } from "../src/wiki/content";
 
 describe("seven-steps markdown doc", () => {
   it("matches the committed copies (run `npm run gen:docs` if this fails)", () => {
-    const generated = renderStepsMarkdown();
-    for (const rel of ["public/seven-steps.md", "../docs/SEVEN_STEPS.md"]) {
+    for (const [variant, rel] of [
+      ["download", "public/seven-steps.md"],
+      ["doc", "../docs/SEVEN_STEPS.md"],
+    ] as const) {
       const onDisk = readFileSync(resolve(process.cwd(), rel), "utf8");
-      expect(onDisk, `${rel} is stale — run \`npm run gen:docs\``).toBe(generated);
+      expect(onDisk, `${rel} is stale — run \`npm run gen:docs\``).toBe(
+        renderStepsMarkdown(variant),
+      );
     }
+  });
+
+  it("gives the download copy its own id, so the two never share one", () => {
+    const id = (md: string) => /^id: (.+)$/m.exec(md)?.[1];
+    expect(id(renderStepsMarkdown("doc"))).toBe("seven-steps-doc");
+    expect(id(renderStepsMarkdown("download"))).toBe("seven-steps-download");
   });
 
   it("documents every step with all six explanatory facets", () => {

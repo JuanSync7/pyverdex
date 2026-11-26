@@ -9,7 +9,7 @@ id: seven-steps-download
 created: 2026-06-26
 updated: 2026-11-26
 visibility: public
-canonical: true
+canonical: false
 ---
 
 # The seven steps
