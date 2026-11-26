@@ -1,5 +1,5 @@
 ---
-title: Per-test attribution via coverage dynamic contexts
+title: "ADR-0006: Per-test attribution via coverage dynamic contexts"
 kind: adr
 layer: backend
 status: accepted

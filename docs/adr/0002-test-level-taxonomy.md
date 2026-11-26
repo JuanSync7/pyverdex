@@ -1,5 +1,5 @@
 ---
-title: Test-level taxonomy (smoke / unit / integration / e2e)
+title: "ADR-0002: Test-level taxonomy (smoke / unit / integration / e2e)"
 kind: adr
 layer: cross-cutting
 status: accepted

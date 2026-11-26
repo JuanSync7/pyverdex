@@ -2,18 +2,21 @@
 title: demo — agent rules
 kind: rules
 layer: n/a
-status: stable
-owner: Juan.Kok
-summary: Local rules for runnable demos.
+status: template
+owner: TBD
+summary: Local agent rules inside demo/.
 id: demo-agent
-created: 2026-06-26
-updated: 2026-06-26
+created: 2026-06-17
+updated: 2026-11-26
 visibility: internal
 canonical: true
 ---
+
 # Agent rules — `demo/`
 
-- Runnable examples that show pyverdex on a real sample project — not tests
-  (those live in `../tests/`) and not library code.
-- `run_demo.sh` drives a full pipeline over `sample_app/`. Keep it
-  self-contained and safe to run repeatedly.
+These rules are **local and authoritative** for this directory. They inherit from the root `AGENT.md` and `CONVENTIONS.md`; where they conflict, the more specific (this) file wins.
+
+## Rules
+
+- Demos use the public API only, like a real consumer.
+- Keep demos runnable and current; a broken demo is a bug.

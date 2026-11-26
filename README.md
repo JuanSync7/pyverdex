@@ -1,169 +1,184 @@
 ---
-title: pyverdex
+title: Pyverdex
 kind: readme
 layer: n/a
-status: stable
-owner: Juan.Kok
-summary: Multi-dimensional test-verification engine for Python, built as a LangGraph pipeline.
+status: template
+owner: TBD
+tags: [template, scaffold, pyverdex]
+summary: A generic, polyglot-aware, agent-friendly project skeleton that stays honest.
 id: readme
-created: 2026-06-26
-updated: 2026-06-26
-visibility: public
+created: 2026-06-17
+updated: 2026-11-26
+visibility: internal
 canonical: true
 ---
-# pyverdex
+# Pyverdex
 
-A **multi-dimensional test-verification engine** for Python, built as a
-[LangGraph](https://langchain-ai.github.io/langgraph/) state machine.
+Pyverdex is a generic project skeleton with a strict, documented structure
+that is friendly to both humans and coding agents. It comes from the keel
+template, which gives it three things. A structure gate:
+`scripts/check_structure.py` runs checks A to Z, plus any checks the project
+adds under `structure.project_checks`, on every commit and in `make verify`.
+Agent-safety rails: every make target is labelled with its effect, a gate runner
+refuses a target outside the labels it allows, and every child process starts
+from an allowlisted environment. An update channel: `copier update` brings the
+template's later fixes into the project. The source of truth for the labels and
+the directory taxonomy is **[`CONVENTIONS.md`](CONVENTIONS.md)**; read it first.
 
-It is the productionised successor to the `juansync-synapse` "test coverage
-engine" — the `test-lint → test-fix → test-audit → test-generate →
-test-evaluate → test-integrate` skill flow — turned into a single deterministic
-graph with a config-driven loop and human gates.
+## Who it is for
 
-Its thesis: **line coverage + lint is a false signal.** Real verification
-measures several orthogonal dimensions of test *effectiveness*:
+- **For** a team, with or without coding agents, that wants a Python backend
+  whose layout, documents and make targets are checked by machine on every
+  commit, and that will take the template's fixes as `copier update` delivers
+  them.
+- **Not for** a project with no Python, or one that cannot keep a fixed
+  top-level layout; [the limits guide](docs/guides/limits-and-troubleshooting.md)
+  says what adopting costs.
 
-| Dimension | What it answers | Tool |
-|---|---|---|
-| **line** | did the code run? | `coverage.py` |
-| **branch** | which branches exist per function? | `branch_mapper` |
-| **edge (function-to-function)** | which cross-package call seams are wired? | `coverage_analyzer --edges` |
-| **mutation** | are the assertions actually strong? | `mutation_runner` |
-| **assertion-quality** | are the tests meaningful or padded? | `assertion_quality` |
-| **integration / system** | are real services exercised, not just mocks? | `test-evaluate`/`test-integrate` |
-| **lint / security / secrets** | static health | `lint_reporter`, `secret_scanner` |
+## What keel is not
 
-## Architecture in one diagram
+- **Not a sandbox.** The child-process allowlist and the effect labels are
+  defence in depth: a child still runs as your user
+  ([ADR-K-0012](docs/adr/keel/K-0012-child-process-environment-allowlist.md),
+  [ADR-K-0011](docs/adr/keel/K-0011-make-target-effect-labels.md)).
+- **Not code review.** A green gate says the structure, the documents and the
+  tests hold; it does not say the change is right.
+- **Not a host.** keel generates and checks a repository; it does not deploy or
+  run your service.
+- **Not a requirements tracker.** Which requirement is met right now belongs
+  in a companion ledger system; keel holds the code and the documents.
 
-```mermaid
-flowchart LR
-  start([START]) --> lint --> fix --> audit
-  audit --> afteraudit{coverage met?}
-  afteraudit -->|"gap + budget"| generate
-  afteraudit -->|"coverage met"| evaluate
-  generate -->|"re-measure"| audit
-  evaluate --> integrate --> report --> done([END])
-```
+## Prerequisites
 
-- **Deterministic nodes** = the 10 vendored juansync tools (no LLM) behind
-  typed adapters in `pyverdex/tools/`.
-- **Judgment nodes** (`fix`, `generate`, `evaluate`, `integrate`) call an LLM
-  with a **system prompt distilled from the original `SKILL.md` + rules + the
-  TDD protocol** (`pyverdex/knowledge/`). Without `ANTHROPIC_API_KEY` they
-  degrade to logged pass-throughs, so the deterministic measurement + report
-  always run.
-- **Per-stage config-toggle gates**: each stage's `gate: gated|auto` decides
-  whether it pauses for human approval (LangGraph `interrupt()` + SQLite
-  checkpointer) or proceeds unattended.
-- **The audit⇄generate loop** keeps measuring after authoring tests, bounded by
-  `loop.max_cycles`.
+- GNU make, bash and git, on Linux or macOS (`Makefile`).
+- A bare `python3` on the path: pre-commit runs the gate with it
+  (`.pre-commit-config.yaml`).
+- The project interpreter, at the version `pyproject.toml` `requires-python`
+  sets.
+- Node, at the version `.github/workflows/ci.yml` installs, for a frontend app;
+  `make fe-install` installs its packages.
+- copier, at the version floor
+  [generate-and-upgrade.md](docs/guides/generate-and-upgrade.md) states, to
+  generate or update a project.
 
-Each `SKILL.md` flowchart is its own compiled subgraph (`pyverdex/skills/`),
-composed into one engine in `pyverdex/graph.py`.
-
-## Install
+## Quickstart
 
 ```bash
-uv sync           # Python 3.11+, installs LangGraph + the analysis toolchain
+pipx install copier
+copier copy --trust gh:JuanSync7/project-keel my-project
+cd my-project
+python3 -m venv .venv
+.venv/bin/pip install -e ".[dev]"     # pytest, ruff and mypy: the gate's tools
+.venv/bin/pip install pre-commit && .venv/bin/pre-commit install
+make check                            # the structure gate
+make fe-install                       # the frontend app's packages
+make fe-browsers                      # the browser its journey drives, into your user cache
+make verify                           # every gate: checks, lint, types, tests, frontend tests
 ```
 
-### Vendored tools (sync step)
+`make verify` is red until `make fe-install` has run: its frontend suites
+exit 2 naming the app and that command rather than pass over tests that never
+ran. The journey fails until `make fe-browsers` has downloaded its browser.
 
-The 10 deterministic measurement tools and the skill/protocol docs are **copies
-of a separate repo (`juansync-synapse`)** and are intentionally *not* committed
-here. Populate them from your own checkout before running the engine:
+copier accepts any git URL or local path in place of
+`gh:JuanSync7/project-keel`. With no `--vcs-ref`, copier resolves the **newest
+tag**, so the command above gives you the latest named release. Pin a specific
+one with `--vcs-ref v0.3.0` when you need two projects generated from the same
+keel.
+
+If your system `python3` predates the project floor, pass the
+interpreter explicitly — `make PY=.venv/bin/python verify` — which is what
+`check_python_version.py` is telling you when it refuses.
+
+## Top-level layout
+
+```
+.
+├── src/            # all production source
+│   ├── frontend/   #   UI / client (TS/JS-leaning)
+│   ├── backend/    #   server / domain / services (Python-leaning)
+│   ├── shared/     #   FE<->BE data contract (DTOs/enums/error codes)
+│   └── app/        #   OPTIONAL composition root (single-process apps only)
+├── tests/          # unit (mirrors src/) + integration/e2e/smoke (by scenario)
+├── test-docs/      # test plans, coverage register, test strategy
+├── docs/           # architecture / specs / design / guides / reference / adr
+├── agents/         # autonomous/LLM agents
+├── mcp/            # Model Context Protocol servers (tool gateways)
+├── api/            # transports: REST/OpenAPI (FastAPI), gRPC, nginx edge
+├── wiki/           # generated knowledge/index site (read by mcp/ and agents/)
+├── scripts/        # dev + CI automation (deterministic checks, corpus jobs)
+├── config/         # configuration (committed defaults + examples)
+├── demo/           # runnable demos / examples
+├── containers/     # Dockerfiles, compose, image build context
+├── evals/          # eval harness and suites; `make verify` replays them
+├── ops/            # deploy, IaC, runbooks, observability
+├── models/         # model backends the agents/app run on (adapters + registry)
+├── runtimes/       # agent control flow: a neutral Plan, engines as adapters
+├── .github/        # CI definitions (workflows)
+├── .claude/        # agent config shared with the team (settings, skills)
+├── pyproject.toml  # Python src-layout packaging + tool config
+├── Makefile        # task runner (test, lint, fmt, run, ...)
+└── CONVENTIONS.md  # frontmatter schema + taxonomy (READ FIRST)
+```
+
+## The three load-bearing conventions
+
+1. **`__init__.py` is the API.** Nothing leaves a package except through
+   its `__init__.py` (`__all__`). Private modules are `_underscore`d.
+   (TS analog: an `index.ts` barrel; Rust: `pub` in `mod.rs`.)
+2. **Every top-level dir is declared and labeled.** `README.md` + `CLAUDE.md` with YAML
+   frontmatter (`kind`, `layer`, `status`, `public_api`, `tags`) so
+   files sort and route mechanically.
+3. **Tests mirror only where it helps.** `tests/unit/` mirrors `src/`
+   1:1; integration/e2e/smoke are organized by scenario.
+
+## Making it yours
+
+Delete any optional dirs you don't need (`containers/`) and
+rename `src/backend/example_feature/` to your first real package. Then drop
+each deleted directory's line from the tree under Top-level layout:
+`tests/integration/test_doc_drift.py` fails while the tree lists a directory
+that does not exist.
+
+`models/` is the exception: `config/project.json` **declares** the adapters that live
+there, so deleting the directory alone leaves the manifest claiming adapters that no
+longer exist and `make check` correctly reports one error per adapter. To drop it, clear
+`models.available`, `models.credential_env` and `models.allowed_hosts` to `{}`
+and set `models.default` to `null` in the same commit (a credential declaration or
+a host list for an adapter that is not available is itself an error), then run `make check` once more: it lists every doc that still links into `models/`, by file
+and line, so you can unlink or reword each one. That second step is the same for any
+directory you remove — the gate holds every link to a target that exists. Project
+generation is `copier`-based (see [ADR-K-0004](docs/adr/keel/K-0004-project-templating-copier.md)).
+
+## Updating
+
+From inside the project, with your work committed, pull the template's changes:
 
 ```bash
-./scripts/sync-vendor.sh /path/to/juansync-synapse
-# or: PYVERDEX_JUANSYNC_ROOT=/path/to/juansync-synapse ./scripts/sync-vendor.sh
+copier update --trust    # re-runs the Q&A with your recorded answers as defaults
 ```
 
-`import pyverdex` works without them; running the engine (and the test suite)
-requires the sync.
+An update removes what you declined, restamps the documents it changed, and
+stops on a conflict it cannot settle.
+[generate-and-upgrade.md](docs/guides/generate-and-upgrade.md) lists each step
+it runs, with its exit codes and how to recover, and says how to preview an
+update with `make audit-project` first.
 
-## Use
 
-### CLI
 
-```bash
-# Verify a project (auto-approve all gates — good for CI):
-uv run pyverdex run /path/to/project -c config/default.yaml --yes
+## Where to read next
 
-# Stop at the first human gate, then resume after review:
-uv run pyverdex run /path/to/project -c config/default.yaml --thread myrun
-uv run pyverdex resume --thread myrun --approve     # or --reject
-
-# Any pytest project works — layout is auto-detected (src/, package, or flat):
-uv run pyverdex run /path/to/any/pytest/project --yes
-```
-
-Outputs land in `<project>/project/coverage/report/coverage-report.{html,json}`
-— the unified, per-function, multi-dimensional view.
-
-### Web app + demo
-
-```bash
-./demo/run_demo.sh                       # builds the UI, serves the demo on :8000
-uv run pyverdex serve /path/to/project   # or point it at your own project
-```
-
-The dashboard shows the dimension cards + per-function table, streams the run
-log live, and embeds a **web terminal** (a real shell in the project) so you can
-run `pytest` / `pyverdex run .` from the browser. See [`demo/`](demo/).
-
-### GitHub Pages (the wiki + static showcase)
-
-The published site is a **documentation wiki** that explains every concept,
-pipeline step, tool, and backend — plus a **Playground** that embeds the real
-dashboard. Because GitHub Pages serves static files only, the Playground there
-renders a bundled sample report (not the live engine or terminal — those need
-the backend). The `.github/workflows/pages.yml` workflow builds `web/` with
-`VITE_STATIC_DEMO=1` and `VITE_BASE=/pyverdex/` and deploys it on push to
-`main`. Enable it once under **Settings → Pages → Source: GitHub Actions**. On
-the Playground you can paste a `pyverdex serve` URL into the **backend** field
-to switch the same UI into live mode against your own server.
-
-The web app is a Vite/React SPA with a `HashRouter` (so deep links resolve on a
-static host with no 404 fallback) and a Vitest + Testing-Library suite
-(`npm test` in `web/`). The wiki content lives as a typed source-of-truth model
-in `web/src/wiki/content.ts`, so the docs can't silently drift from the engine.
-(Adjust `VITE_BASE` if the repo is renamed; a private-repo Pages site may be
-public depending on plan — the build contains only the frontend + demo data, no
-vendored content.)
-
-### Apply-mode (closing the loop)
-
-With `generate.apply: true` and an LLM backend, `generate` writes the approved
-test to disk, **gates it on `mutation_runner`** (the test must hit
-`mutation_kill_rate`, with `restrengthen_attempts` retries feeding surviving
-mutants back to the model), then the audit⇄generate loop re-measures so coverage
-actually improves. Two backends, selectable via `model.provider`:
-
-- `claude-code` — the local `claude` CLI headless, **no API key needed**, with
-  session memory carried across calls.
-- `anthropic` — the Anthropic API (`ANTHROPIC_API_KEY`).
-
-## Configure
-
-Everything is in one YAML (see [`config/default.yaml`](config/default.yaml)):
-tier thresholds (line 95/85/70, mutation kill 1.0, assertion 0.5/min-2,
-flakiness 2%/10-runs), the LLM model, the loop bound, and per-stage
-`enabled` + `gate`. Any field is also overridable by env (`PYVERDEX_*`).
-
-## Status / scope
-
-- Deterministic measurement (line, branch, edge, assertion, lint) + the unified
-  report are complete and tested.
-- `generate` supports **apply-mode** (write test → mutation-gate → re-audit), and
-  is **propose-only by default** (`generate.apply: false`) so nothing is written
-  unattended unless you opt in. `fix`/`integrate` remain propose-only.
-- Two LLM backends (`anthropic`, `claude-code`) with cross-call memory; the
-  deterministic measurement + report run with no backend at all.
-- Only the 10 tools that actually existed upstream are vendored; the SKILL docs
-  referenced a few (`critical_scorer`, `gaming_detector`, `dep_vulnerability`)
-  that were never implemented — those dimensions are intentionally omitted
-  rather than faked.
-
-See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full design and the
-mapping back to juansync-synapse.
+- [docs/README.md](docs/README.md) says how the documentation is organised.
+- [The guide index](docs/guides/README.md) lists every guide and who it is for.
+- [CONTRIBUTING.md](CONTRIBUTING.md) is the steps for one change, and how a
+  release is cut.
+- [AGENT.md](AGENT.md) is the rules every coding agent here follows.
+- [Generate and upgrade](docs/guides/generate-and-upgrade.md) covers
+  generation, adoption and `copier update`.
+- [Limits and troubleshooting](docs/guides/limits-and-troubleshooting.md) says
+  where keel stops, every waiver and every exit code.
+- [CONVENTIONS.md](CONVENTIONS.md) defines the labels and the taxonomy.
+- [Settings reference](docs/reference/settings.md), which lists every setting
+  with its default.
+- [Feature catalogue](docs/reference/features.md), which lists every feature
+  with its limits.

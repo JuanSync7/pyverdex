@@ -1,5 +1,5 @@
 ---
-title: Adopt the Project Keel structure
+title: "ADR-0001: Adopt the Project Keel structure"
 kind: adr
 layer: cross-cutting
 status: accepted
@@ -7,7 +7,7 @@ owner: Juan.Kok
 summary: pyverdex adopts the Project Keel structural standard (subset), phased; LangGraph stays a core engine.
 id: adr-0001
 created: 2026-06-26
-updated: 2026-06-26
+updated: 2026-11-26
 visibility: public
 canonical: true
 ---

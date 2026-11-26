@@ -7,7 +7,7 @@ owner: Juan.Kok
 summary: How each of the seven pipeline steps operates, why it exists, and how it determines coverage.
 id: seven-steps-doc
 created: 2026-06-26
-updated: 2026-06-30
+updated: 2026-11-26
 visibility: public
 canonical: true
 ---

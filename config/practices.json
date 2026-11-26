@@ -1,0 +1,837 @@
+{
+  "_comment": "Vendor-neutral registry of the coding practices this project promotes. This is DATA read BY PATH (json.load), never imported as a library — the 3.6-safe gate scripts/check_structure.py, the advisory scripts/check_practices.py, and the agents/practice_refactor/ doer all consume it the same way check_H reads project.json. No provider/vendor is baked into check LOGIC; every provider/tensor token lives here as data (CONVENTIONS section 18). Adding/retiring a practice is a data edit here plus its mechanism; enabling a domain profile is a flag in project.json practices.profiles (NOT here — defining a profile is not enabling it). Every entry carries `subject` (\"code\" | \"docs\" — what the practice is ABOUT; scripts/check_practices.py reads only code) and `enforced_by`, a list of mechanism references in a closed grammar (check:<LETTER> | script:<path> | test:<path> | make:<target> | doc:<path>[ §N] | ruff:<CODE> | mypy:<flag>) that check_structure.py check_T resolves — a practice cannot claim a mechanism that does not exist. Two keys have no reader yet and are queued, not wired: `schema_version` and `tokens.owned_error_marker`.",
+  "schema_version": 1,
+  "rulesets": {
+    "_comment": "The concrete lint/type rulesets that carry the 'gate' tier. Mirrors, in DATA, what pyproject.toml enables — check_structure.py check_M reads this to prove pyproject cannot silently LOOSEN the declared policy (a declared extend_select family missing, a mypy flag off, or a 'deferred' family silently selected is an error). Slice 5 widened it: every extend_select family below was measured at zero current violations (pure future-protection), and mypy went full-strict (backlog was 3, now fixed).",
+    "ruff": {
+      "extend_select": [
+        "I",
+        "B",
+        "BLE",
+        "C4",
+        "G",
+        "LOG",
+        "RET",
+        "SIM",
+        "T20",
+        "A",
+        "FA",
+        "FURB",
+        "ICN",
+        "ISC",
+        "PERF",
+        "PGH",
+        "PIE",
+        "RSE",
+        "SLOT",
+        "NPY"
+      ],
+      "deferred": {
+        "_comment": "DELIBERATE house-style policy, NOT temporary debt: each fights a chosen convention, so it stays off permanently. check_M errs if any is silently selected in pyproject.",
+        "UP": "house style is %-formatting (UP031 would rewrite ~19 sites to f-strings); the 3.6-safe checks in scripts/ require %-formatting anyway",
+        "RUF022": "__all__ is ordered semantically, not alphabetically",
+        "RUF100": "intentional `# noqa: S310` etc. read as unused until the S (bandit) family is selected, which we don't",
+        "E501": "docstring summaries deliberately exceed 88 cols"
+      },
+      "per_file_ignores": {
+        "_comment": "Declared mirror of [tool.ruff.lint.per-file-ignores]. Pass 3 widened `make lint-py` from `src tests` to every CODE_ROOT, which surfaced 41 T201 print() sites — all of them process entrypoints writing to stdout, the same carve-out src/app/** already had. Named per file wherever the root also holds library code; scripts/ takes a glob because every print() there is inside a main() and nothing in src/ imports it. check_M ENFORCES this key: a per-file-ignore in pyproject.toml that is not declared here, or that ignores a code this does not list for it, is an error (the previously unread declaration was the widest hole in the parity gate — one `\"**/*.py\"` line could silence a family corpus-wide).",
+        "src/app/**": [
+          "T201"
+        ],
+        "scripts/**": [
+          "T201"
+        ],
+        "api/grpc/server.py": [
+          "T201"
+        ],
+        "api/rest_fastapi/export_openapi.py": [
+          "T201"
+        ],
+        "demo/run_demo.py": [
+          "T201"
+        ]
+      }
+    },
+    "mypy": {
+      "_comment": "`flags` is what check_M enforces at the [tool.mypy] level and is unchanged: strict stays ON for the whole scope. `scope`, `ratchet` and `overrides` declare WHERE that policy is applied and where it is relaxed — the blind spot pass 3 exists to close was that a gate-tier ruleset was proven SELECTED but never proven APPLIED. Together they must partition CODE_ROOTS (scripts/check_structure.py): a code root is either type-checked or an explicit, costed rung. tests/integration/test_gate_scope.py enforces the partition and the pyproject/scope parity today; check_M has read `overrides` since pass 3.6 (see the bound stated there); `scope` and `ratchet` still have no consumer inside check_M itself, and teaching it to read them is the natural next rung, belonging to whoever owns check_structure.py.",
+      "flags": [
+        "strict",
+        "warn_unreachable"
+      ],
+      "scope": [
+        "src",
+        "models",
+        "demo",
+        "agents",
+        "evals"
+      ],
+      "overrides": {
+        "_comment": "Declared mirror of every [[tool.mypy.overrides]] block in pyproject.toml: which module pattern may relax which flags. Until pass 3.6 check_M read only `tool.mypy.<flag>`, while _toml_targets normalises override blocks to `tool.mypy.overrides.<flag>` — so a per-module `strict = false`, an `ignore_errors = true`, or (the real case here) switching off strict's COMPONENTS was a loosening the parity gate could not see, and the blocks aliased onto one dotted key so only the last would have been read anyway. Now enforced, with a bound worth stating plainly: check_M errors on an undeclared per-module relaxation of a flag THIS ruleset declares (`strict`, the twelve components `--strict` expands to, `warn_unreachable`) or of `ignore_errors`. Keys outside that set are recorded here but NOT read by the gate — `ignore_missing_imports` on `aad` scopes import resolution rather than type strictness — so they are declared for completeness and judged by review, not by exit code. The removal condition for each lives beside the block in pyproject.toml — deleting a flag from both files is the ratchet step.",
+        "models.*": [
+          "disallow_untyped_defs",
+          "disallow_incomplete_defs",
+          "disallow_untyped_calls",
+          "disallow_untyped_decorators",
+          "disallow_any_generics",
+          "warn_return_any"
+        ],
+        "demo.*": [
+          "disallow_untyped_defs",
+          "disallow_incomplete_defs",
+          "disallow_untyped_calls",
+          "disallow_untyped_decorators",
+          "disallow_any_generics"
+        ],
+        "agents.*": [
+          "disallow_untyped_defs",
+          "disallow_incomplete_defs",
+          "disallow_untyped_calls",
+          "disallow_untyped_decorators",
+          "disallow_any_generics"
+        ],
+        "runtimes.*": [
+          "ignore_errors"
+        ],
+        "aad": [
+          "ignore_missing_imports"
+        ],
+        "aad.*": [
+          "ignore_missing_imports"
+        ]
+      },
+      "ratchet": {
+        "_comment": "Code roots NOT yet in [tool.mypy] files. `errors` is the measured full-strict backlog. Reproduce with: MYPYPATH=src .venv/bin/python -m mypy --explicit-package-bases <root> (for `runtimes`, lift its ignore_errors override in pyproject first, or you measure 0 and learn nothing). Measured 2026-09-02: tests 958, scripts 528, runtimes 87, api 43, mcp 18. READ THIS BEFORE TRUSTING THE NUMBERS: the intent is that they only ever go down, but NOTHING ENFORCES IT — tests and scripts had drifted UP (622->958 and 464->528) with the gate green throughout, because these are declarations, not assertions. Re-measure before relying on one. Making the direction a real gate needs a test that runs mypy per pending root, which costs minutes of wall clock and is therefore its own decision. A root at zero belongs in `scope`, not here.",
+        "tests": {
+          "errors": 958,
+          "removed_when": "the test suite is annotated; blocked first on the roots it imports (disallow_untyped_calls fires in the CALLER), so this is the LAST rung, not the first"
+        },
+        "scripts": {
+          "errors": 528,
+          "removed_when": "the gate scripts are annotated — constrained by the 3.6-safe five (check_structure/check_generic/check_practices/check_python_version/generate_aad_schema), which cannot use PEP 585/604 or `from __future__ import annotations` and so need typing.List/Optional forms"
+        },
+        "runtimes": {
+          "errors": 87,
+          "removed_when": "the engine internals are annotated and runtimes/contracts.py parameterises the step state/update dicts (that one contract change also unblocks the agents.* disallow_any_generics rung)"
+        },
+        "api": {
+          "errors": 43,
+          "removed_when": "the FastAPI adapters are annotated AND api/grpc becomes checkable — its thing_pb2/thing_pb2_grpc are `make gen` output that does not exist in a fresh checkout, and grpc ships no stubs"
+        },
+        "mcp": {
+          "errors": 18,
+          "removed_when": "agents/wiki_navigator is annotated (mcp's untyped-call errors are REPORTED in mcp but CAUSED there) . The second half of this rung is DONE: mcp/protocol.py no longer passes `params.get('name')` into a `str` parameter — it validates at the transport boundary and answers -32602 invalid params (tests/unit/mcp/test_protocol.py)"
+        }
+      }
+    }
+  },
+  "practices": [
+    {
+      "id": "precise-container-types",
+      "row": 2,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "Declare element types on dict/list/set (no bare generics)",
+      "mechanism": "mypy disallow_any_generics",
+      "subject": "code",
+      "enforced_by": [
+        "mypy:disallow_any_generics"
+      ]
+    },
+    {
+      "id": "narrow-optional",
+      "row": 7,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "No implicit Optional / no Optional-as-silent-failure",
+      "mechanism": "mypy no_implicit_optional + strict_optional; ruff RET",
+      "subject": "code",
+      "enforced_by": [
+        "mypy:no_implicit_optional",
+        "mypy:strict_optional",
+        "ruff:RET"
+      ]
+    },
+    {
+      "id": "return-any",
+      "row": 2,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "Don't return Any from a typed function",
+      "mechanism": "mypy warn_return_any",
+      "subject": "code",
+      "enforced_by": [
+        "mypy:warn_return_any"
+      ]
+    },
+    {
+      "id": "typed-everywhere",
+      "row": 15,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "Every function is fully typed (no untyped defs / calls / decorators)",
+      "mechanism": "mypy strict (disallow_untyped_defs + disallow_incomplete_defs + disallow_untyped_calls + disallow_untyped_decorators) — Slice 5",
+      "subject": "code",
+      "enforced_by": [
+        "mypy:strict"
+      ]
+    },
+    {
+      "id": "no-blanket-suppressions",
+      "row": 16,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "No blanket # noqa / # type: ignore — every suppression names its code",
+      "mechanism": "ruff PGH003/PGH004 — Slice 5 (pairs with the # practice-ok discipline)",
+      "subject": "code",
+      "enforced_by": [
+        "ruff:PGH003",
+        "ruff:PGH004"
+      ]
+    },
+    {
+      "id": "consistent-formatting",
+      "row": 17,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "One machine-decided layout — no hand-formatting arguments in review",
+      "mechanism": "ruff format --check over CODE_ROOTS, via `make fmt-check` riding `make lint` (`make fmt` rewrites). Read-only in the gate: a check that writes is not a check. Formatter DEFAULTS on purpose — a configured formatter is a style opinion to re-litigate, and the point of this tier is that nobody argues. Note it reflows CODE only, so the deliberate E501 deferral for long docstring summaries is unaffected",
+      "subject": "code",
+      "enforced_by": [
+        "make:fmt-check"
+      ]
+    },
+    {
+      "id": "documented-module-header",
+      "row": 18,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "Every module carries the machine-readable header (title:/summary:) the corpus reads; every exported symbol is docstringed",
+      "mechanism": "check_structure.py check_O (module header; grammar pinned to build_corpus by test) + check_E (symbol docstrings, ERR since ADR-K-0008) + check_corpus.py (the local corpus agents query is gated fresh-when-present, stale names make site-data)",
+      "subject": "code",
+      "enforced_by": [
+        "check:O"
+      ]
+    },
+    {
+      "id": "readability-over-speed",
+      "row": 19,
+      "scope": "universal",
+      "tier": "doc",
+      "status": "on",
+      "title": "Optimize for the reader (human or agent): readability and loud failure modes outrank speed",
+      "mechanism": "docs/guides/python-style.md section 0 — judgment, deliberately ungated: a heuristic gate would reject correct code. Speed is traded only with a measurement cited in a comment",
+      "subject": "code",
+      "enforced_by": [
+        "doc:docs/guides/python-style.md §0"
+      ]
+    },
+    {
+      "id": "absent-vs-broken",
+      "row": 20,
+      "scope": "universal",
+      "tier": "doc",
+      "status": "on",
+      "title": "Distinguish absent (say so, continue) from broken (fail loudly) — never collapse the two",
+      "mechanism": "docs/guides/python-style.md section 3 — the recurring house split (openapi --check, check_corpus local gate, tests/optional_deps.py); partially gated by ruff BLE001/B904, the split itself is design judgment",
+      "subject": "code",
+      "enforced_by": [
+        "doc:docs/guides/python-style.md §3"
+      ]
+    },
+    {
+      "id": "exception-chaining",
+      "row": 6,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "Preserve the cause; never blind-except",
+      "mechanism": "ruff B904 (raise ... from) + BLE001 (blind except); tests/integration/test_swallowed_error_gate.py -- a bare except, or a broad handler whose body only passes, continues, breaks or returns a constant, is red unless its BLE001/E722 suppression gives a reason, and a suppression with a blank reason is red",
+      "subject": "code",
+      "enforced_by": [
+        "ruff:B904",
+        "ruff:BLE001",
+        "test:tests/integration/test_swallowed_error_gate.py"
+      ]
+    },
+    {
+      "id": "abc-has-abstractmethod",
+      "row": 3,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "An ABC declares at least one @abstractmethod",
+      "mechanism": "ruff B024 + mypy abstract-instantiation",
+      "subject": "code",
+      "enforced_by": [
+        "ruff:B024",
+        "mypy:strict"
+      ]
+    },
+    {
+      "id": "structured-logging-pressure",
+      "row": 12,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "No print() in library code; no f-string/%/+ interpolation inside log calls",
+      "mechanism": "ruff T20 + G + LOG (bans the anti-pattern; does NOT mandate a specific logging library)",
+      "subject": "code",
+      "enforced_by": [
+        "ruff:T20",
+        "ruff:G",
+        "ruff:LOG"
+      ]
+    },
+    {
+      "id": "public-boundary",
+      "row": 5,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "Public API via __init__/__all__; no cross-package _private import",
+      "mechanism": "check_structure.py check_C/check_D/check_E + ruff I; check_D also refuses `from pkg import _sub` of a private submodule from outside pkg; tests/integration/test_import_layers_gate.py -- an import into a higher layer of config/project.json import_layers.order is red",
+      "subject": "code",
+      "enforced_by": [
+        "check:C",
+        "check:D",
+        "check:E",
+        "ruff:I",
+        "test:tests/integration/test_import_layers_gate.py"
+      ]
+    },
+    {
+      "id": "exhaustive-routing",
+      "row": 14,
+      "scope": "universal",
+      "tier": "doc",
+      "status": "on",
+      "title": "assert_never in the default branch of Literal/Enum routing",
+      "mechanism": "typing.assert_never — enforced by existing mypy (Never-narrowing); convention, use it",
+      "subject": "code",
+      "enforced_by": [
+        "mypy:strict"
+      ]
+    },
+    {
+      "id": "owned-exception-boundary",
+      "row": 6,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "Don't leak a third-party exception type across a package's public boundary",
+      "mechanism": "check_structure.py check_J — flags raising an exception TYPE imported from a foreign (non-local, non-stdlib) module; builtins/relative/owned imports pass",
+      "subject": "code",
+      "enforced_by": [
+        "check:J"
+      ]
+    },
+    {
+      "id": "frozen-config",
+      "row": 8,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "A declared config/settings class is frozen (immutable)",
+      "mechanism": "check_structure.py check_K — keyed on a DECLARED marker (tokens.config_marker), not a *Config name suffix",
+      "subject": "code",
+      "enforced_by": [
+        "check:K"
+      ]
+    },
+    {
+      "id": "dependency-injection",
+      "row": 4,
+      "scope": "universal",
+      "tier": "advisory",
+      "status": "on",
+      "title": "Inject collaborators; don't construct a concrete backend inline in a doer",
+      "mechanism": "check_practices.py smell over tokens.provider_constructors (over/under-flags, so advisory)",
+      "subject": "code",
+      "enforced_by": [
+        "script:scripts/check_practices.py"
+      ]
+    },
+    {
+      "id": "singledispatch-over-isinstance",
+      "row": 13,
+      "scope": "universal",
+      "tier": "advisory",
+      "status": "on",
+      "title": "Prefer functools.singledispatch to a long isinstance chain",
+      "mechanism": "check_practices.py smell: >=3 isinstance branches on one subject",
+      "subject": "code",
+      "enforced_by": [
+        "script:scripts/check_practices.py"
+      ]
+    },
+    {
+      "id": "slots-hot-path",
+      "row": 10,
+      "scope": "universal",
+      "tier": "advisory",
+      "status": "on",
+      "title": "Give a marked hot-path class __slots__ / dataclass(slots=True)",
+      "mechanism": "check_practices.py smell, gated on a `# hot-path` marker",
+      "subject": "code",
+      "enforced_by": [
+        "script:scripts/check_practices.py"
+      ]
+    },
+    {
+      "id": "shape-typed-tensors",
+      "row": 1,
+      "scope": "domain",
+      "profile": "cuda",
+      "tier": "gate",
+      "status": "on",
+      "title": "Annotate tensor params with a shape (jaxtyping / alias), not a bare Tensor",
+      "mechanism": "check_structure.py check_L over tokens.tensor_base_types — WARN (not err): a heuristic that over/under-flags (fires only when the cuda profile is on)",
+      "subject": "code",
+      "enforced_by": [
+        "check:L"
+      ]
+    },
+    {
+      "id": "typed-graph-state",
+      "row": 2,
+      "scope": "domain",
+      "profile": "langgraph",
+      "tier": "doc",
+      "status": "deferred",
+      "title": "Model graph state with TypedDict/Pydantic, not a loose dict",
+      "mechanism": "convention + mypy once the state type is declared",
+      "subject": "code",
+      "enforced_by": [
+        "doc:docs/guides/coding-practices.md"
+      ]
+    },
+    {
+      "id": "resource-context-manager",
+      "row": 9,
+      "scope": "domain",
+      "profile": "cuda",
+      "tier": "advisory",
+      "status": "on",
+      "title": "Wrap acquire-prone resources (CUDA memory, sessions) in a context manager",
+      "mechanism": "check_practices.py smell over tokens.acquire_apis (fires only when the cuda profile is on)",
+      "subject": "code",
+      "enforced_by": [
+        "script:scripts/check_practices.py"
+      ]
+    },
+    {
+      "id": "doc-help-parity",
+      "row": 21,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "Every `##`-annotated make target is listed by `make help`",
+      "mechanism": "check_structure.py check_P — the help recipe's own grep pattern, read from the Makefile",
+      "subject": "docs",
+      "enforced_by": [
+        "check:P"
+      ]
+    },
+    {
+      "id": "doc-cross-references",
+      "row": 22,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "Every relative link and `§N` citation resolves",
+      "mechanism": "check_structure.py check_Q — a closed citation grammar shared with build_corpus",
+      "subject": "docs",
+      "enforced_by": [
+        "check:Q"
+      ]
+    },
+    {
+      "id": "doc-check-catalogue",
+      "row": 23,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "The check catalogue and the triggers agree on one membership",
+      "mechanism": "check_structure.py check_R",
+      "subject": "docs",
+      "enforced_by": [
+        "check:R"
+      ]
+    },
+    {
+      "id": "doc-rosters",
+      "row": 24,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "A README declaring `## What ships here` names every member, with a `Not for` cell per row",
+      "mechanism": "check_structure.py check_S; the cell's truth is judgment (doc-style.md §2)",
+      "subject": "docs",
+      "enforced_by": [
+        "check:S",
+        "doc:docs/guides/doc-style.md §2"
+      ]
+    },
+    {
+      "id": "doc-tool-spec-body",
+      "row": 25,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "A tool spec's seven sections in order, its effect word, its `- NOT` line",
+      "mechanism": "check_structure.py check_F (body half)",
+      "subject": "docs",
+      "enforced_by": [
+        "check:F"
+      ]
+    },
+    {
+      "id": "doc-supersession",
+      "row": 26,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "A replaced document names its successor",
+      "mechanism": "check_structure.py check_A — `deprecated` and `superseded` both require `superseded_by`",
+      "subject": "docs",
+      "enforced_by": [
+        "check:A"
+      ]
+    },
+    {
+      "id": "doc-freshness",
+      "row": 27,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "`updated:` means touched: never earlier than the last commit, today when modified",
+      "mechanism": "scripts/jobs/review_docs.py, gated by tests/integration/test_doc_freshness.py; scripts/jobs/restamp_docs.py is the fix it names and runs at generation and update; on update, scripts/jobs/resolve_stamp_conflicts.py first settles a conflict that is only the updated: stamp to the later date",
+      "subject": "docs",
+      "enforced_by": [
+        "script:scripts/jobs/resolve_stamp_conflicts.py",
+        "script:scripts/jobs/restamp_docs.py",
+        "script:scripts/jobs/review_docs.py",
+        "test:tests/integration/test_doc_freshness.py",
+        "test:tests/integration/test_stamp_conflicts.py"
+      ]
+    },
+    {
+      "id": "doc-mechanisms-resolve",
+      "row": 28,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "Every practice's `enforced_by` names a mechanism that exists",
+      "mechanism": "check_structure.py check_T",
+      "subject": "docs",
+      "enforced_by": [
+        "check:T"
+      ]
+    },
+    {
+      "id": "doc-unresolved-mentions",
+      "row": 29,
+      "scope": "universal",
+      "tier": "advisory",
+      "status": "on",
+      "title": "A backticked repository path that resolves to nothing",
+      "mechanism": "scripts/jobs/review_docs.py under `make advise` — advisory because most are bare basenames used as nouns",
+      "subject": "docs",
+      "enforced_by": [
+        "script:scripts/jobs/review_docs.py"
+      ]
+    },
+    {
+      "id": "doc-one-claim-per-sentence",
+      "row": 30,
+      "scope": "universal",
+      "tier": "doc",
+      "status": "on",
+      "title": "One checkable claim per sentence; the mechanism named; measurements dated",
+      "mechanism": "docs/guides/doc-style.md §4 — judgment",
+      "subject": "docs",
+      "enforced_by": [
+        "doc:docs/guides/doc-style.md §4"
+      ]
+    },
+    {
+      "id": "doc-normative-register",
+      "row": 31,
+      "scope": "universal",
+      "tier": "doc",
+      "status": "deferred",
+      "title": "Plain imperative by default; BCP 14 keywords only in a declared specification",
+      "mechanism": "docs/guides/doc-style.md §5 — a `normative:` frontmatter key is designed and deferred",
+      "subject": "docs",
+      "enforced_by": [
+        "doc:docs/guides/doc-style.md §5"
+      ]
+    },
+    {
+      "id": "doc-idempotency-stated",
+      "row": 32,
+      "scope": "universal",
+      "tier": "doc",
+      "status": "on",
+      "title": "Say which idempotency property is meant, and how it is proven",
+      "mechanism": "docs/guides/doc-style.md §6",
+      "subject": "docs",
+      "enforced_by": [
+        "doc:docs/guides/doc-style.md §6"
+      ]
+    },
+    {
+      "id": "doc-policy-reachable",
+      "row": 33,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "A practice enforced by a document names that document where an agent reads it",
+      "mechanism": "check_structure.py check_U -- every `doc:` mechanism within one hop of the root AGENT.md",
+      "subject": "docs",
+      "enforced_by": [
+        "check:U"
+      ]
+    },
+    {
+      "id": "writer-declares-rerun",
+      "row": 34,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "A module that writes to the filesystem declares what a second run does",
+      "mechanism": "check_structure.py check_V -- `effect: writes` + `rerun:` from the closed set, and a `rerun: fixed-point` claim names a `rerun_proof:` that resolves in the same grammar check_T holds `enforced_by` to. The detector resolves the base of each call, so it under-reports (a write behind subprocess is invisible) and never over-reports: measured 10 writers, 0 false positives",
+      "subject": "code",
+      "enforced_by": [
+        "check:V"
+      ]
+    },
+    {
+      "id": "writer-reaches-its-fixed-point",
+      "row": 35,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "A declared fixed point is re-run and compared, not taken on the header's word",
+      "mechanism": "tests/integration/test_idempotence.py derives its worklist from the headers themselves, so a writer naming it as its proof with no case there fails; `make check-corpus` double-builds the corpus, and the `--check` targets re-render the committed contracts",
+      "subject": "code",
+      "enforced_by": [
+        "test:tests/integration/test_idempotence.py",
+        "make:check-corpus"
+      ]
+    },
+    {
+      "id": "idempotent-by-construction",
+      "row": 36,
+      "scope": "universal",
+      "tier": "doc",
+      "status": "on",
+      "title": "Derive rather than accumulate, and keep the clock out of the output",
+      "mechanism": "docs/guides/idempotency.md §3 -- judgment: the six rules that make a writer reach a fixed point in the first place, of which only the declaration is mechanically checkable",
+      "subject": "code",
+      "enforced_by": [
+        "doc:docs/guides/idempotency.md §3"
+      ]
+    },
+    {
+      "id": "make-target-declares-its-effect",
+      "row": 37,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "Every make target declares its effect, and a gate runs only a read-only one",
+      "mechanism": "check_structure.py check_W -- every `## ` target opens its help with a label from local/tree/read/cost/write, a composite covers what its prerequisites reach, and a [write] recipe opens with $(WRITE_GUARD); scripts/run_make_target.py refuses a target outside config/project.json make_targets.gate_effects and fails a run that changed the tree; tests/integration/test_make_target_effects.py runs every [local] target that way, each under a fresh empty HOME it must leave empty (docs/adr/keel/K-0011-make-target-effect-labels.md)",
+      "subject": "code",
+      "enforced_by": [
+        "check:W",
+        "test:tests/integration/test_make_target_effects.py"
+      ]
+    },
+    {
+      "id": "child-gets-an-allowlisted-environment",
+      "row": 38,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "A child process gets an allowlisted environment, not every credential the parent holds",
+      "mechanism": "check_structure.py check_X -- every subprocess/asyncio spawn under the code roots outside tests/ passes env= built by scripts/child_env.py build_child_env from config/project.json child_env (plus make_targets unattended/gate vars and the adapter's models.credential_env); os.system/popen/exec*/spawn* are errors; defence-in-depth, not a sandbox (docs/adr/keel/K-0012-child-process-environment-allowlist.md)",
+      "subject": "code",
+      "enforced_by": [
+        "check:X",
+        "test:tests/integration/test_child_process_environment.py"
+      ]
+    }
+,
+    {
+      "id": "adr-number-spaces",
+      "row": 39,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "Template ADRs and project ADRs are numbered in separate spaces",
+      "mechanism": "check_structure.py check_Y -- config/project.json adr names the project space (docs/adr, NNNN-<slug>.md) and the template space (docs/adr/keel, K-NNNN-<slug>.md); a project ADR never carries the template prefix, a template-space file is one adr.template_adrs lists, a kind: adr document lives directly in one of the two spaces, a number is unique within its space, and an ADR's title names its own file; scripts/jobs/keep_edited_retired.py keeps an edited template ADR an update retires (docs/adr/keel/K-0013-template-and-project-adr-number-spaces.md)",
+      "subject": "docs",
+      "enforced_by": [
+        "check:Y",
+        "test:tests/unit/scripts/test_check_y.py"
+      ]
+    }
+,
+    {
+      "id": "work-naming",
+      "row": 40,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "Campaigns and slices carry one checked name, and a delivering commit names its slice",
+      "mechanism": "check_structure.py check_Z -- config/project.json work_naming names the grammar: a campaign is CMP-<n> and a slice CMP-<n>.S<m>; each row of a plan doc's slice table is a slice of the one campaign its heading names, numbered from S1 in document order with no duplicate or gap; a campaign is declared once and campaigns run from 1 with no gap; a prose mention in any Markdown file names a declared id; tests/integration/test_work_trailers.py holds each commit after work_naming.adoption_boundary to at most one bare, declared Slice: trailer and a Backlog: trailer matching backlog_id (CONVENTIONS section 20)",
+      "subject": "docs",
+      "enforced_by": [
+        "check:Z",
+        "test:tests/unit/scripts/test_check_z.py",
+        "test:tests/integration/test_work_trailers.py"
+      ]
+    }
+,
+    {
+      "id": "exit-through-the-helper",
+      "row": 41,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "A process ends through one helper, with a code from one closed list and a message in three parts",
+      "mechanism": "tests/integration/test_exit_gate.py -- every Python file's syntax tree: an exit outside scripts/exit_codes.py (sys.exit, os._exit, an argparse .exit, raise SystemExit, exit, quit) is red, an entry block ends on finish(main()) with main returning an ExitCode member through report(member, what failed, on which input, what to do next) or a wrapped tool's status through passthrough, a missing or blank-literal message part is red, and a fail or finish call outside the entry block of a module another project module imports is red unless config/project.json import_layers.may_end_the_process names it with a reason; scripts/exit_code_table.py --check (make check-exit-codes) holds the generated exit-code table in docs/guides/limits-and-troubleshooting.md to the enum in both directions",
+      "subject": "code",
+      "enforced_by": [
+        "test:tests/integration/test_exit_gate.py",
+        "make:check-exit-codes"
+      ]
+    },
+    {
+      "id": "comment-explains-code",
+      "row": 42,
+      "scope": "universal",
+      "tier": "gate",
+      "status": "on",
+      "title": "A comment explains the code as it stands, never the change that made it so",
+      "mechanism": "tests/integration/test_change_comment_gate.py -- a heuristic: a comment that opens a thought with a config/project.json change_comments.phrases phrase as a whole word is red; a phrase in mid-sentence is review's (docs/guides/python-style.md section 2)",
+      "subject": "code",
+      "enforced_by": [
+        "test:tests/integration/test_change_comment_gate.py",
+        "doc:docs/guides/python-style.md §2"
+      ]
+    }
+  ],
+  "tokens": {
+    "_comment": "DATA the future AST checks/advisories match against. Listing a vendor's class name here is data, not a baked-in dependency — the checks stay vendor-neutral by reading this list (CONVENTIONS section 18). Extend per project.",
+    "provider_constructors": [
+      "OpenAI",
+      "AsyncOpenAI",
+      "Anthropic",
+      "AsyncAnthropic",
+      "Cohere",
+      "ChatOpenAI",
+      "AzureChatOpenAI",
+      "ChatAnthropic",
+      "ChatBedrock",
+      "ChatCohere",
+      "ChatGoogleGenerativeAI",
+      "ChatVertexAI",
+      "HuggingFaceEndpoint"
+    ],
+    "tensor_base_types": [
+      "Tensor",
+      "FloatTensor",
+      "LongTensor",
+      "ndarray",
+      "Array",
+      "DeviceArray"
+    ],
+    "acquire_apis": [
+      "torch.cuda.stream",
+      "torch.cuda.graph",
+      "tempfile.NamedTemporaryFile",
+      "open",
+      "Session",
+      "ClientSession",
+      "connect",
+      "acquire"
+    ],
+    "stdlib_exception_modules": [
+      "json",
+      "urllib",
+      "http",
+      "socket",
+      "ssl",
+      "subprocess",
+      "asyncio",
+      "sqlite3",
+      "struct",
+      "pickle",
+      "xml",
+      "configparser",
+      "argparse",
+      "queue",
+      "threading",
+      "multiprocessing",
+      "concurrent",
+      "decimal",
+      "os",
+      "io",
+      "re",
+      "hashlib",
+      "csv",
+      "zlib",
+      "gzip",
+      "tarfile",
+      "zipfile"
+    ],
+    "config_marker": "practice: frozen-config",
+    "owned_error_marker": "practice: owned-error-base"
+  },
+  "profiles": {
+    "_comment": "Domain profiles ship DEFINED but OFF. A consuming repo turns one on in project.json practices.profiles (Slice 4); until then the domain checks above never fire, so the universal template stays domain-neutral. A profile's `tags` scope its checks to corpus nodes carrying those tags — the graph tells the checker where a domain rule is even relevant.",
+    "ai": {
+      "tags": [
+        "ai",
+        "llm",
+        "model",
+        "prompt"
+      ],
+      "activates": [
+        "dependency-injection"
+      ]
+    },
+    "cuda": {
+      "tags": [
+        "cuda",
+        "gpu",
+        "tensor",
+        "torch"
+      ],
+      "activates": [
+        "shape-typed-tensors",
+        "resource-context-manager"
+      ]
+    },
+    "langgraph": {
+      "tags": [
+        "langgraph",
+        "graph",
+        "agent",
+        "state"
+      ],
+      "activates": [
+        "typed-graph-state",
+        "exhaustive-routing"
+      ]
+    }
+  }
+}

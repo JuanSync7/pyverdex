@@ -1,5 +1,5 @@
 ---
-title: Function-to-function edge coverage
+title: "ADR-0004: Function-to-function edge coverage"
 kind: adr
 layer: backend
 status: accepted

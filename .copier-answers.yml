@@ -1,0 +1,14 @@
+# This file records the answers used to generate this project from the Project Keel
+# template, so `copier update` can pull future template improvements. It is managed
+# by Copier — do NOT edit by hand (changes here are overwritten on update).
+_commit: v0.3.0
+_src_path: https://github.com/JuanSync7/project-keel.git
+backend_python: '>=3.11'
+frontend_stack: react-vite
+profiles:
+- ai
+- langgraph
+project_name: pyverdex
+showcase: false
+transports: []
+

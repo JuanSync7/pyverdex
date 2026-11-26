@@ -1,5 +1,5 @@
 ---
-title: System (boundary) coverage + surfacing log-path
+title: "ADR-0005: System (boundary) coverage + surfacing log-path"
 kind: adr
 layer: backend
 status: accepted
@@ -7,7 +7,7 @@ owner: Juan.Kok
 summary: turn the boundary map into a system-coverage ratio (boundaries with a passing integration test) with an untested-boundary worklist, and surface the log-path coverage that audit already collected but the report dropped.
 id: adr-0005
 created: 2026-07-16
-updated: 2026-07-16
+updated: 2026-11-26
 visibility: public
 canonical: true
 ---

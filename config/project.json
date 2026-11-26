@@ -1,21 +1,358 @@
 {
-  "_comment": "Authoritative project facts (CONVENTIONS section 15), enforced by scripts/check_structure.py (check_H). pyverdex is mid-migration to the Project Keel structure: the backend currently lives in src/pyverdex (moves to src/backend in phase 2); the frontend (web/ -> src/frontend) and the REST transport (src/pyverdex/server -> api/rest_fastapi) are declared here as each phase lands. Per the refactor decision, LangGraph stays a CORE engine (kept, not demoted to an optional runtime adapter).",
+  "_comment": "Authoritative project facts: hand-edited, enforced by scripts/check_structure.py (check_H, CONVENTIONS section 15). Choose one frontend stack; list shipped stacks/transports under 'available'.",
   "name": "pyverdex",
+  "structure": {
+    "_comment": "Top-level directories this project adds beyond the CONVENTIONS section 2 taxonomy, by name. scripts/check_structure.py check_B errors on any other non-hidden top-level directory, on a name here that does not exist or is already in the taxonomy, and on a declared directory without README.md and CLAUDE.md. Names only: the directory's own README.md summary says why it exists.",
+    "extra_toplevel": ["examples", "web"]
+  },
+  "adr": {
+    "_comment": "The two ADR number spaces (docs/adr/keel/K-0013-template-and-project-adr-number-spaces.md, CONVENTIONS section 19). project_dir holds this project's own ADRs, NNNN-<slug>.md numbered from 0001; template_dir holds the ADRs the template ships, template_prefix + NNNN-<slug>.md, shown as ADR-K-NNNN; number_digits is N. Each space numbers on its own. template_adrs names every file the template ships in template_dir: it is the template's to write, and a project does not add to it, because a project's decision under a free K- number would meet the template's next ADR of that number on update. scripts/check_structure.py check_Y holds every ADR file to the space it sits in, a template-space file to template_adrs and template_adrs to the files, every kind: adr document to one of the two directories, its title to its file name, and a number to one file per space; a missing or malformed block is an error once the tree has a `kind: adr` document.",
+    "project_dir": "docs/adr",
+    "template_dir": "docs/adr/keel",
+    "template_prefix": "K-",
+    "number_digits": 4,
+    "template_adrs": [
+      "K-0001-record-architecture-decisions.md",
+      "K-0002-agent-surface-and-discovery.md",
+      "K-0003-agent-control-flow-runtime.md",
+      "K-0004-project-templating-copier.md",
+      "K-0005-external-environment-manifest.md",
+      "K-0006-answer-retirement-via-migrations.md",
+      "K-0007-optional-showcase-and-project-owned-identity.md",
+      "K-0008-gated-module-contract-for-agent-interpretability.md",
+      "K-0009-release-identity-and-the-tag-ordering-rule.md",
+      "K-0010-generation-needs-trust-to-stamp-docs.md",
+      "K-0011-make-target-effect-labels.md",
+      "K-0012-child-process-environment-allowlist.md",
+      "K-0013-template-and-project-adr-number-spaces.md",
+      "K-0014-project-owned-structure-checks.md",
+      "K-0015-write-shape-exemptions-and-guarded-recipe-converse.md",
+      "K-0016-release-order-tag-before-verify.md",
+      "K-0017-gate-evidence-record.md",
+      "K-0018-model-endpoint-host-allowlist.md",
+      "K-0019-one-date-per-gate-run.md",
+      "K-0020-shared-compute-launcher.md",
+      "K-0021-imports-flow-up-a-configured-layer-order.md"
+    ]
+  },
+  "doc_drift": {
+    "_comment": "What a shipped document may not say (docs/guides/doc-style.md, CONVENTIONS section 15). A shipped document is any Markdown file, or its .md.jinja twin, whose path starts with none of history_paths; history_paths are the prefixes whose Markdown is history (a changelog, decisions, plans) and may name a campaign, a slice or a moment. forbidden_phrases maps a regular expression to the reason it is refused: a phrase true of one machine or one person, never a literal host, port or path. tests/integration/test_doc_drift.py reads both: in a shipped document's prose (code spans and fences are illustrations) it refuses a concrete work id in the work_naming grammar, any forbidden phrase, a loopback port that no non-Markdown file declares, and a citation of a document copier.yml never ships. The other keys name the documents a newcomer reads and what each must say, and the same test holds them: one_hop maps an entry document to the documents it links to directly; layout_heading is the README section whose tree lists every top-level directory that ships; roster is the guide index, whose rows each name their audiences from audiences, in that order; limits_guide names every waiver the checkers, the child-process allowlist and this test grant, and holds the exit-code table scripts/exit_code_table.py generates from scripts/exit_codes.py and from every script make gate_target runs (make check-exit-codes fails a stale one); upgrade_guide gives every copier task and migration its own row in copier's order, names every exclusion and states the copier version floor (template only). settings_reference is the settings reference: tests/integration/test_reference_drift.py holds its rows derived-equal to every key of the JSON files it names, every copier question, make variable, environment variable and command-line flag, with each literal default. features_reference is the feature catalogue: the same test holds its rows to every feature the tree declares (each check letter, annotated make target with its effect label, checker script, copier job, gate test, scripts module another module outside tests/ imports, agent, MCP server, model and runtime adapter, workflow and agent skill) and requires each row to state its limits. A missing or malformed block fails that test.",
+    "history_paths": ["CHANGELOG.md", "docs/adr/", "docs/design/"],
+    "forbidden_phrases": {
+      "(?i)\\bon this host\\b": "a claim about one machine; name the condition instead",
+      "(?i)\\bthis host's\\b": "a claim about one machine; name the condition instead",
+      "(?:^|[\\s(`'\"])/home/[^/\\s]+/": "a personal home-directory path; name the directory's role instead"
+    },
+    "one_hop": {
+      "README.md": [
+        "AGENT.md",
+        "CONTRIBUTING.md",
+        "CONVENTIONS.md",
+        "docs/README.md",
+        "docs/guides/README.md",
+        "docs/guides/limits-and-troubleshooting.md",
+        "docs/guides/generate-and-upgrade.md",
+        "docs/reference/settings.md",
+        "docs/reference/features.md"
+      ],
+      "docs/README.md": [
+        "docs/guides/README.md",
+        "docs/adr/README.md",
+        "docs/adr/keel/README.md",
+        "CONVENTIONS.md",
+        "docs/reference/settings.md",
+        "docs/reference/features.md"
+      ]
+    },
+    "layout_heading": "Top-level layout",
+    "roster": "docs/guides/README.md",
+    "audiences": ["adopter", "contributor"],
+    "limits_guide": "docs/guides/limits-and-troubleshooting.md",
+    "upgrade_guide": "docs/guides/generate-and-upgrade.md",
+    "gate_target": "verify",
+    "settings_reference": "docs/reference/settings.md",
+    "features_reference": "docs/reference/features.md"
+  },
+  "work_naming": {
+    "_comment": "How a campaign and a slice are named (CONVENTIONS section 20). campaign_id and slice_id are the id templates: <n> is the campaign number and <m> the slice number, each a positive integer with no leading zero, and slice_id is campaign_id plus a literal separator. A plan doc is a Markdown document whose frontmatter kind is in plan_kinds and that holds a table whose first header cell is slice_column. A cross-repository reference prefixes an id with the other project's `name` and a colon. A delivering commit carries one slice_trailer trailer with a bare slice id and may carry a backlog_trailer trailer whose value matches the backlog_id pattern. adoption_boundary is a commit before which trailers are not judged (null: every commit). scripts/check_structure.py check_Z holds the plan docs' Slice cells, campaign headings, slice order and prose mentions to this block; tests/integration/test_work_trailers.py holds commit trailers to it; a missing block is an error once the tree has a plan doc, and a malformed one always is.",
+    "plan_kinds": ["design"],
+    "slice_column": "Slice",
+    "campaign_id": "CMP-<n>",
+    "slice_id": "CMP-<n>.S<m>",
+    "backlog_id": "^[A-Z][A-Z0-9]*(?:-[A-Z][A-Z0-9]*)*-[1-9][0-9]*$",
+    "slice_trailer": "Slice",
+    "backlog_trailer": "Backlog",
+    "adoption_boundary": null
+  },
+  "make_targets": {
+    "_comment": "Every annotated make target opens its `## ` help with an effect label from the closed vocabulary [local] [tree] [read] [cost] [write] (docs/adr/keel/K-0011-make-target-effect-labels.md). scripts/check_structure.py check_W validates this block and the labels; scripts/run_make_target.py runs only a target whose label falls inside gate_effects, sets gate_runner_var=1 last so WRITE_GUARD refuses a [write] target, accepts only the gate_vars as NAME=VALUE variables (each value one path-like word), and fails a run that changed what git sees. unattended_vars are the variables WRITE_GUARD refuses under; write_shapes are target-name suffixes that must be [write]; write_shape_exempt maps a write-shaped target that is not a write to the reason it keeps its label, and an entry naming a target no makefile defines, no write shape matches, no label annotates or that is already [write] is stale (docs/adr/keel/K-0015-write-shape-exemptions-and-guarded-recipe-converse.md); area_dir is the directory of <area>.mk makefiles (null: areas off); effect_proof_skip keeps a [local] target out of tests/integration/test_make_target_effects.py, by name and reason only; effect_proof_kept_dirs names the environment variables (keel ships the XDG base dirs) that sweep keeps while it runs each target under a fresh empty HOME, valued with the directory's relative path strictly inside HOME, used when the caller leaves the variable unset; the sweep fails a target that writes that HOME and does not see writes under the kept dirs; empty_test_selections names a pytest marker a `-m <marker>` recipe may run zero tests of, with the reason as the value (tests/selection_guard.py fails any other run of zero tests, and a run of that marker that ran a test makes the entry stale).",
+    "write_shape_exempt": {},
+    "effect_proof_kept_dirs": {"XDG_CACHE_HOME": ".cache", "XDG_CONFIG_HOME": ".config", "XDG_DATA_HOME": ".local/share"},
+    "unattended_vars": ["CI", "RALPH"],
+    "gate_runner_var": "RALPH",
+    "gate_effects": ["local", "read"],
+    "write_shapes": [],
+    "area_dir": null,
+    "effect_proof_skip": {
+      "new": "generates a project outside the tree and needs DEST and a clean checkout",
+      "audit-project": "audits another project's tree and needs DEST; the template checkout proves it read-only in tests/integration/test_copier_audit.py, a whole-tree hash of DEST with .git included (in a generated project the target is a stub naming the template)",
+      "run-api": "a dev server that never exits",
+      "run-web": "a dev server that never exits and needs npm",
+      "test": "runs the whole suite, which holds this sweep, so it would run itself; tests/integration/test_write_guard.py runs its make-driving cases through the gate runner",
+      "integration": "runs the integration suite, which holds this proof",
+      "long-scripts": "judges recorded runs, and .launch/durations.json is git-ignored so a fresh clone has none, which is red by design (a pass over zero runs fails); tests/integration/test_launcher.py proves it read-only with a whole-tree digest",
+      "verify": "runs `test`, which holds this proof",
+      "test-fe": "with a frontend app present, a hermetic clone has no node_modules, which is red by design (a suite over zero apps' tests fails); tests/integration/test_gate_scope.py drives it",
+      "test-fe-unit": "with a frontend app present, a hermetic clone has no node_modules, which is red by design (a suite over zero apps' tests fails); tests/integration/test_gate_scope.py drives it",
+      "test-fe-e2e": "with a frontend app present, a hermetic clone has no node_modules, which is red by design (a suite over zero apps' tests fails); tests/integration/test_gate_scope.py drives it"
+    },
+    "empty_test_selections": {},
+    "gate_vars": ["PY"]
+  },
+  "evidence": {
+    "_comment": "Where make verify writes its evidence record and which schema it follows; read by scripts/gate_evidence.py. dir must be a path .gitignore ignores and no part of it may be a symlink. run_date: the one date a whole gate run calls today (scripts/run_date.py). env names the variable the driver hands every goal, and must be listed in child_env.names; max_age_days is how many days before the clock a date found in that variable may be, which is how long a run may last. Remove run_date and every check reads the clock again.",
+    "dir": ".evidence",
+    "run_date": {
+      "env": "KEEL_GATE_RUN_DATE",
+      "max_age_days": 1
+    },
+    "schema": "config/evidence/gate-record.schema.json"
+  },
+  "launcher": {
+    "_comment": "Where a long script runs; read by scripts/launch.py, which decides, and scripts/long_scripts.py, which proposes long_scripts entries (docs/adr/keel/K-0020-shared-compute-launcher.md). own_hosts_file is a git-ignored JSON file of fnmatch patterns for the hosts that are one person's own (config/own-hosts.example.json is its shipped twin); absent, unreadable or matching nothing means the host is shared. durations_file is the git-ignored record of each script's last run, keyed by the launch key. A script is long when long_scripts lists it, when its last recorded run took more than long_after_seconds, or when nothing is recorded; long_scripts and default_size give the farm size (cpus, mem_gb, minutes). local_only maps a launch key to the reason it never goes to the farm. credentials maps a launch key to {model_adapter, names}: the only credential names its process may receive. limited.niceness is what running here limited means (os.nice, nothing else). spare.max_load_per_cpu: after the farm did not allocate, this host runs it only when max(load1, load5) / cpus is at most this. farm.adapter names the farm in farm.adapters; the default is none (no farm); an argv adapter submits through its submit argv, with its own bounded wait of wait_seconds, and its reserved not_allocated_status and farm_error_status (1 to 254, not 126, 127 or 130).",
+    "own_hosts_file": "config/own-hosts.local.json",
+    "durations_file": ".launch/durations.json",
+    "long_after_seconds": 600,
+    "long_scripts": {
+      "make verify": {"cpus": 8, "mem_gb": 16, "minutes": 180},
+      "make test": {"cpus": 8, "mem_gb": 16, "minutes": 120}
+    },
+    "default_size": {"cpus": 4, "mem_gb": 8, "minutes": 120},
+    "local_only": {},
+    "credentials": {},
+    "limited": {"niceness": 10},
+    "spare": {"max_load_per_cpu": 0.25},
+    "farm": {
+      "adapter": "none",
+      "wait_seconds": 900,
+      "adapters": {
+        "none": {"kind": "none"},
+        "slurm": {
+          "kind": "argv",
+          "submit": ["srun", "--export=ALL", "--immediate={wait_seconds}", "--cpus-per-task={cpus}", "--mem={mem_gb}G", "--time={minutes}", "--"],
+          "env": {"SLURM_EXIT_IMMEDIATE": "{not_allocated_status}", "SLURM_EXIT_ERROR": "{farm_error_status}"},
+          "not_allocated_status": 251,
+          "farm_error_status": 252,
+          "inside_env": ["SLURM_JOB_ID"]
+        }
+      }
+    }
+  },
+  "evals": {
+    "_comment": "Eval harness (evals/, scripts/run_evals.py). threshold: a suite passes when passed/total >= threshold. live.max_calls is the approved spend cap, checked before any call; 0 approves none. live.model null refuses make eval-live.",
+    "case_schema": "config/evals/eval-case.schema.json",
+    "report_schema": "config/evals/eval-report.schema.json",
+    "dataset_dir": "evals/datasets",
+    "report_dir": ".evidence/evals",
+    "threshold": 1.0,
+    "live": {"model": null, "max_calls": 0, "model_options": {}}
+  },
+  "child_env": {
+    "_comment": "The environment a process keel's code starts inherits (docs/adr/keel/K-0012-child-process-environment-allowlist.md). scripts/child_env.py build_child_env starts from an empty dict and copies only these names, a name starting with a prefix, make_targets.unattended_vars and gate_vars (so WRITE_GUARD and the interpreter choice survive a hop through a Python doer), and, for a model adapter, its models.credential_env names; scripts/check_structure.py check_X holds every spawn to it. Why each family: PATH, HOME, USER and LOGNAME to find and run tools; LANG, LANGUAGE, TERM, TZ and LC_ for locale and output; the proxy and CA-bundle names because this network intercepts TLS; GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM and GIT_CONFIG_NOSYSTEM so the test suite's hermetic git reaches git, and GIT_CEILING_DIRECTORIES, because these four choose configuration and the discovery ceiling, not a repository; TEMP, TMP and TMPDIR for scratch; VIRTUAL_ENV and XDG_* for tool caches; SOURCE_DATE_EPOCH for reproducible output; KEEL_REQUIRED_EXTRAS because tests/optional_deps.py reads it to turn a declared surface's skip into a failure, and `make verify` runs its goals through scripts/gate_evidence.py with this environment, so without it a caller who declared a surface required would get a quieter gate than asked for (it carries surface names, never a credential). Deliberately absent: every credential (a model adapter's go in models.credential_env), MAKEFLAGS, MFLAGS, MAKELEVEL, MAKEOVERRIDES and MAKEFILES (a nested make must not inherit the outer make's goals; check_X refuses them here), PYTHONPATH (a caller passes it in extra), and GIT_ as a prefix (it would admit GIT_ASKPASS and GIT_SSH_COMMAND). repo_context_names are the variables git binds to the repository it started a process in: `git rev-parse --local-env-vars` (git 2.43.5) plus GIT_NAMESPACE (gitnamespaces(7)) and GIT_QUARANTINE_PATH (githooks(5), pre-receive). githooks(5) tells a hook that runs git in another repository to clear them, so build_child_env drops them unless a call passes repo_context=True, and child_env_policy (hence check_X) refuses names, prefixes, make_targets vars or a models.credential_env list that admits one. config_injection_names and config_injection_prefixes are the configuration-injection family, the variables through which a parent hands git its -c settings (GIT_CONFIG, GIT_CONFIG_COUNT, GIT_CONFIG_PARAMETERS and the numbered GIT_CONFIG_KEY_<n> and GIT_CONFIG_VALUE_<n>, which override GIT_CONFIG_GLOBAL and reach every hook); they hold no location, so they are not repo context, build_child_env never copies one from the parent, and child_env_policy (hence check_X) refuses names, prefixes, make_targets vars or a models.credential_env list that admits one. credentialed_values maps a variable the allowlist copies to the reason this project's children may receive the credential its value carries (an authenticating proxy's user:password@); build_child_env refuses any other copied value carrying user information (scripts/child_env.py carries_credential: a user part in a URL authority, a whole value user[:password]@host:port, or any user part urllib's proxy parser reads in a *_proxy variable), naming the variable and never the value, and an entry no allowlist source copies is a check_X error. credential_value_patterns maps a label to a regular expression a credential's value matches (an Authorization header, a JWT, an opaque token, a PEM private key); build_child_env and the gate runner search every copied value with each, under the same exemptions, and an error names the variable and the label, never the value or the pattern. login_name_schemes lists the URL schemes whose user part is a login name (ssh://git@host): in one of them a user part counts as a credential only with a password; absent, every user part counts. Empty: no child receives a credential through the allowlist. A credential only one model adapter's child needs belongs in models.credential_env instead. Defence-in-depth, not a sandbox: a same-uid child can still read /proc/$PPID/environ.",
+    "config_injection_names": ["GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"],
+    "config_injection_prefixes": ["GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"],
+    "credential_value_patterns": {
+      "authorization-header": "(?i)(?:^|[^a-z0-9-])(?:proxy-)?authorization\\s*:(?:\\s+|\\s*[a-z][a-z0-9-]*\\s+)\\S",
+      "http-authorization": "^\\s*(?i:(?:(?:proxy-)?authorization\\s*:\\s*)?(?:basic|bearer|digest|negotiate|token))\\s+(?=\\S*[^a-z\\s])[A-Za-z0-9._~+/-]{12,}=*\\s*$",
+      "json-web-token": "(?:^|[^A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\\.eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]*",
+      "opaque-token": "^\\s*(?![\\s_~+=-])(?=(?:[^0-9]*[0-9]){2})(?=(?:[^A-Z]*[A-Z]){2})(?=(?:[^a-z]*[a-z]){2})[A-Za-z0-9_~+=-]{32,}\\s*$",
+      "private-key": "-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----"
+    },
+    "login_name_schemes": ["git+ssh", "sftp", "ssh", "ssh+git"],
+    "names": [
+      "ALL_PROXY",
+      "GIT_CEILING_DIRECTORIES",
+      "GIT_CONFIG_GLOBAL",
+      "GIT_CONFIG_NOSYSTEM",
+      "GIT_CONFIG_SYSTEM",
+      "HOME",
+      "HTTPS_PROXY",
+      "HTTP_PROXY",
+      "KEEL_GATE_RUN_DATE",
+      "KEEL_REQUIRED_EXTRAS",
+      "LANG",
+      "LANGUAGE",
+      "LOGNAME",
+      "NODE_EXTRA_CA_CERTS",
+      "NO_PROXY",
+      "PATH",
+      "PLAYWRIGHT_BROWSERS_PATH",
+      "REQUESTS_CA_BUNDLE",
+      "SOURCE_DATE_EPOCH",
+      "SSL_CERT_DIR",
+      "SSL_CERT_FILE",
+      "TEMP",
+      "TERM",
+      "TMP",
+      "TMPDIR",
+      "TZ",
+      "USER",
+      "VIRTUAL_ENV",
+      "XDG_CACHE_HOME",
+      "XDG_CONFIG_HOME",
+      "XDG_DATA_HOME",
+      "all_proxy",
+      "http_proxy",
+      "https_proxy",
+      "no_proxy"
+    ],
+    "prefixes": ["LC_"],
+    "repo_context_names": [
+      "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+      "GIT_COMMON_DIR",
+      "GIT_DIR",
+      "GIT_GRAFT_FILE",
+      "GIT_IMPLICIT_WORK_TREE",
+      "GIT_INDEX_FILE",
+      "GIT_NAMESPACE",
+      "GIT_NO_REPLACE_OBJECTS",
+      "GIT_OBJECT_DIRECTORY",
+      "GIT_PREFIX",
+      "GIT_QUARANTINE_PATH",
+      "GIT_REPLACE_REF_BASE",
+      "GIT_SHALLOW_FILE",
+      "GIT_WORK_TREE"
+    ],
+    "credentialed_values": {}
+  },
   "layers": {
+    "frontend": {
+      "stack": "react-vite",
+      "language": "typescript",
+      "root": "src/frontend",
+      "available": ["react-vite"],
+      "journey": {
+        "_comment": "The browser journey each frontend app's playwright.config.ts reads (`make test-fe-e2e`): it builds the site, serves it with the stack's own preview server on http://<host>:<port> (an IPv6 host is written without brackets), and waits server_timeout_ms for it before the run fails. A port another process holds fails the run rather than reusing that server. browser_executable null uses the runner's own browser cache, located by PLAYWRIGHT_BROWSERS_PATH when set (child_env.names passes it to every make verify goal); a path launches that browser instead. Nothing here downloads a browser: `make fe-browsers` does, through each app's npm script test:e2e:browsers, and without one in the cache the journey fails.",
+        "host": "127.0.0.1",
+        "port": 4391,
+        "server_timeout_ms": 120000,
+        "browser_executable": null
+      }
+    },
     "backend": {
       "language": "python",
       "python": ">=3.11",
-      "path": "src/pyverdex"
+      "path": "src/backend"
+    },
+    "app": {
+      "language": "python",
+      "path": "src/app",
+      "module": "app"
     }
   },
   "transports": {
-    "enabled": [],
-    "available": {}
+    "enabled": ["rest", "mcp"],
+    "available": {
+      "rest": "api/rest_fastapi",
+      "mcp": "mcp"
+    }
+  },
+  "e2e": {
+    "_comment": "End-to-end coverage (CONVENTIONS section 17): every endpoint an enabled transport serves is named by a scenario under scenario_dir with @pytest.mark.<marker>(\"<transport> <id>\"), or exempt here with a reason. tests/integration/test_e2e_coverage.py derives the endpoints from the code, never from a list: sources maps a transport to how (openapi: the app's OpenAPI document, written by openapi_exporter inside the REST transport directory; mcp-stdio: each __main__-guarded server asked over its stdio, with mcp_env added to its environment; proto: the transport's .proto service methods; none: the transport serves no endpoint of its own). list_timeout_s bounds each child a derivation or a scenario starts: the walk over the routes the REST app serves, the exporter, and each MCP server. exempt maps an endpoint id to the reason it has no scenario; a stale, redundant or reasonless entry is red. server is how tests/live_server.py starts the REST app for a scenario: uvicorn serving app on host, ready when probe_path answers 200 within ready_timeout_s (polled every probe_interval_s), each request bounded by request_timeout_s, and stopped by SIGTERM then SIGKILL after stop_timeout_s. There is no port: the OS assigns a free one. make run-api's fixed port is a separate value.",
+    "scenario_dir": "tests/e2e",
+    "marker": "endpoint",
+    "sources": {
+      "mcp": "mcp-stdio",
+      "rest": "openapi"
+    },
+    "openapi_exporter": "export_openapi.py",
+    "list_timeout_s": 30,
+    "mcp_env": {
+      "KEEL_MCP_MODEL": "fake"
+    },
+    "exempt": {},
+    "server": {
+      "host": "127.0.0.1",
+      "app": "app:app",
+      "probe_path": "/health",
+      "ready_timeout_s": 30,
+      "probe_interval_s": 0.1,
+      "request_timeout_s": 30,
+      "stop_timeout_s": 10
+    }
+  },
+  "traceability": {
+    "_comment": "Requirement traceability (CONVENTIONS section 17): every requirement a `kind: spec` document under specs_root defines is named by a test under tests_root with @pytest.mark.<marker>(\"<id>\"), or excused in gaps with a reason. scripts/trace_requirements.py (make trace) judges it and writes the matrix to matrix_path, whose shape, version and length caps matrix_schema fixes; matrix_path must be git-ignored. id_prefixes is the closed registry of id prefixes: an id is <prefix> then exactly digits ASCII digits, optionally followed by #AC-<n> for one numbered criterion; the longest listed prefix wins and an unlisted prefix is refused. family requirement is what a test covers; family goal is recognised and never traced. source self means a spec here defines the ids; source spine means another system does, so a spec here may not. gaps maps a unit's id (a criterion, or a requirement that has none) to the reason no test names it; a gap for a covered, undefined or malformed id is red. no_requirements is null, or the reason this project has no requirement yet: with zero requirements and null the gate is red, and the reason is red once a requirement or a marker exists.",
+    "id_prefixes": [
+      {
+        "prefix": "REQ-",
+        "family": "requirement",
+        "digits": 4,
+        "source": "self"
+      }
+    ],
+    "specs_root": "docs/specs",
+    "tests_root": "tests",
+    "marker": "req",
+    "gaps": {},
+    "no_requirements": null,
+    "matrix_path": ".evidence/traceability/matrix.json",
+    "matrix_schema": "config/traceability/matrix.schema.json"
   },
   "runtimes": {
-    "default": "langgraph",
+    "_comment": "Agent control-flow engines this project makes available (registered in runtimes/registry.py, CONVENTIONS section 16). 'default' is declarative: check_H requires it to be in 'available' and each engine's directory to exist, but runtimes/registry.py DEFAULT_RUNTIME decides what get_runtime() returns with no name, and nothing ties the two together.",
+    "default": "inprocess",
     "available": {
-      "langgraph": "src/pyverdex"
+      "inprocess": "runtimes",
+      "langgraph": "runtimes"
+    }
+  },
+  "models": {
+    "_comment": "Model/provider adapters this project makes available (registered in models/registry.py). 'default' is declarative: check_H requires it to be in 'available' and the showcase marks it, but models/registry.py DEFAULT_MODEL decides what get_model() returns with no name, and nothing ties the two together; the showcase surfaces this list. credential_env names, per adapter, the credential environment variables it may use: for an adapter that starts a process, what that process gets on top of child_env (scripts/child_env.py build_child_env(credentials_for=<adapter>)), an adapter absent from it getting the base allowlist only; for openai-compatible, which sends a credential itself, the only names its api_key_env argument accepts. Add a name here, not in code, when a CLI needs one more (for example a cloud provider's region). allowed_hosts names, per adapter that sends a credential itself, the `host` or `host:port` entries it may send it to, each in its one canonical form (scripts/child_env.py canonical_host_entry: a lower-case ASCII name, a dotted-quad IPv4 address or a bracketed compressed IPv6 address); `host` matches only the scheme's default port and nothing matches by suffix, prefix or wildcard. It ships empty, so openai-compatible refuses every base_url, its default included, until the project lists the endpoint's host; an adapter absent from it may send its credential nowhere. Defence in depth, not a sandbox (docs/adr/keel/K-0018-model-endpoint-host-allowlist.md).",
+    "default": "claude-code-headless",
+    "available": {
+      "claude-code-headless": "models",
+      "openai-compatible": "models",
+      "fake": "models"
+    },
+    "allowed_hosts": {
+      "openai-compatible": []
+    },
+    "credential_env": {
+      "claude-code-headless": ["ANTHROPIC_API_KEY", "CLAUDE_CONFIG_DIR"],
+      "openai-compatible": ["OPENAI_API_KEY"]
+    }
+  },
+  "import_layers": {
+    "_comment": "The layers a Python import may cross, bottom to top: a file may import a file in its own layer or a lower one, never a higher one, so everything flows up. A file sits in the layer of its longest prefix, matched by whole path segments. search_roots are the directories an import name is looked up from, in order, the first holding it winning: the repository root and the sys.path entries keel's entry points and tests add. The order comes from CONVENTIONS section 2 (the directories), src/AGENT.md (app -> {frontend, backend} -> shared) and the measured import graph: scripts/child_env.py and scripts/exit_codes.py, both stdlib-only, sit at the bottom because models, agents, mcp, evals and api import them, and the rest of scripts/ sits above api, mcp and demo because scripts/doc_review.py imports agents. tests/integration/test_import_layers_gate.py reads search_roots and order and fails an upward import, a file no prefix places, and a prefix on disk that places no file; a prefix whose path is absent, such as a transport this project did not select, is skipped. Place a new top-level directory that holds Python here. may_end_the_process maps a module another non-test module imports to the reason it still ends the process outside its entry block; tests/integration/test_exit_gate.py reads it, and an entry that no longer names such a module, or whose reason is blank, is red. docs/adr/keel/K-0021-imports-flow-up-a-configured-layer-order.md is the decision.",
+    "search_roots": ["", "src/", "tests/", "scripts/", "scripts/jobs/", "scripts/hooks/", "scripts/agent_surface/", "mcp/", "api/rest_fastapi/", "tests/integration/"],
+    "order": [
+      ["scripts/child_env.py", "scripts/exit_codes.py"],
+      ["src/shared"],
+      ["src/backend"],
+      ["src/app"],
+      ["models", "runtimes"],
+      ["agents"],
+      ["evals"],
+      ["api", "mcp", "demo"],
+      ["scripts"],
+      ["tests"]
+    ],
+    "may_end_the_process": {
+      "scripts/jobs/conflict_guard.py": "exit_if_conflicted runs in a job's entry block before the job imports anything else of the project, so there is no main yet to return a member to, and the job's next import may be the conflicted file; it ends the process through exit_codes.fail, imported only at that moment"
+    }
+  },
+  "change_comments": {
+    "_comment": "A heuristic over the comments that open a thought (tests/source_tree.py comment_starts, read through tokenize, so a string is never a comment): tests/integration/test_change_comment_gate.py fails one whose text, lowercased, starts with a phrase here followed by a character that is not a letter or digit, or by its end, because such a comment reports a change instead of explaining the code (docs/guides/python-style.md section 2). It has known false negatives: a phrase in mid-sentence, and a change reported in other words. A comment opening with one of `directives` is an instruction to a tool (a shebang, a type, lint or coverage pragma, a formatter switch), not prose, and is skipped. Add a phrase when review finds a new opener of that kind.",
+    "phrases": ["now", "no longer", "previously", "was changed", "added", "fixed", "used to", "as of", "new:", "changed", "removed", "renamed", "moved"],
+    "directives": ["!", "type:", "noqa", "pragma", "fmt:"]
+  },
+  "practices": {
+    "_comment": "Domain coding-practice profiles are DEFINED in config/practices.json (ai/cuda/langgraph) and ENABLED here — flip a flag to true to turn its domain checks on (e.g. cuda -> check_L naked-tensor, resource-context-manager advisory). All off keeps the template domain-neutral. Validated by check_structure.py (check_H); consumed by check_L and check_practices.py.",
+    "profiles": {
+      "ai": true,
+      "cuda": false,
+      "langgraph": true
     }
   }
 }
