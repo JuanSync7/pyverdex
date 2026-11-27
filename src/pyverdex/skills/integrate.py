@@ -77,7 +77,7 @@ def build_integrate_graph(
                     "Output only the test code.",
                     system=system,
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001 - reported in errors; the batch goes on
                 fn = (s.get("candidates") or [{}])[0].get("boundary_fn", "?")
                 errors.append(f"integrate/convert: {fn} failed: {exc}")
                 continue
@@ -180,7 +180,7 @@ def build_integrate_graph(
             # one bad proposal (e.g. an unwritable path) must not kill the batch
             try:
                 rec, log = _finalize(state, p)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001 - reported in errors; the batch goes on
                 errors.append(
                     f"integrate/apply: {p.get('boundary_fn', '?')} failed: {exc}"
                 )

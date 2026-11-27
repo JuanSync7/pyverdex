@@ -7,7 +7,7 @@ owner: Juan.Kok
 summary: Multi-dimensional test-verification engine for Python, built as a LangGraph pipeline.
 id: readme
 created: 2026-06-26
-updated: 2026-11-26
+updated: 2026-11-27
 visibility: public
 canonical: true
 ---
@@ -171,6 +171,40 @@ changing the code.
 
 The engine lives in `src/pyverdex/` and the web app in `web/`. The template's
 own example layers (`src/app`, `src/backend`, `src/frontend`) sit beside them.
+
+## Top-level layout
+
+```text
+.
+├── src/         the engine (src/pyverdex/) beside the template's example layers
+├── web/         the web app: dashboard, wiki and playground
+├── tests/       the engine's tests and the template's gate tests
+├── config/      settings: the engine's defaults and the project manifest
+├── scripts/     the checks and jobs behind the make targets
+├── docs/        guides, reference, and decision records (docs/adr/)
+├── demo/        a sample app and the script that runs the demo on it
+├── examples/    a small project to try the engine on
+├── agents/      template: agent definitions
+├── api/         template: API transports
+├── mcp/         template: Model Context Protocol servers
+├── models/      template: model adapters
+├── runtimes/    template: engines that run an agent's plan
+├── evals/       template: evaluation cases
+├── containers/  template: Dockerfiles and compose files
+├── ops/         template: deployment and operations files
+├── test-docs/   test plans and the coverage register
+├── wiki/        the generated index site over the repository
+├── .github/     CI and the Pages workflow
+└── .claude/     settings and hooks for Claude Code sessions
+```
+
+New here? Start with the [documentation index](docs/README.md) and the
+[guides](docs/guides/README.md). [CONTRIBUTING.md](CONTRIBUTING.md) says how a
+change gets in; [limits and troubleshooting](docs/guides/limits-and-troubleshooting.md)
+says what to do when a check fails; [generate and upgrade](docs/guides/generate-and-upgrade.md)
+covers bringing in a later version of the template. Every setting is listed in
+the [settings reference](docs/reference/settings.md) and every feature in the
+[feature reference](docs/reference/features.md).
 
 ## Status / scope
 

@@ -7,7 +7,7 @@ owner: Juan.Kok
 summary: a stdlib-ast extractor maps internal function->function call edges and a call-site-covered numerator turns that map into a real coverage ratio plus a "what to test next" worklist.
 id: adr-0004
 created: 2026-07-16
-updated: 2026-07-16
+updated: 2026-11-27
 visibility: public
 canonical: true
 ---

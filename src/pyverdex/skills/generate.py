@@ -150,7 +150,7 @@ def build_generate_graph(
         for g in sel:
             try:
                 code = _author_one(system, g)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001 - any model failure ends the loop; the error is returned
                 return {
                     "cycle": cycle,
                     "loop_exhausted": True,
@@ -262,7 +262,7 @@ def build_generate_graph(
             if attempt < attempts - 1 and feedback:
                 try:
                     code = _author_one(system, p, feedback=feedback)
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:  # noqa: BLE001 - recorded as the gap's status
                     status = f"reauthor-error: {exc}"
                     break
             else:
@@ -312,7 +312,7 @@ def build_generate_graph(
             # one bad gap (tool crash, unwritable path) must not kill the batch
             try:
                 rec, log = _finalize_gap(state, p, system)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001 - recorded as this gap's error
                 rec = {
                     "module": p.get("module"),
                     "function_name": p.get("function_name"),
