@@ -75,10 +75,10 @@ export interface Report {
 export function edgeLabel(r: Report): string {
   if (r.function_edges_total > 0) {
     return r.edge_coverage_pct === null
-      ? `${r.function_edges_total} edges mapped`
-      : `edges ${r.edge_coverage_pct}% (${r.function_edges_exercised}/${r.function_edges_total})`;
+      ? `${String(r.function_edges_total)} edges mapped`
+      : `edges ${String(r.edge_coverage_pct)}% (${String(r.function_edges_exercised)}/${String(r.function_edges_total)})`;
   }
-  return `${r.cross_package_edges} edges`;
+  return `${String(r.cross_package_edges)} edges`;
 }
 
 /** Verdict-row system label: boundaries exercised by an asserting test.
@@ -88,13 +88,13 @@ export function edgeLabel(r: Report): string {
  * ungraded covered ratio with the exec-only count. */
 export function systemLabel(r: Report): string | null {
   if (r.boundaries_total <= 0) return null;
-  const execOnly = r.boundaries_executed_only > 0 ? `, ${r.boundaries_executed_only} exec-only` : "";
+  const execOnly = r.boundaries_executed_only > 0 ? `, ${String(r.boundaries_executed_only)} exec-only` : "";
   if (r.boundary_realness_pct !== null) {
-    const mockOnly = r.boundaries_mock_only > 0 ? `, ${r.boundaries_mock_only} mock-only` : "";
-    return `system ${r.boundary_realness_pct}% real (${r.boundaries_real_covered}/${r.boundaries_total}${mockOnly}${execOnly})`;
+    const mockOnly = r.boundaries_mock_only > 0 ? `, ${String(r.boundaries_mock_only)} mock-only` : "";
+    return `system ${String(r.boundary_realness_pct)}% real (${String(r.boundaries_real_covered)}/${String(r.boundaries_total)}${mockOnly}${execOnly})`;
   }
-  const p = r.boundary_coverage_pct === null ? "—" : `${r.boundary_coverage_pct}%`;
-  return `system ${p} (${r.boundaries_covered}/${r.boundaries_total}${execOnly})`;
+  const p = r.boundary_coverage_pct === null ? "—" : `${String(r.boundary_coverage_pct)}%`;
+  return `system ${p} (${String(r.boundaries_covered)}/${String(r.boundaries_total)}${execOnly})`;
 }
 
 // Static-demo build (GitHub Pages): no backend, render a bundled sample report.
@@ -154,8 +154,11 @@ async function jpost<T>(path: string, body: unknown): Promise<T> {
     headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(body),
   });
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
-  return r.json();
+  if (!r.ok) {
+    const body = (await r.json().catch(() => ({}))) as { detail?: string };
+    throw new Error(body.detail || r.statusText);
+  }
+  return (await r.json()) as T;
 }
 
 export function sampleReportUrl(): string {
@@ -167,7 +170,7 @@ export async function fetchSession(): Promise<boolean> {
   try {
     const r = await fetch(u("/api/session"));
     if (!r.ok) return false;
-    const tok = (await r.json()).token as string | undefined;
+    const tok = ((await r.json()) as { token?: string }).token;
     if (tok) {
       setToken(tok);
       return true;
@@ -179,7 +182,10 @@ export async function fetchSession(): Promise<boolean> {
 }
 
 export const api = {
-  default: () => fetch(u("/api/default"), { headers: authHeaders() }).then((r) => r.json()),
+  default: () =>
+    fetch(u("/api/default"), { headers: authHeaders() }).then(
+      (r) => r.json() as Promise<{ path: string | null }>,
+    ),
   discover: (path: string) => jpost<ProjectInfo>("/api/discover", { path }),
   run: (path: string, apply: boolean, provider: string | null) =>
     jpost<{ run_id: string; info: ProjectInfo }>("/api/run", {

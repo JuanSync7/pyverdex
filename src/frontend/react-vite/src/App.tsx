@@ -29,7 +29,25 @@ function DimensionCard({ d }: { d: Dimension }) {
   );
 }
 
-const pct = (v: number | null) => (v === null || v === undefined ? "—" : `${v}%`);
+// A report from an older engine can lack a field, so undefined reads as "no value" too.
+const pct = (v: number | null | undefined) => (v === null || v === undefined ? "—" : `${String(v)}%`);
+
+/** The message of whatever was thrown: an Error's `message`, else the value as text. */
+function errText(e: unknown): string {
+  if (typeof e === "object" && e !== null && "message" in e) {
+    const message: unknown = e.message;
+    if (typeof message === "string") return message;
+  }
+  return String(e);
+}
+
+/** One server-sent event of a run: a log line, or the final status with its report. */
+interface RunEvent {
+  log?: string;
+  status?: string;
+  report?: Report | null;
+  error?: string | null;
+}
 
 function FunctionsTable({ funcs }: { funcs: FunctionCoverage[] }) {
   return (
@@ -53,7 +71,7 @@ function FunctionsTable({ funcs }: { funcs: FunctionCoverage[] }) {
             <td className="num">{f.missing_lines.length || "—"}</td>
             <td className="num">{f.branch_count ?? "—"}</td>
             <td className="num">
-              {f.mutation_kill_rate === null ? "—" : `${Math.round(f.mutation_kill_rate * 100)}%`}
+              {f.mutation_kill_rate === null ? "—" : `${String(Math.round(f.mutation_kill_rate * 100))}%`}
             </td>
           </tr>
         ))}
@@ -82,12 +100,12 @@ export function App() {
       fetchSession()
         .then(() => api.default())
         .then((d) => { if (d.path) { setPath(d.path); return api.discover(d.path).then(setInfo); } })
-        .catch((e) => setErr(`backend unreachable: ${e.message ?? e}`));
+        .catch((e: unknown) => { setErr(`backend unreachable: ${errText(e)}`); });
     } else {
       fetch(sampleReportUrl())
         .then((r) => r.json())
         .then(setReport)
-        .catch(() => setErr("could not load bundled sample report"));
+        .catch(() => { setErr("could not load bundled sample report"); });
     }
   }, [live]);
 
@@ -99,7 +117,7 @@ export function App() {
 
   const discover = async () => {
     setErr(null);
-    try { setInfo(await api.discover(path)); } catch (e: any) { setErr(String(e.message ?? e)); }
+    try { setInfo(await api.discover(path)); } catch (e) { setErr(errText(e)); }
   };
 
   const run = async () => {
@@ -109,8 +127,9 @@ export function App() {
       setInfo(info);
       const es = new EventSource(api.eventsUrl(run_id));
       es.onmessage = (e) => {
-        const d = JSON.parse(e.data);
-        if (d.log) setLogs((l) => [...l, d.log]);
+        const d = JSON.parse(e.data as string) as RunEvent;
+        const line = d.log;
+        if (line) setLogs((l) => [...l, line]);
         if (d.status) {
           if (d.report) setReport(d.report);
           if (d.error) setErr(d.error);
@@ -118,7 +137,7 @@ export function App() {
         }
       };
       es.onerror = () => { setRunning(false); es.close(); };
-    } catch (e: any) { setErr(String(e.message ?? e)); setRunning(false); }
+    } catch (e) { setErr(errText(e)); setRunning(false); }
   };
 
   const termPath = info?.project_root || path;
@@ -142,7 +161,7 @@ export function App() {
       <section className="controls card">
         <input
           value={backend}
-          onChange={(e) => setBackend(e.target.value)}
+          onChange={(e) => { setBackend(e.target.value); }}
           placeholder="backend URL (blank = static demo), e.g. http://localhost:8000"
           spellCheck={false}
           style={{ flex: "1 1 280px" }}
@@ -154,21 +173,21 @@ export function App() {
         <section className="controls card">
           <input
             value={path}
-            onChange={(e) => setPath(e.target.value)}
+            onChange={(e) => { setPath(e.target.value); }}
             placeholder="/path/to/any/pytest/project"
             spellCheck={false}
           />
-          <button onClick={discover} disabled={!path}>Discover</button>
-          <select value={provider} onChange={(e) => setProvider(e.target.value)} title="LLM backend">
+          <button onClick={() => { void discover(); }} disabled={!path}>Discover</button>
+          <select value={provider} onChange={(e) => { setProvider(e.target.value); }} title="LLM backend">
             <option value="">measure only (no LLM)</option>
             <option value="claude-code">claude-code (headless)</option>
             <option value="anthropic">anthropic API</option>
           </select>
           <label className="chk">
-            <input type="checkbox" checked={apply} onChange={(e) => setApply(e.target.checked)} />
+            <input type="checkbox" checked={apply} onChange={(e) => { setApply(e.target.checked); }} />
             apply-mode
           </label>
-          <button className="primary" onClick={run} disabled={!path || running}>
+          <button className="primary" onClick={() => { void run(); }} disabled={!path || running}>
             {running ? "Running…" : "Run verification"}
           </button>
         </section>
@@ -199,7 +218,7 @@ export function App() {
             </span>
             <span>
               line {pct(report.whole_line_coverage_pct)}
-              {report.covered_lines !== null && ` (${report.covered_lines}/${report.executable_lines})`}
+              {report.covered_lines !== null && ` (${String(report.covered_lines)}/${String(report.executable_lines)})`}
             </span>
             {report.whole_branch_coverage_pct !== null && (
               <span>branch {pct(report.whole_branch_coverage_pct)}</span>
@@ -211,7 +230,7 @@ export function App() {
             </span>
             <span>{edgeLabel(report)}</span>
             {systemLabel(report) && <span>{systemLabel(report)}</span>}
-            <span>mutation {report.mutation_kill_rate === null ? "—" : `${Math.round(report.mutation_kill_rate * 100)}%`}</span>
+            <span>mutation {report.mutation_kill_rate === null ? "—" : `${String(Math.round(report.mutation_kill_rate * 100))}%`}</span>
             <span>{report.weak_tests} weak tests</span>
           </section>
 

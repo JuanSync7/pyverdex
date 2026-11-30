@@ -7,7 +7,9 @@ import "./styles.css";
 
 // HashRouter (URLs like /pyverdex/#/tools) so every deep link resolves on a
 // static host (GitHub Pages) with no server-side rewrite / 404 fallback needed.
-ReactDOM.createRoot(document.getElementById("root")!).render(
+const root = document.getElementById("root");
+if (!root) throw new Error("index.html has no #root element to mount the app in");
+ReactDOM.createRoot(root).render(
   <React.StrictMode>
     <HashRouter>
       <AppRouter />

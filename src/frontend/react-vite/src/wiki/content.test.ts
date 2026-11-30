@@ -13,6 +13,12 @@ import {
   TOOLS,
 } from "./content";
 
+function mustGetStep(id: string) {
+  const step = getStep(id);
+  if (!step) throw new Error(`content.ts has no step "${id}"`);
+  return step;
+}
+
 describe("wiki content model", () => {
   it("covers the seven coverage dimensions with a question + tool each", () => {
     const keys = DIMENSIONS.map((d) => d.key);
@@ -59,14 +65,14 @@ describe("wiki content model", () => {
   });
 
   it("marks generate as a gated judgment step that uses the mutation gate", () => {
-    const gen = getStep("generate")!;
+    const gen = mustGetStep("generate");
     expect(gen.kind).toBe("judgment");
     expect(gen.gate).toBe("gated");
     expect(gen.tools).toContain("mutation_runner");
   });
 
   it("marks audit as the deterministic measurement core", () => {
-    const audit = getStep("audit")!;
+    const audit = mustGetStep("audit");
     expect(audit.kind).toBe("deterministic");
     expect(audit.outputs).toMatch(/coverage_met/);
   });

@@ -32,11 +32,11 @@ export function WikiLayout() {
           className="menu-toggle"
           aria-label="Toggle navigation"
           aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
+          onClick={() => { setOpen((v) => !v); }}
         >
           ☰
         </button>
-        <Link to="/" className="brand" onClick={() => setOpen(false)}>
+        <Link to="/" className="brand" onClick={() => { setOpen(false); }}>
           pyverdex
         </Link>
         <span className="brand-tag">multi-dimensional test verification</span>
@@ -58,7 +58,7 @@ export function WikiLayout() {
                   to={item.to}
                   end={item.end}
                   className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
-                  onClick={() => setOpen(false)}
+                  onClick={() => { setOpen(false); }}
                 >
                   {item.label}
                 </NavLink>

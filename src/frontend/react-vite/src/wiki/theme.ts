@@ -38,9 +38,9 @@ export function toggleTheme(): ThemeName {
 export function useTheme(): ThemeName {
   const [theme, setThemeState] = useState<ThemeName>(getTheme);
   useEffect(() => {
-    const onChange = () => setThemeState(getTheme());
+    const onChange = () => { setThemeState(getTheme()); };
     window.addEventListener(CHANGE_EVENT, onChange);
-    return () => window.removeEventListener(CHANGE_EVENT, onChange);
+    return () => { window.removeEventListener(CHANGE_EVENT, onChange); };
   }, []);
   return theme;
 }

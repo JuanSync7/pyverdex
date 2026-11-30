@@ -138,21 +138,23 @@ export function Mermaid({ chart, caption, testId }: MermaidProps) {
       setState({ kind: "fallback" });
       return;
     }
-    let alive = true;
-    const renderId = `mmd-${reactId}-${attempt.current++}`;
+    // An object, not a `let`: the cleanup below flips it while the render is
+    // still awaiting, and the checks after each await must read it afresh.
+    const run = { alive: true };
+    const renderId = `mmd-${reactId}-${String(attempt.current++)}`;
     setState({ kind: "loading" });
-    (async () => {
+    void (async () => {
       try {
         const mermaid = await loadMermaid();
         mermaid.initialize(themeConfig(theme));
         const { svg } = await mermaid.render(renderId, source);
-        if (alive) setState({ kind: "ready", svg });
+        if (run.alive) setState({ kind: "ready", svg });
       } catch {
-        if (alive) setState({ kind: "fallback" });
+        if (run.alive) setState({ kind: "fallback" });
       }
     })();
     return () => {
-      alive = false;
+      run.alive = false;
     };
   }, [source, reactId, theme]);
 

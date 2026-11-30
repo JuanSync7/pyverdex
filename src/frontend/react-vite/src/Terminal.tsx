@@ -41,17 +41,16 @@ export function Terminal({ path, wsBase = "" }: { path: string; wsBase?: string 
         ws.send(JSON.stringify({ type: "resize", rows: term.rows, cols: term.cols }));
     };
 
-    ws.onmessage = (e) =>
-      term.write(typeof e.data === "string" ? e.data : new Uint8Array(e.data));
+    ws.onmessage = (e) => { term.write(typeof e.data === "string" ? e.data : new Uint8Array(e.data)); };
     ws.onopen = () => {
       sendResize();
       term.writeln("\x1b[2m# pyverdex web terminal — try: uv run pyverdex run . --yes\x1b[0m");
     };
-    ws.onclose = () => term.writeln("\r\n\x1b[31m[terminal disconnected]\x1b[0m");
+    ws.onclose = () => { term.writeln("\r\n\x1b[31m[terminal disconnected]\x1b[0m"); };
 
-    term.onData((d) => ws.readyState === WebSocket.OPEN && ws.send(d));
+    term.onData((d) => { if (ws.readyState === WebSocket.OPEN) ws.send(d); });
 
-    const ro = new ResizeObserver(() => sendResize());
+    const ro = new ResizeObserver(() => { sendResize(); });
     ro.observe(ref.current);
 
     return () => {
