@@ -7,7 +7,7 @@ owner: Juan.Kok
 summary: pyverdex takes the full Keel template through copier instead of a hand-copied subset, reports what breaks to Keel, and does not work around Keel's gaps locally.
 id: adr-0010
 created: 2026-11-26
-updated: 2026-11-26
+updated: 2026-11-30
 visibility: public
 canonical: true
 ---
@@ -82,18 +82,37 @@ These are the author's choices and have not been ruled on by the owner:
 
 - The copier answers: no showcase, the React and Vite frontend stack, no
   transports, the `ai` and `langgraph` profiles.
-- `web/` and `examples/` declared as extra top-level folders, instead of moved.
-- The engine stays in `src/pyverdex/` and the web app in `web/` for now. The
-  template expects them under `src/backend` and `src/frontend`, and its
-  `make run`, `make test-fe` and layer checks look there. Until that is
-  decided, `make verify` does not run the web app's tests and `make run` runs
-  the template's example.
+- `examples/` declared as an extra top-level folder, instead of moved.
+- The engine stays in `src/pyverdex/`. The owner approved moving pyverdex into
+  the template's folders; the engine was left where it is because the template
+  reads the engine's location from `config/project.json` (`layers.app`,
+  `import_layers.order`) and its Python checks already cover `src/pyverdex`,
+  so a move would rename every import and gain no check. The owner has not yet
+  confirmed this narrower reading.
+- `src/backend` and `src/shared` keep the template's example, because the
+  template's own transports, demo, tests and requirement tracing import it.
+- The web app's lint rules are the template's strict set, unchanged. The app
+  had never been linted; its 75 findings were fixed in the code, not switched
+  off.
+
+## The web app's place
+
+Ruled by the owner: pyverdex moves into the template's folders. The web app now
+lives in `src/frontend/react-vite/`, in place of the template's example app.
+The folder carries the stack's name because the structure gate requires a
+folder named after `layers.frontend.stack`. `make verify` now lints,
+type-checks and tests the web app, and runs one browser journey against its
+built static showcase. `make run` starts the `pyverdex` command line through
+`src/app`.
 
 ## Consequences
 
 - Keel's fixes arrive with `copier update`; conflicts are limited to the files
   merged by hand (`pyproject.toml`, `.gitignore`, `tests/conftest.py`,
   `README.md`, `AGENT.md`, `config/project.json`).
+- The web app replaces a folder the template owns, so a later `copier update`
+  that touches the template's example app will conflict there and is resolved
+  in favour of pyverdex's files.
 - pyverdex's code is formatted at the template's line length, which touched
   most source files once. Branches cut before that will conflict.
 - The template's own suite and example layers now live in this repository and

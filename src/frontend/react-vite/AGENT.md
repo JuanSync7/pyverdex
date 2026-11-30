@@ -1,18 +1,18 @@
 ---
-title: web — agent rules
+title: Web app — agent rules
 kind: rules
 layer: n/a
 status: stable
 owner: Juan.Kok
-summary: Local agent rules inside web/.
+summary: Local agent rules inside the web app, src/frontend/react-vite/.
 id: web-agent
 created: 2026-11-26
-updated: 2026-11-26
+updated: 2026-11-30
 visibility: public
 canonical: true
 ---
 
-# Agent rules — `web/`
+# Agent rules — `src/frontend/react-vite/`
 
 These rules are local to this directory and inherit from the root `AGENT.md`.
 

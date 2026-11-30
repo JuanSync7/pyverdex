@@ -3,7 +3,7 @@
   "name": "pyverdex",
   "structure": {
     "_comment": "Top-level directories this project adds beyond the CONVENTIONS section 2 taxonomy, by name. scripts/check_structure.py check_B errors on any other non-hidden top-level directory, on a name here that does not exist or is already in the taxonomy, and on a declared directory without README.md and CLAUDE.md. Names only: the directory's own README.md summary says why it exists.",
-    "extra_toplevel": ["examples", "web"]
+    "extra_toplevel": ["examples"]
   },
   "adr": {
     "_comment": "The two ADR number spaces (docs/adr/keel/K-0013-template-and-project-adr-number-spaces.md, CONVENTIONS section 19). project_dir holds this project's own ADRs, NNNN-<slug>.md numbered from 0001; template_dir holds the ADRs the template ships, template_prefix + NNNN-<slug>.md, shown as ADR-K-NNNN; number_digits is N. Each space numbers on its own. template_adrs names every file the template ships in template_dir: it is the template's to write, and a project does not add to it, because a project's decision under a free K- number would meet the template's next ADR of that number on update. scripts/check_structure.py check_Y holds every ADR file to the space it sits in, a template-space file to template_adrs and template_adrs to the files, every kind: adr document to one of the two directories, its title to its file name, and a number to one file per space; a missing or malformed block is an error once the tree has a `kind: adr` document.",

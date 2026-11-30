@@ -1,5 +1,5 @@
 // Renders the canonical "Seven Steps" Markdown document from the SAME data the
-// wiki renders (web/src/wiki/content.ts). This is the single source of truth, so
+// wiki renders (src/wiki/content.ts). This is the single source of truth, so
 // the GitHub doc and the frontend can never drift. Pure (no I/O, no clock) so a
 // vitest drift-guard can compare its output byte-for-byte to the committed file.
 
@@ -49,7 +49,7 @@ ${step.why}
 
 Internally, \`${step.name}\` runs as its own compiled subgraph. Its phases, in order:
 
-${step.how.map((h, i) => `${i + 1}. ${h}`).join("\n")}
+${step.how.map((h, i) => `${String(i + 1)}. ${h}`).join("\n")}
 
 ### How it determines coverage
 
@@ -76,7 +76,7 @@ ${step.outcome}
 }
 
 // The same text is committed twice: under docs/ (the original) and under
-// web/public/ (the copy the app offers for download). The document index keys
+// public/ (the copy the app offers for download). The document index keys
 // every file by its id, so the copy carries its own id and says it is a copy.
 export type StepsDocVariant = "doc" | "download";
 
@@ -124,9 +124,9 @@ canonical: ${isCopy ? "false" : "true"}
 # The seven steps
 
 > **Generated file — do not edit by hand.** This document is rendered from
-> \`web/src/wiki/content.ts\`, the single source of truth it shares with the
+> \`src/frontend/react-vite/src/wiki/content.ts\`, the single source of truth it shares with the
 > pyverdex wiki (the "Understand → The seven steps" pages). Regenerate with
-> \`cd web && npm run gen:docs\`.
+> \`cd src/frontend/react-vite && npm run gen:docs\`.
 
 pyverdex runs as a **deterministic LangGraph pipeline**: seven compiled subgraphs,
 each with exactly one job. Line coverage alone proves a line *ran*, not that anything

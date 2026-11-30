@@ -7,7 +7,7 @@ owner: TBD
 summary: Every setting keel reads, with its type, default, valid values, reader, effect, what it is not for, and which projects receive it. The rows are derived-equal to the code by tests/integration/test_reference_drift.py.
 id: docs-reference-settings
 created: 2026-10-09
-updated: 2026-11-27
+updated: 2026-11-30
 visibility: internal
 canonical: true
 ---
@@ -274,9 +274,9 @@ The code reads these from its environment. A Ships cell that starts with
 | `SHELL` | path | `/bin/bash` when unset | a shell program | `src/pyverdex/server/terminal.py` | Chooses the shell the web terminal starts in the project directory. | the server's own process, which starts no shell otherwise | always |
 | `SHOP_VIP` | flag | unset | `1` to turn it on | `demo/sample_app/src/shop/api.py` | Makes the demo shop treat the customer as a VIP, so the demo has an environment-dependent branch to verify. | the engine, which never reads it | always |
 | `SOURCE_DATE_EPOCH` | integer seconds | unset: the gate run's date (`KEEL_GATE_RUN_DATE`), else the local clock | seconds since the epoch | `scripts/jobs/review_docs.py`, whose `resolve_today` `scripts/jobs/restamp_docs.py` shares | Pins the date the doc review and the restamper call today, read in UTC. | the date flag: `--today` | always |
-| `VITE_BASE` | URL path | `/` | a base path ending in `/` | `web/vite.config.ts`; set by `.github/workflows/pages.yml` | Changes the path the built web app is served under; the Pages build sets the repository name. | a server-hosted build, which is served at `/` | always |
-| `VITE_OUT` | path | `../src/pyverdex/server/static` | a directory | `web/vite.config.ts`; set by `.github/workflows/pages.yml` | Changes where the web build is written; the default is the folder `pyverdex serve` serves. | the base path: `VITE_BASE` | always |
-| `VITE_STATIC_DEMO` | flag | unset | `1` to turn it on | `web/src/api.ts`; set by `.github/workflows/pages.yml` | Builds the showcase that renders a bundled sample report without a backend. | a build served by `pyverdex serve`, which talks to the live engine | always |
+| `VITE_BASE` | URL path | `/` | a base path ending in `/` | `src/frontend/react-vite/vite.config.ts`; set by `.github/workflows/pages.yml` | Changes the path the built web app is served under; the Pages build sets the repository name. | a server-hosted build, which is served at `/` | always |
+| `VITE_OUT` | path | `../../pyverdex/server/static` | a directory | `src/frontend/react-vite/vite.config.ts`; set by `.github/workflows/pages.yml` | Changes where the web build is written; the default is the folder `pyverdex serve` serves. | the base path: `VITE_BASE` | always |
+| `VITE_STATIC_DEMO` | flag | unset | `1` to turn it on | `src/frontend/react-vite/src/api.ts`; set by `.github/workflows/pages.yml` | Builds the showcase that renders a bundled sample report without a backend. | a build served by `pyverdex serve`, which talks to the live engine | always |
 
 ## Command-line flags
 

@@ -1,4 +1,3 @@
-/// <reference types="vitest/config" />
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
@@ -15,14 +14,7 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: process.env.VITE_OUT || "../src/pyverdex/server/static",
+    outDir: process.env.VITE_OUT || "../../pyverdex/server/static",
     emptyOutDir: true,
-  },
-  test: {
-    environment: "jsdom",
-    globals: true,
-    setupFiles: ["./src/test/setup.ts"],
-    css: false,
-    include: ["src/**/*.test.{ts,tsx}", "scripts/**/*.test.ts"],
   },
 });

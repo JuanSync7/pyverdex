@@ -7,7 +7,7 @@ owner: Juan.Kok
 summary: Multi-dimensional test-verification engine for Python, built as a LangGraph pipeline.
 id: readme
 created: 2026-06-26
-updated: 2026-11-27
+updated: 2026-11-30
 visibility: public
 canonical: true
 ---
@@ -118,7 +118,7 @@ The published site is a **documentation wiki** that explains every concept,
 pipeline step, tool, and backend — plus a **Playground** that embeds the real
 dashboard. Because GitHub Pages serves static files only, the Playground there
 renders a bundled sample report (not the live engine or terminal — those need
-the backend). The `.github/workflows/pages.yml` workflow builds `web/` with
+the backend). The `.github/workflows/pages.yml` workflow builds the web app with
 `VITE_STATIC_DEMO=1` and `VITE_BASE=/pyverdex/` and deploys it on push to
 `main`. Enable it once under **Settings → Pages → Source: GitHub Actions**. On
 the Playground you can paste a `pyverdex serve` URL into the **backend** field
@@ -126,8 +126,8 @@ to switch the same UI into live mode against your own server.
 
 The web app is a Vite/React SPA with a `HashRouter` (so deep links resolve on a
 static host with no 404 fallback) and a Vitest + Testing-Library suite
-(`npm test` in `web/`). The wiki content lives as a typed source-of-truth model
-in `web/src/wiki/content.ts`, so the docs can't silently drift from the engine.
+(`npm run test:unit` in `src/frontend/react-vite/`). The wiki content lives as a typed source-of-truth model
+in `src/frontend/react-vite/src/wiki/content.ts`, so the docs can't silently drift from the engine.
 (Adjust `VITE_BASE` if the repo is renamed; a private-repo Pages site may be
 public depending on plan — the build contains only the frontend + demo data, no
 vendored content.)
@@ -166,18 +166,19 @@ changing the code.
 | lint and formatting | `make lint` |
 | types (strict) | `make typecheck` |
 | the engine's own tests | `uv run pytest tests/test_*.py` |
-| the web app's tests | `npm run test:run` in `web/` |
-| all of the above except the web app's tests, with an evidence record | `make verify` |
+| the web app's tests | `make test-fe` |
+| all of the above, with an evidence record | `make verify` |
 
-The engine lives in `src/pyverdex/` and the web app in `web/`. The template's
-own example layers (`src/app`, `src/backend`, `src/frontend`) sit beside them.
+The engine lives in `src/pyverdex/` and the web app in
+`src/frontend/react-vite/`. `src/app` is the entry `make run` starts, and it
+starts the `pyverdex` command line. `src/backend` and `src/shared` hold the
+template's own example, which its checks and transports still use.
 
 ## Top-level layout
 
 ```text
 .
-├── src/         the engine (src/pyverdex/) beside the template's example layers
-├── web/         the web app: dashboard, wiki and playground
+├── src/         the engine (src/pyverdex/) and the web app (src/frontend/react-vite/)
 ├── tests/       the engine's tests and the template's gate tests
 ├── config/      settings: the engine's defaults and the project manifest
 ├── scripts/     the checks and jobs behind the make targets

@@ -297,7 +297,7 @@ def create_app(
         @app.get("/")
         def _no_ui() -> dict[str, Any]:
             return {
-                "message": "pyverdex API is up. Frontend not built — see web/ "
+                "message": "pyverdex API is up. Frontend not built — see src/frontend/react-vite/ "
                 "(npm run build) or run the Vite dev server."
             }
 

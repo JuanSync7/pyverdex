@@ -5,13 +5,13 @@ import { renderStepsMarkdown } from "./steps-doc";
 import { STEPS } from "../src/wiki/content";
 
 // This test lives in scripts/ (outside the app tsconfig) because it reads files
-// off disk. Vitest runs with cwd = web/, so paths resolve from there.
+// off disk. Vitest runs with cwd = this app's folder, so paths resolve from there.
 
 describe("seven-steps markdown doc", () => {
   it("matches the committed copies (run `npm run gen:docs` if this fails)", () => {
     for (const [variant, rel] of [
       ["download", "public/seven-steps.md"],
-      ["doc", "../docs/SEVEN_STEPS.md"],
+      ["doc", "../../../docs/SEVEN_STEPS.md"],
     ] as const) {
       const onDisk = readFileSync(resolve(process.cwd(), rel), "utf8");
       expect(onDisk, `${rel} is stale — run \`npm run gen:docs\``).toBe(

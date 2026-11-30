@@ -24,7 +24,7 @@ uv sync >/dev/null
 if [ ! -f src/pyverdex/server/static/index.html ]; then
   if command -v npm >/dev/null 2>&1; then
     echo "[pyverdex demo] building web frontend…"
-    ( cd web && npm install --no-fund --no-audit && npm run build )
+    ( cd src/frontend/react-vite && npm install --no-fund --no-audit && npm run build )
   else
     echo "[pyverdex demo] WARNING: frontend not built and npm not found — API only."
   fi

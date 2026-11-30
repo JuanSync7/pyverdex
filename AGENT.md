@@ -7,7 +7,7 @@ owner: Juan.Kok
 summary: Global rules for any agent working in this repo.
 id: agent
 created: 2026-06-17
-updated: 2026-11-26
+updated: 2026-11-30
 visibility: internal
 canonical: true
 ---
@@ -166,8 +166,9 @@ of truth for labeling and the directory taxonomy. Each directory's own
 
 ## pyverdex: rules for this project
 
-- **The engine is `src/pyverdex/`, the web app is `web/`.** The template's
-  example layers (`src/app`, `src/backend`, `src/frontend`) are not the product.
+- **The engine is `src/pyverdex/`, the web app is `src/frontend/react-vite/`.** The template's
+  example code in `src/backend` and `src/shared` is not the product; `src/app`
+  is the entry `make run` starts, and it starts the `pyverdex` command line.
   The engine's tests are `tests/test_*.py`; the rest of `tests/` is the
   template's suite, which judges the gates themselves.
 - **Never commit or edit the vendored trees.** `src/pyverdex/tools/vendored/`
@@ -181,6 +182,6 @@ of truth for labeling and the directory taxonomy. Each directory's own
 - **A test file's name must be unique in the whole `tests/` tree.** pytest
   imports test files by bare name here, so a second `test_config.py` anywhere
   stops the whole suite at collection.
-- **`docs/SEVEN_STEPS.md` and `web/public/seven-steps.md` are generated.** Change
-  `web/scripts/steps-doc.ts` and run `npm run gen:docs` in `web/`; a web test
+- **`docs/SEVEN_STEPS.md` and `src/frontend/react-vite/public/seven-steps.md` are generated.** Change
+  `scripts/steps-doc.ts` in the web app's folder and run `npm run gen:docs` there; a web test
   fails when either file differs from what the generator writes.
