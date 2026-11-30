@@ -14,7 +14,7 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: process.env.VITE_OUT || "../../pyverdex/server/static",
+    outDir: process.env.VITE_OUT || "../../pyverdex/server/dist",
     emptyOutDir: true,
   },
 });

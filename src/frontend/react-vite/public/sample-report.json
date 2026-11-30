@@ -1,7 +1,7 @@
 {
-  "project_root": "/vols/sondrel_rnd/user_areas/Juan.Kok/python-verification/demo/sample_app",
-  "source_root": "/vols/sondrel_rnd/user_areas/Juan.Kok/python-verification/demo/sample_app/src",
-  "test_root": "/vols/sondrel_rnd/user_areas/Juan.Kok/python-verification/demo/sample_app/tests",
+  "project_root": "/srv/pyverdex/demo/sample_app",
+  "source_root": "/srv/pyverdex/demo/sample_app/src",
+  "test_root": "/srv/pyverdex/demo/sample_app/tests",
   "generated_at": "2026-06-23T16:26:12.861598Z",
   "functions": [
     {

@@ -51,7 +51,7 @@ from ..discovery import discover_config, project_info
 from .runs import MANAGER
 from .terminal import pty_terminal
 
-STATIC_DIR = Path(__file__).resolve().parent / "static"
+STATIC_DIR = Path(__file__).resolve().parent / "dist"
 _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1", "[::1]"}
 
 

@@ -21,7 +21,7 @@ PORT="${PORT:-8000}"
 echo "[pyverdex demo] syncing python env…"
 uv sync >/dev/null
 
-if [ ! -f src/pyverdex/server/static/index.html ]; then
+if [ ! -f src/pyverdex/server/dist/index.html ]; then
   if command -v npm >/dev/null 2>&1; then
     echo "[pyverdex demo] building web frontend…"
     ( cd src/frontend/react-vite && npm install --no-fund --no-audit && npm run build )
