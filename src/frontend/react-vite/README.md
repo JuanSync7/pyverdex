@@ -1,38 +1,25 @@
 ---
-title: Frontend — React + Vite
+title: Web dashboard
 kind: package
-layer: frontend
-status: template
-owner: TBD
-public_api: src/frontend/react-vite/src/index.ts
+layer: n/a
+status: stable
+owner: Juan.Kok
+public_api: none
 tags: []
-summary: Type-strict Vite + React 19 + Tailwind v4 + ESLint SPA.
-id: src-frontend-react-vite-readme
-created: 2026-06-17
+summary: The Vite and React dashboard that shows a pyverdex run; it sits at the top level until it moves under src/frontend.
+id: web-readme
+created: 2026-11-26
 updated: 2026-11-26
-visibility: internal
+visibility: public
 canonical: true
 ---
 
-# Frontend — React + Vite
+# Web dashboard
 
-Type-strict Vite + React 19 + Tailwind v4 + ESLint SPA.
+The Vite and React dashboard for a pyverdex run. The server in `src/pyverdex/server` serves its build.
 
-Interactive SPA that talks to `backend/`. Commands: `npm run dev`
-(Vite dev server), `npm run build` (`tsc -b && vite build`),
-`npm run lint`, `npm run typecheck`, `npm run test:unit` (Vitest over
-`src/**/*.test.{ts,tsx}`), `npm run test:e2e` (builds the app, serves it with
-`vite preview` and clicks the counter in headless chromium, `e2e/counter.spec.ts`),
-`npm run test:e2e:browsers` (downloads the chromium `test:e2e` drives; run it
-once before the journey, or `make fe-browsers` for every app).
-Both test scripts fail on zero tests.
+It sits at the top level, declared in `config/project.json` `structure.extra_toplevel`, until it moves under `src/frontend`.
 
-- **Boundary:** `src/index.ts` re-exports the app's public surface;
-  `src/main.tsx` mounts via that barrel.
-- **Contract:** `src/types.ts` mirrors the backend `shared` contract
-  (`Thing`). Generate these from the contract/OpenAPI in a real app.
-- **Type-strict:** see `tsconfig.app.json`.
-- **Lint:** flat `eslint.config.js` with `typescript-eslint`
-  `strictTypeChecked` + React Hooks rules.
-- **Tailwind v4:** via `@tailwindcss/vite`; `@import "tailwindcss"`
-  in `src/index.css`.
+## Use
+
+Install with `npm install` in this directory, run the unit tests with `npm run test:run`, and build with `npm run build`.

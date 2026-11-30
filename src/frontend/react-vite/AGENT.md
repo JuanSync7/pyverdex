@@ -1,24 +1,22 @@
 ---
-title: frontend/react-vite — agent rules
+title: web — agent rules
 kind: rules
-layer: frontend
-status: template
-owner: TBD
-summary: Local agent rules inside src/frontend/react-vite/.
-id: src-frontend-react-vite-agent
-created: 2026-06-17
+layer: n/a
+status: stable
+owner: Juan.Kok
+summary: Local agent rules inside web/.
+id: web-agent
+created: 2026-11-26
 updated: 2026-11-26
-visibility: internal
+visibility: public
 canonical: true
 ---
 
-# Agent rules — `src/frontend/react-vite/`
+# Agent rules — `web/`
 
-These rules are **local and authoritative** for this directory. They inherit from the root `AGENT.md` and `CONVENTIONS.md`; where they conflict, the more specific (this) file wins.
+These rules are local to this directory and inherit from the root `AGENT.md`.
 
 ## Rules
 
-- Import the app's public symbols from `src/index.ts`, not deep paths.
-- Keep `tsconfig.app.json` strict; fix types rather than loosening flags.
-- Components are typed (`interface Props`) and presentational — no domain logic; call the API.
-- Style with Tailwind utility classes; don't add a second CSS system.
+- The dashboard holds no verification logic: it shows what the server's API returns.
+- A label that reports a measurement says what was measured, and shows unknown as unknown, never as zero.
