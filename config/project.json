@@ -329,12 +329,12 @@
     "order": [
       ["scripts/child_env.py", "scripts/exit_codes.py"],
       ["src/shared"],
-      ["src/backend"],
+      ["src/backend", "src/pyverdex"],
       ["src/app"],
       ["models", "runtimes"],
       ["agents"],
       ["evals"],
-      ["api", "mcp", "demo"],
+      ["api", "mcp", "demo", "examples"],
       ["scripts"],
       ["tests"]
     ],
