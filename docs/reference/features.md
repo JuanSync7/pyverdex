@@ -7,7 +7,7 @@ owner: TBD
 summary: Every feature keel ships, with what it does and why, how to run it, the settings it reads, where it stops and what it is not for, the guide that explains it, and which projects receive it. The rows of the shapes the tree declares are derived-equal to the tree by tests/integration/test_reference_drift.py.
 id: docs-reference-features
 created: 2026-10-09
-updated: 2026-11-26
+updated: 2026-11-30
 visibility: internal
 canonical: true
 ---
@@ -127,7 +127,7 @@ help` lists them; `make help EFFECT=<word>` filters by label.
 | `make site-data` `[local]` | Rebuilds the corpus, and the agent `llms.txt` files where the showcase ships. | `make site-data` | — | Without the showcase it builds the corpus only and says so. | [deterministic-checks.md](../guides/deterministic-checks.md) | always |
 | `make site-static` `[local]` | Snapshots the showcase to static files for a static site build. | `make site-static` | [`BASE_URL`](settings.md#make-variables) | Without the showcase it skips and says so. | [generate-and-upgrade.md](../guides/generate-and-upgrade.md) | always |
 | `make run-api` `[local]` | Serves the REST API with uvicorn on port 8000, reloading on change. | `make run-api` | — | A development server, not a deployment. | [agent-surface.md](../guides/agent-surface.md) | always |
-| `make run-web` `[local]` | Serves the first frontend app's dev server; the Astro app's dev server proxies `/api` and `/health` to the REST API. | `make run-web` | [`API_PROXY_TARGET`](settings.md#environment-variables) | Refuses a project with no frontend app. The react-vite app, the default `frontend_stack`, makes no API call and its `vite.config.ts` has no `/api` proxy, although the target's `## ` help says it proxies for every stack. | [generate-and-upgrade.md](../guides/generate-and-upgrade.md) | always |
+| `make run-web` `[local]` | Serves the first frontend app's dev server; the Astro app's dev server proxies `/api` and `/health` to the REST API. | `make run-web` | [`API_PROXY_TARGET`](settings.md#environment-variables) | Refuses a project with no frontend app. The react-vite app here is pyverdex's web app: its `vite.config.ts` proxies `/api` and `/ws` to `127.0.0.1:8000`, a fixed address that does not read `API_PROXY_TARGET`, so start `pyverdex serve` on that port first. | [generate-and-upgrade.md](../guides/generate-and-upgrade.md) | always |
 | `make demo` `[local]` | Runs the demo in `demo/`. | `make demo` | — | An illustration, not a test. | [agent-runtimes.md](../guides/agent-runtimes.md) | always |
 | `make agent-surface-schema` `[tree]` | Regenerates the committed AAD JSON Schema from the model. | `make agent-surface-schema` | — | Writes the tree; `make check-aad` is the gate. | [agent-surface.md](../guides/agent-surface.md) | always |
 | `make exit-codes` `[tree]` | Regenerates the exit-code table in the limits guide from `scripts/exit_codes.py` and the scripts `make verify` runs. | `make exit-codes` | — | Writes the tree; `make check-exit-codes` is the gate. | [limits-and-troubleshooting.md](../guides/limits-and-troubleshooting.md) | always |

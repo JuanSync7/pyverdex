@@ -107,9 +107,11 @@ built static showcase. `make run` starts the `pyverdex` command line through
 
 ## Consequences
 
-- Keel's fixes arrive with `copier update`; conflicts are limited to the files
+- Keel's fixes arrive with `copier update`; conflicts are expected in the files
   merged by hand (`pyproject.toml`, `.gitignore`, `tests/conftest.py`,
-  `README.md`, `AGENT.md`, `config/project.json`).
+  `README.md`, `AGENT.md`, `config/project.json`), in the web app's folder, and
+  in the two reference rows that describe it (`docs/reference/features.md`,
+  `docs/reference/settings.md`).
 - The web app replaces a folder the template owns, so a later `copier update`
   that touches the template's example app will conflict there and is resolved
   in favour of pyverdex's files.
