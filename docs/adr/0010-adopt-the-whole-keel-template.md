@@ -7,7 +7,7 @@ owner: Juan.Kok
 summary: pyverdex takes the full Keel template through copier instead of a hand-copied subset, reports what breaks to Keel, and does not work around Keel's gaps locally.
 id: adr-0010
 created: 2026-11-26
-updated: 2026-11-30
+updated: 2026-12-01
 visibility: public
 canonical: true
 ---
@@ -83,14 +83,6 @@ These are the author's choices and have not been ruled on by the owner:
 - The copier answers: no showcase, the React and Vite frontend stack, no
   transports, the `ai` and `langgraph` profiles.
 - `examples/` declared as an extra top-level folder, instead of moved.
-- The engine stays in `src/pyverdex/`. The owner approved moving pyverdex into
-  the template's folders; the engine was left where it is because the template
-  reads the engine's location from `config/project.json` (`layers.app`,
-  `import_layers.order`) and its Python checks already cover `src/pyverdex`,
-  so a move would rename every import and gain no check. The owner has not yet
-  confirmed this narrower reading.
-- `src/backend` and `src/shared` keep the template's example, because the
-  template's own transports, demo, tests and requirement tracing import it.
 - The web app's lint rules are the template's strict set, unchanged. The app
   had never been linted; its 75 findings were fixed in the code, not switched
   off.
@@ -104,6 +96,15 @@ folder named after `layers.frontend.stack`. `make verify` now lints,
 type-checks and tests the web app, and runs one browser journey against its
 built static showcase. `make run` starts the `pyverdex` command line through
 `src/app`.
+
+Also ruled by the owner, after the move: only the web app moves.
+
+- The engine stays in `src/pyverdex/`. The template reads the engine's
+  location from `config/project.json` (`layers.app`, `import_layers.order`)
+  and its Python checks already cover `src/pyverdex`, so a move would rename
+  every import and gain no check.
+- `src/backend` and `src/shared` keep the template's example, because the
+  template's own transports, demo, tests and requirement tracing import it.
 
 ## Consequences
 
