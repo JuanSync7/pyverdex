@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# title: sync-vendor.sh — copy the vendored tools and knowledge docs in from a juansync-synapse checkout
+# summary: Replaces src/pyverdex/tools/vendored/ and src/pyverdex/knowledge/ with copies from the checkout given as the first argument or in PYVERDEX_JUANSYNC_ROOT; both trees are git-ignored and never committed.
+# effect: writes
+# rerun: unsafe
+#
 # Populate the vendored deterministic tools + knowledge docs that pyverdex runs
 # against. These are copies of a SEPARATE repo (juansync-synapse) and are
 # intentionally NOT committed here — sync them from your own checkout:

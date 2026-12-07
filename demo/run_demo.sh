@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# title: run_demo.sh — start the pyverdex web app on the bundled demo project
+# summary: Syncs the Python environment, builds the web app if it has not been built, then serves demo/sample_app on HOST:PORT (default 127.0.0.1:8000) until stopped.
+# effect: writes
+# rerun: unsafe
+#
 # Launch the pyverdex web app against the bundled demo project.
 #
 #   ./demo/run_demo.sh            # http://127.0.0.1:8000
