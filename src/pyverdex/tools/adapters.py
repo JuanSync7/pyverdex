@@ -164,6 +164,15 @@ def _target_run_options(project_root: Path) -> dict[str, str]:
     return {}
 
 
+def target_static_context(project_root: Path) -> str:
+    """The static coverage label the target stamps on every line of a run
+    (its own ``[run] context``); ``""`` when it sets none.
+
+    Such a label says which run a line belongs to, not which test ran it, so
+    whoever reads per-test labels back has to take it off first."""
+    return _target_run_options(Path(project_root).resolve()).get("context", "").strip()
+
+
 def _toml_to_ini(value: Any) -> str:
     """One pyproject value in .coveragerc (ini) string form."""
     if isinstance(value, bool):
@@ -186,6 +195,9 @@ def _contexts_rcfile(project_root: Path) -> Path:
     project_root = Path(project_root).resolve()
     options = _target_run_options(project_root)
     options["dynamic_context"] = "test_function"  # ours wins over any target value
+    # a static label is stamped on import-time lines too, and every line with
+    # a label is read as "a test ran this" — so the target's own is dropped
+    options.pop("context", None)
     lines = ["[run]"]
     for key, value in options.items():
         lines.append(f"{key} = " + value.replace("\n", "\n    "))
@@ -633,6 +645,7 @@ __all__ = [
     "run_lint",
     "run_secret_scan",
     "collect_coverage",
+    "target_static_context",
     "run_coverage_gaps",
     "run_import_smoke",
     "run_edges",

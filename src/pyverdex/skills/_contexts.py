@@ -9,7 +9,7 @@ reads the attribution back and joins it onto detected boundaries:
 
 - :func:`read_test_contexts` — ``{module: {line: {test labels}}}`` straight
   from ``CoverageData.contexts_by_lineno``; ``None`` when the DB is missing or
-  context-free (drives graceful fallback to Phase G behaviour).
+  names no test (drives graceful fallback to Phase G behaviour).
 - :func:`function_spans` — every function/method's line span(s) via a
   stdlib-ast pass (boundary records only carry a start line, and branch_map
   presence isn't guaranteed).
@@ -32,7 +32,26 @@ import ast
 from pathlib import Path
 from typing import Any, Optional
 
+from ..tools import adapters
 from ._edges import _module_name
+from ._lines import read_source
+
+
+def named_test(label: str, static: str) -> str:
+    """The part of a coverage context label that names a test; ``""`` when
+    none does.
+
+    A static label (the target's ``[run] context = ci``) is stamped on every
+    line of a run and names no test, whatever it is spelled like; with a
+    per-test label too, coverage joins them as ``ci|test_api.test_boot``. So
+    the target's static label is taken off by value and what is left is the
+    test. Judging by spelling instead would credit a static ``ci.test`` and
+    drop a test the target collects under its own naming rule."""
+    if static and label == static:
+        return ""
+    if static and label.startswith(static + "|"):
+        return label[len(static) + 1:]
+    return label
 
 
 def read_test_contexts(
@@ -55,9 +74,11 @@ def read_test_contexts(
     data = cov.get_data()
     if not data.measured_files():
         return None
-    # A context-free DB (toggle off / old run) reports only the "" context —
-    # that is "no attribution available", not "no test covered anything".
-    if not any(c for c in data.measured_contexts()):
+    # A DB with no test label (toggle off / old run) holds only "" and, when
+    # the target sets one, its static label — that is "no attribution
+    # available", not "no test covered anything" and not "a test ran it".
+    static = adapters.target_static_context(Path(project_root))
+    if not any(named_test(c, static) for c in data.measured_contexts()):
         return None
     src = Path(source_root).resolve()
     result: dict[str, dict[int, set[str]]] = {}
@@ -71,12 +92,45 @@ def read_test_contexts(
             continue
         by_line: dict[int, set[str]] = {}
         for line, ctxs in data.contexts_by_lineno(fpath).items():
-            labelled = {c for c in ctxs if c}  # drop import-time "" context
+            # drop what no test ran: import-time "" and static-only labels
+            labelled = {t for t in (named_test(c, static) for c in ctxs) if t}
             if labelled:
                 by_line[line] = labelled
         if by_line:
             result[_module_name(resolved, src)] = by_line
     return result or None
+
+
+def measured_modules(project_root: Path, source_root: Path) -> Optional[set[str]]:
+    """Modules the ``.coverage`` DB holds data for; ``None`` when the DB
+    is absent, unreadable or empty.
+
+    A module the target leaves out of measurement (``omit``) is not in the
+    set, so "no test ran it" cannot be claimed for it. One no test imported
+    still is: the run is given ``--source``, and coverage records such files
+    as measured with nothing executed."""
+    try:
+        import coverage as coverage_lib
+    except ImportError:  # pragma: no cover - coverage is a hard dep
+        return None
+    data_path = Path(project_root) / ".coverage"
+    if not data_path.exists():
+        return None
+    cov = coverage_lib.Coverage(data_file=str(data_path))
+    try:
+        cov.load()
+    except Exception:
+        return None
+    src = Path(source_root).resolve()
+    modules: set[str] = set()
+    for fpath in cov.get_data().measured_files():
+        try:
+            resolved = Path(fpath).resolve()
+            if resolved.is_relative_to(src):
+                modules.add(_module_name(resolved, src))
+        except OSError:
+            continue
+    return modules or None
 
 
 def function_spans(source_root: Path) -> dict[tuple[str, str], list[tuple[int, int]]]:
@@ -92,7 +146,7 @@ def function_spans(source_root: Path) -> dict[tuple[str, str], list[tuple[int, i
     root = Path(source_root)
     for py in sorted(root.rglob("*.py")):
         try:
-            tree = ast.parse(py.read_text(encoding="utf-8"), filename=str(py))
+            tree = ast.parse(read_source(py), filename=str(py))
         except (SyntaxError, OSError, ValueError):
             continue
         mod = _module_name(py, root)
@@ -152,5 +206,5 @@ def test_attribution(
             "tests_seen": len(all_tests)}
 
 
-__all__ = ["read_test_contexts", "function_spans",
+__all__ = ["named_test", "read_test_contexts", "measured_modules", "function_spans",
            "boundary_test_attribution", "test_attribution"]
