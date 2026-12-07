@@ -172,6 +172,7 @@
       "detail": {
         "failure_paths_total": 1,
         "failure_paths_covered": 0,
+        "failure_paths_unmeasurable": 0,
         "failure_path_coverage_pct": 0.0,
         "boundaries_unprotected": 0,
         "uncovered_sample": ["shop.api.handle_checkout"],
@@ -224,6 +225,7 @@
   "failure_path_coverage_pct": 0.0,
   "failure_paths_total": 1,
   "failure_paths_covered": 0,
+  "failure_paths_unmeasurable": 0,
   "boundaries_unprotected": 0,
   "app_factories_total": 0,
   "app_factories_executed": null,

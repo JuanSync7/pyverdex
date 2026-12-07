@@ -24,7 +24,8 @@ const base: Report = {
   boundary_realness_pct: null,
   failure_path_coverage_pct: null,
   failure_paths_total: 0,
-  failure_paths_covered: 0,
+  failure_paths_covered: null,
+  failure_paths_unmeasurable: null,
   boundaries_unprotected: 0,
   app_factories_total: 0,
   app_factories_executed: null,
@@ -114,6 +115,18 @@ describe("failurePathLabel", () => {
     expect(
       failurePathLabel({ ...base, failure_paths_total: 4, failure_path_coverage_pct: null }),
     ).toBe("fail-paths 4 mapped");
+  });
+
+  it("puts the measured denominator beside the percentage", () => {
+    expect(
+      failurePathLabel({
+        ...base,
+        failure_paths_total: 2,
+        failure_paths_covered: 1,
+        failure_paths_unmeasurable: 1,
+        failure_path_coverage_pct: 100,
+      }),
+    ).toBe("fail-paths 100% (1/1, 1 not measurable)");
   });
 
   it("omits the unprotected count when zero", () => {

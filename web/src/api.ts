@@ -66,7 +66,8 @@ export interface Report {
   // executed under some test; unprotected = no error handling at all.
   failure_path_coverage_pct: number | null;
   failure_paths_total: number;
-  failure_paths_covered: number;
+  failure_paths_covered: number | null;
+  failure_paths_unmeasurable: number | null;
   boundaries_unprotected: number;
   // boot smoke: composition-root factories executed by tests (null = no data)
   app_factories_total: number;
@@ -114,7 +115,10 @@ export function failurePathLabel(r: Report): string | null {
   if (r.failure_path_coverage_pct === null) {
     return `fail-paths ${r.failure_paths_total} mapped${unprot}`;
   }
-  return `fail-paths ${r.failure_path_coverage_pct}% (${r.failure_paths_covered}/${r.failure_paths_total}${unprot})`;
+  // the fraction has the percentage's denominator: boundaries that could be measured
+  const unmeasurable = r.failure_paths_unmeasurable ?? 0;
+  const notMeasurable = unmeasurable > 0 ? `, ${unmeasurable} not measurable` : "";
+  return `fail-paths ${r.failure_path_coverage_pct}% (${r.failure_paths_covered ?? 0}/${r.failure_paths_total - unmeasurable}${notMeasurable}${unprot})`;
 }
 
 // Static-demo build (GitHub Pages): no backend, render a bundled sample report.

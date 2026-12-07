@@ -410,7 +410,10 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
     # --- failure-path coverage: are boundary except-handlers exercised? --------
     fp = state.get("failure_path_report") or {}
     failure_paths_total = 0
-    failure_paths_covered = 0
+    # None until measured: "no test forced one" is a finding, "not measured"
+    # is not, and a 0 would read as the finding
+    failure_paths_covered: int | None = None
+    failure_paths_unmeasurable: int | None = None
     boundaries_unprotected = 0
     failure_path_pct: float | None = None
     if fp:
@@ -420,6 +423,8 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
         unprotected_sample = [f"{u['module']}.{u['function_name']}"
                               for u in fp.get("unprotected", [])[:10]]
         if fp.get("have_coverage") and not failure_paths_total:
+            failure_paths_covered = 0
+            failure_paths_unmeasurable = 0
             if boundaries_unprotected:
                 # measured, but no boundary has a handler: no ratio to take,
                 # the worklist of unprotected boundaries is the whole signal
@@ -441,6 +446,7 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
                 b.get("covered") is not None for b in fp_bnds):
             # handled boundaries exist but none has a line that can be
             # measured: unknown, never a measured zero
+            failure_paths_unmeasurable = failure_paths_total
             dims.append(DimensionRollup(
                 name="failure-path",
                 status=DimensionStatus.not_run,
@@ -458,9 +464,10 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
             failure_paths_covered = int(fp.get("covered") or 0)
             fp_unknown = [b for b in fp_bnds if b.get("covered") is None]
             # the ratio is over what could be measured
+            failure_paths_unmeasurable = len(fp_unknown)
+            fp_measurable = failure_paths_total - failure_paths_unmeasurable
             failure_path_pct = round(
-                failure_paths_covered
-                / (failure_paths_total - len(fp_unknown)) * 100.0, 2)
+                failure_paths_covered / fp_measurable * 100.0, 2)
             unhit = [b for b in fp_bnds if b.get("covered") is False]
             dims.append(DimensionRollup(
                 name="failure-path",
@@ -468,9 +475,13 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
                 status=(DimensionStatus.passed
                         if failure_paths_covered == failure_paths_total
                         else DimensionStatus.warn),
-                headline=(f"{failure_path_pct}% of handled boundaries have an "
+                # the fraction has the percentage's denominator: with one
+                # of two unmeasurable, "100% (1/2)" contradicts itself
+                headline=(f"{failure_path_pct}% of "
+                          + ("measurable " if fp_unknown else "")
+                          + "handled boundaries have an "
                           f"exercised failure path ({failure_paths_covered}/"
-                          f"{failure_paths_total})"
+                          f"{fp_measurable})"
                           + (f"; {len(fp_unknown)} not measurable"
                              if fp_unknown else "")
                           + (f"; {boundaries_unprotected} boundaries unprotected"
@@ -480,6 +491,7 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
                                             for b in fp_unknown[:10]],
                     "failure_paths_total": failure_paths_total,
                     "failure_paths_covered": failure_paths_covered,
+                    "failure_paths_unmeasurable": failure_paths_unmeasurable,
                     "failure_path_coverage_pct": failure_path_pct,
                     "boundaries_unprotected": boundaries_unprotected,
                     # worklists: force these exception paths next / add handling
@@ -656,6 +668,7 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
         failure_path_coverage_pct=failure_path_pct,
         failure_paths_total=failure_paths_total,
         failure_paths_covered=failure_paths_covered,
+        failure_paths_unmeasurable=failure_paths_unmeasurable,
         boundaries_unprotected=boundaries_unprotected,
         app_factories_total=app_factories_total,
         app_factories_executed=app_factories_executed,

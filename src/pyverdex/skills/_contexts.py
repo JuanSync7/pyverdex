@@ -9,7 +9,7 @@ reads the attribution back and joins it onto detected boundaries:
 
 - :func:`read_test_contexts` — ``{module: {line: {test labels}}}`` straight
   from ``CoverageData.contexts_by_lineno``; ``None`` when the DB is missing or
-  context-free (drives graceful fallback to Phase G behaviour).
+  names no test (drives graceful fallback to Phase G behaviour).
 - :func:`function_spans` — every function/method's line span(s) via a
   stdlib-ast pass (boundary records only carry a start line, and branch_map
   presence isn't guaranteed).
@@ -33,6 +33,25 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ._edges import _module_name
+from ._lines import read_source
+
+
+def is_test_label(label: str) -> bool:
+    """Whether a coverage context label names a test.
+
+    ``dynamic_context = test_function`` labels a line with the qualified name
+    of the test that ran it (``test_api.test_boot``, ``pkg.Case.runTest``).
+    A target's own static ``[run] context = ci`` labels every line of the run
+    and names no test; with both set the label is ``ci|test_api.test_boot``.
+    So a label names a test when one ``|`` part is a qualified name whose last
+    component starts with ``test`` or is ``runTest``."""
+    for part in label.split("|"):
+        # a parametrized id may hold dots: test_a[1.5] is still test_a
+        pieces = part.split("[", 1)[0].replace("::", ".").split(".")
+        if len(pieces) > 1 and (pieces[-1].startswith("test")
+                                or pieces[-1] == "runTest"):
+            return True
+    return False
 
 
 def read_test_contexts(
@@ -55,9 +74,10 @@ def read_test_contexts(
     data = cov.get_data()
     if not data.measured_files():
         return None
-    # A context-free DB (toggle off / old run) reports only the "" context —
-    # that is "no attribution available", not "no test covered anything".
-    if not any(c for c in data.measured_contexts()):
+    # A DB with no test label (toggle off / old run) holds only "" and, when
+    # the target sets one, its static label — that is "no attribution
+    # available", not "no test covered anything" and not "a test ran it".
+    if not any(is_test_label(c) for c in data.measured_contexts()):
         return None
     src = Path(source_root).resolve()
     result: dict[str, dict[int, set[str]]] = {}
@@ -71,7 +91,8 @@ def read_test_contexts(
             continue
         by_line: dict[int, set[str]] = {}
         for line, ctxs in data.contexts_by_lineno(fpath).items():
-            labelled = {c for c in ctxs if c}  # drop import-time "" context
+            # drop what no test ran: import-time "" and static-only labels
+            labelled = {c for c in ctxs if is_test_label(c)}
             if labelled:
                 by_line[line] = labelled
         if by_line:
@@ -124,7 +145,7 @@ def function_spans(source_root: Path) -> dict[tuple[str, str], list[tuple[int, i
     root = Path(source_root)
     for py in sorted(root.rglob("*.py")):
         try:
-            tree = ast.parse(py.read_text(encoding="utf-8"), filename=str(py))
+            tree = ast.parse(read_source(py), filename=str(py))
         except (SyntaxError, OSError, ValueError):
             continue
         mod = _module_name(py, root)
@@ -184,5 +205,5 @@ def test_attribution(
             "tests_seen": len(all_tests)}
 
 
-__all__ = ["read_test_contexts", "measured_modules", "function_spans",
+__all__ = ["is_test_label", "read_test_contexts", "measured_modules", "function_spans",
            "boundary_test_attribution", "test_attribution"]

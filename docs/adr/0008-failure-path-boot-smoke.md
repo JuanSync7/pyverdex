@@ -112,7 +112,7 @@ the exception*.
    coverage data — mapped is not measured, never fake zeros) and
    ``boot (composition root)`` (warn on unexecuted factories; absent when
    none detected). Fields: ``failure_path_coverage_pct``,
-   ``failure_paths_total/covered``, ``boundaries_unprotected``,
+   ``failure_paths_total/covered/unmeasurable``, ``boundaries_unprotected``,
    ``app_factories_total/executed`` (executed None without data). Toggles
    ``audit.failure_paths`` / ``audit.boot_smoke`` (default on).
 

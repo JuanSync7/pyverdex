@@ -28,10 +28,21 @@ from __future__ import annotations
 
 import ast
 import dis
+import tokenize
 import warnings
 from dataclasses import dataclass
+from pathlib import Path
 from types import CodeType
 from typing import Iterator, Optional
+
+
+def read_source(path: Path) -> str:
+    """A source file's text, decoded the way the interpreter decodes it: a
+    byte order mark is dropped and a ``# coding:`` line is honoured. Reading
+    as plain UTF-8 fails on both, and a file that fails to read is a file
+    silently missing from the map."""
+    with tokenize.open(path) as handle:
+        return handle.read()
 
 
 @dataclass(frozen=True)

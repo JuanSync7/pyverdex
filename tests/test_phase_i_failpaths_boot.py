@@ -322,8 +322,20 @@ def test_audit_populates_failure_and_boot_reports(tmp_path):
 
 
 def test_audit_toggles_off_skip_both(tmp_path):
+    """The project has a handled boundary AND a factory, and the same project
+    fills both reports with the toggles on: so None below is the toggles'
+    doing, not an empty project's."""
     root = _fail_project(tmp_path, force_failure=True)
+    (root / "src" / "svc" / "wiring.py").write_text(
+        "def create_app():\n    return {'wired': True}\n", encoding="utf-8")
+    (root / "tests" / "test_boot.py").write_text(
+        "from svc.wiring import create_app\n\n"
+        "def test_boot():\n    assert create_app()['wired']\n", encoding="utf-8")
     cfg = _audit_cfg(root)
+    on = build_audit_graph(cfg).invoke(_audit_state(cfg))
+    assert on["failure_path_report"]["total"] == 1
+    assert on["boot_report"]["total"] == 1
+
     cfg.audit.failure_paths = False
     cfg.audit.boot_smoke = False
     out = build_audit_graph(cfg).invoke(_audit_state(cfg))
@@ -373,7 +385,8 @@ def test_builder_failure_path_not_run_without_coverage():
     })
     report = build_unified_report(state, Config())
     assert report.failure_path_coverage_pct is None  # mapped != measured
-    assert report.failure_paths_covered == 0
+    assert report.failure_paths_covered is None  # unknown, not a zero
+    assert report.failure_paths_unmeasurable is None
     dim = next(d for d in report.dimensions if d.name == "failure-path")
     assert dim.status is DimensionStatus.not_run
 
@@ -698,8 +711,12 @@ def test_builder_failure_path_unmeasurable_boundary_is_not_a_measured_zero():
         "unprotected_total": 0, "unprotected": [], "boundaries": [unknown, hit]})
     report = build_unified_report(state, Config())
     assert report.failure_path_coverage_pct == 100.0  # 1 of 1 measurable
+    assert report.failure_paths_unmeasurable == 1
     dim = next(d for d in report.dimensions if d.name == "failure-path")
     assert dim.status is DimensionStatus.warn  # one could not be measured
+    # the fraction beside the percentage has the percentage's denominator
+    assert "100.0% of measurable handled boundaries" in dim.headline
+    assert "(1/1)" in dim.headline and "1 not measurable" in dim.headline
     assert dim.detail["uncovered_sample"] == []
     assert dim.detail["unmeasurable_sample"] == ["m.inline"]
 
@@ -821,3 +838,81 @@ def test_module_no_test_imports_is_still_a_measured_zero(tmp_path):
     assert br["have_coverage"] and br["factories"][0]["executed"] is False
     report = _failpaths.failure_path_report(root, root / "src", _BND)
     assert report["boundaries"][0]["covered"] is False
+
+
+# --- fourth review round ------------------------------------------------------
+
+_AT_IMPORT_SRC = ("def create_app():\n    return {}\n\n\n"
+                  "def f():\n"
+                  "    try:\n"
+                  "        return {}['k']\n"
+                  "    except KeyError:\n"
+                  "        return None\n\n\n"
+                  "app = create_app()\nAT_IMPORT = f()\n\n\n"
+                  "def other():\n    return 1\n")
+
+
+def test_static_label_without_per_test_contexts_is_not_measured(tmp_path):
+    """Per-test contexts off and the target stamps its own static label: every
+    line that ran carries 'ci', which names no test. Nothing was measured."""
+    root = _mini_project(tmp_path, _AT_IMPORT_SRC, _USES_OTHER)
+    (root / ".coveragerc").write_text("[run]\ncontext = ci\n", encoding="utf-8")
+    adapters.collect_coverage(root, root / "src", root / "tests",
+                              dynamic_contexts=False)
+    br = _boot.boot_report(root, root / "src")
+    assert br["total"] == 1
+    assert br["have_coverage"] is False and br["executed"] is None
+    assert br["factories"][0]["executed"] is None
+    assert br["factories"][0]["tests"] == []
+    report = _failpaths.failure_path_report(root, root / "src", _BND)
+    assert report["total"] == 1
+    assert report["have_coverage"] is False and report["covered"] is None
+    assert report["boundaries"][0]["forcing_tests"] == []
+
+
+def test_test_labels_are_told_from_static_labels():
+    from pyverdex.skills._contexts import is_test_label
+    assert is_test_label("test_api.test_boot")
+    assert is_test_label("pkg.test_mod.TestThing.test_it")
+    assert is_test_label("ci|test_api.test_boot")
+    assert is_test_label("tests/test_api.py::test_boot|run")
+    assert is_test_label("tests/test_api.py::test_ratio[1.5]|run")
+    assert is_test_label("case.MyCase.runTest")
+    assert not is_test_label("ci")
+    assert not is_test_label("")
+    assert not is_test_label("nightly|linux")
+
+
+def _encoded_project(tmp_path: Path, raw: bytes) -> Path:
+    pkg = tmp_path / "src" / "svc"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
+    (pkg / "mod.py").write_bytes(raw)
+    return tmp_path
+
+
+_ENC_SRC = ("def create_app():\n    return {}\n\n\n"
+            "def f():\n"
+            "    try:\n"
+            "        return {}['k']\n"
+            "    except KeyError:\n"
+            "        return 'caf\xe9'\n")
+
+
+def test_source_with_a_byte_order_mark_is_still_mapped(tmp_path):
+    root = _encoded_project(tmp_path, b"\xef\xbb\xbf" + _ENC_SRC.encode("utf-8"))
+    assert [f["function_name"] for f in
+            _detect.detect_app_factories(root / "src")] == ["create_app"]
+    handlers = _failpaths.boundary_handlers(root / "src", _BND)
+    assert len(handlers[("svc.mod", "f")]) == 1
+    from pyverdex.skills._contexts import function_spans
+    assert ("svc.mod", "f") in function_spans(root / "src")
+
+
+def test_source_in_a_declared_encoding_is_still_mapped(tmp_path):
+    raw = ("# coding: latin-1\n" + _ENC_SRC).encode("latin-1")
+    root = _encoded_project(tmp_path, raw)
+    assert [f["function_name"] for f in
+            _detect.detect_app_factories(root / "src")] == ["create_app"]
+    handlers = _failpaths.boundary_handlers(root / "src", _BND)
+    assert len(handlers[("svc.mod", "f")]) == 1

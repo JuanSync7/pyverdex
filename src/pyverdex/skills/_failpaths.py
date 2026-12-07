@@ -42,7 +42,7 @@ from typing import Any, Optional
 from ._contexts import measured_modules, read_test_contexts
 from ._detect import _module_file
 from ._edges import _executed_lines_by_module
-from ._lines import Anchors, ModuleCode, judge
+from ._lines import Anchors, ModuleCode, judge, read_source
 
 # Cap worklists embedded in state/report (same rationale as _edges._UNCOVERED_CAP)
 _SAMPLE_CAP = 50
@@ -102,7 +102,7 @@ def boundary_handlers(
         if module not in parsed:
             path = _module_file(Path(source_root), module)
             try:
-                source = path.read_text(encoding="utf-8") if path else None
+                source = read_source(path) if path else None
                 parsed[module] = ((ast.parse(source), ModuleCode(source))
                                   if source is not None else None)
             except (SyntaxError, OSError, ValueError):

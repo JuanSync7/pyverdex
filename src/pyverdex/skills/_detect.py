@@ -190,7 +190,7 @@ def detect_app_factories(source_root: Path) -> list[dict]:
     wiring that a test must deliberately call — are detected here (ADR 0008).
     """
     from ._edges import _module_name
-    from ._lines import ModuleCode
+    from ._lines import ModuleCode, read_source
 
     factories: list[dict] = []
     root = Path(source_root)
@@ -198,7 +198,7 @@ def detect_app_factories(source_root: Path) -> list[dict]:
         if _VENDORED_DIRS.intersection(py.relative_to(root).parts):
             continue
         try:
-            source = py.read_text(encoding="utf-8")
+            source = read_source(py)
             tree = ast.parse(source, filename=str(py))
         except (SyntaxError, OSError, ValueError):
             continue

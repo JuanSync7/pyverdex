@@ -333,7 +333,11 @@ class UnifiedCoverageReport(BaseModel):
     # pct None when unmeasured (no .coverage) — mapped is not measured.
     failure_path_coverage_pct: Optional[float] = None
     failure_paths_total: int = 0
-    failure_paths_covered: int = 0
+    # None = not measured (unknown), never a fake zero
+    failure_paths_covered: Optional[int] = None
+    # handled boundaries with no line a test run can prove; the percentage
+    # is over failure_paths_total minus this
+    failure_paths_unmeasurable: Optional[int] = None
     boundaries_unprotected: int = 0
     # boot smoke (Phase I): composition-root factories executed by any test.
     # executed None (not 0) when there is no coverage data.
