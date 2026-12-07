@@ -191,16 +191,32 @@ def _fast_flakiness(monkeypatch):
     monkeypatch.setattr(adapters, "run_flakiness", _stable)
 
 
-@pytest.fixture
-def sample_root() -> Path:
-    return SAMPLE
+def _copy_sample(dest: Path) -> Path:
+    """A private copy of the tracked example project. A run writes into the
+    project it audits (`.coverage`, the coverage rcfile, `project/`), so a
+    test that runs one gets a copy and the tracked tree stays as it was."""
+    import shutil
+
+    shutil.copytree(
+        SAMPLE,
+        dest,
+        ignore=shutil.ignore_patterns(
+            ".coverage", "project", "__pycache__", ".pyverdex-covrc-*", ".pytest_cache"
+        ),
+    )
+    return dest
 
 
 @pytest.fixture
-def deterministic_cfg(tmp_path) -> Config:
+def sample_root(tmp_path) -> Path:
+    return _copy_sample(tmp_path / "sample_project")
+
+
+@pytest.fixture
+def deterministic_cfg(tmp_path, sample_root) -> Config:
     """lint + audit + report only, all gates auto (no LLM, no interrupts)."""
     cfg = Config()
-    cfg.project_root = str(SAMPLE)
+    cfg.project_root = str(sample_root)
     cfg.paths.source_root = "src"
     cfg.paths.test_root = "tests"
     cfg.paths.report_dir = str(tmp_path / "report")
@@ -215,10 +231,10 @@ def deterministic_cfg(tmp_path) -> Config:
 
 
 @pytest.fixture
-def gated_eval_cfg(tmp_path) -> Config:
+def gated_eval_cfg(tmp_path, sample_root) -> Config:
     """audit + (gated) evaluate + report — exercises the HITL interrupt."""
     cfg = Config()
-    cfg.project_root = str(SAMPLE)
+    cfg.project_root = str(sample_root)
     cfg.paths.source_root = "src"
     cfg.paths.test_root = "tests"
     cfg.paths.report_dir = str(tmp_path / "report")

@@ -26,9 +26,9 @@ REPO = Path(__file__).resolve().parents[1]
 SAMPLE = str(REPO / "examples" / "sample_project")
 
 
-def _auothed():
+def _auothed(project: str = SAMPLE):
     """A client whose default headers carry the per-process token."""
-    c = TestClient(create_app(default_project=SAMPLE, allowed_hosts=["testserver"]))
+    c = TestClient(create_app(default_project=project, allowed_hosts=["testserver"]))
     token = c.get("/api/session").json()["token"]
     c.headers.update({"X-Pyverdex-Token": token})
     return c, token
@@ -104,9 +104,10 @@ def test_file_read_is_sandboxed_to_approved_roots():
     assert unapproved.status_code == 403
 
 
-def test_run_endpoint_produces_report():
-    c, _ = _auothed()
-    rid = c.post("/api/run", json={"path": SAMPLE, "apply": False}).json()["run_id"]
+def test_run_endpoint_produces_report(sample_root):
+    # a run writes into the project it audits, so it gets a copy
+    c, _ = _auothed(str(sample_root))
+    rid = c.post("/api/run", json={"path": str(sample_root), "apply": False}).json()["run_id"]
     snap = {}
     for _ in range(80):
         snap = c.get(f"/api/runs/{rid}").json()

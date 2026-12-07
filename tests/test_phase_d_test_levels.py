@@ -104,8 +104,8 @@ def test_apply_levels_unions_and_preserves_gate():
 # --- --level threading through the CLI loader ------------------------------
 
 
-def test_load_config_level_narrows_stages():
-    cfg = _load_config(None, str(SAMPLE), None, None, level="smoke")
+def test_load_config_level_narrows_stages(sample_root):
+    cfg = _load_config(None, str(sample_root), None, None, level="smoke")
     assert _enabled(cfg) == {"audit", "report"}
 
 
@@ -114,8 +114,8 @@ def test_load_config_bad_level_raises_bad_parameter():
         _load_config(None, str(SAMPLE), None, None, level="nope")
 
 
-def test_load_config_no_level_runs_all_stages():
-    cfg = _load_config(None, str(SAMPLE), None, None)
+def test_load_config_no_level_runs_all_stages(sample_root):
+    cfg = _load_config(None, str(sample_root), None, None)
     assert cfg.is_enabled(StageName.lint) and cfg.is_enabled(StageName.integrate)
 
 
@@ -193,22 +193,23 @@ def _audit_state(cfg: Config) -> dict:
     }
 
 
-def _sample_cfg() -> Config:
+def _sample_cfg(root: Path) -> Config:
     cfg = Config()
-    cfg.project_root = str(SAMPLE)
+    cfg.project_root = str(root)
     cfg.paths.source_root = "src"
     cfg.paths.test_root = "tests"
     return cfg
 
 
-def test_audit_populates_smoke_report():
-    out = build_audit_graph(_sample_cfg()).invoke(_audit_state(_sample_cfg()))
+def test_audit_populates_smoke_report(sample_root):
+    cfg = _sample_cfg(sample_root)
+    out = build_audit_graph(cfg).invoke(_audit_state(cfg))
     assert "smoke_report" in out
     assert out["smoke_report"]["imported"] == out["smoke_report"]["total"] > 0
 
 
-def test_audit_import_smoke_toggle_off():
-    cfg = _sample_cfg()
+def test_audit_import_smoke_toggle_off(sample_root):
+    cfg = _sample_cfg(sample_root)
     cfg.audit.import_smoke = False
     out = build_audit_graph(cfg).invoke(_audit_state(cfg))
     assert "smoke_report" not in out

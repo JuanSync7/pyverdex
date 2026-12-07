@@ -68,14 +68,14 @@ def test_classify_negative_and_zero():
 # --- --apply flag wiring ---------------------------------------------------
 
 
-def test_apply_flag_closes_both_loops():
-    cfg = _load_config(None, str(SAMPLE), None, None, apply=True)
+def test_apply_flag_closes_both_loops(sample_root):
+    cfg = _load_config(None, str(sample_root), None, None, apply=True)
     assert cfg.generate.apply is True
     assert cfg.integrate.apply is True
 
 
-def test_no_apply_flag_stays_propose_only():
-    cfg = _load_config(None, str(SAMPLE), None, None, apply=False)
+def test_no_apply_flag_stays_propose_only(sample_root):
+    cfg = _load_config(None, str(sample_root), None, None, apply=False)
     assert cfg.generate.apply is False
     assert cfg.integrate.apply is False
 
