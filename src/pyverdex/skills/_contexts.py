@@ -32,26 +32,26 @@ import ast
 from pathlib import Path
 from typing import Any, Optional
 
+from ..tools import adapters
 from ._edges import _module_name
 from ._lines import read_source
 
 
-def is_test_label(label: str) -> bool:
-    """Whether a coverage context label names a test.
+def named_test(label: str, static: str) -> str:
+    """The part of a coverage context label that names a test; ``""`` when
+    none does.
 
-    ``dynamic_context = test_function`` labels a line with the qualified name
-    of the test that ran it (``test_api.test_boot``, ``pkg.Case.runTest``).
-    A target's own static ``[run] context = ci`` labels every line of the run
-    and names no test; with both set the label is ``ci|test_api.test_boot``.
-    So a label names a test when one ``|`` part is a qualified name whose last
-    component starts with ``test`` or is ``runTest``."""
-    for part in label.split("|"):
-        # a parametrized id may hold dots: test_a[1.5] is still test_a
-        pieces = part.split("[", 1)[0].replace("::", ".").split(".")
-        if len(pieces) > 1 and (pieces[-1].startswith("test")
-                                or pieces[-1] == "runTest"):
-            return True
-    return False
+    A static label (the target's ``[run] context = ci``) is stamped on every
+    line of a run and names no test, whatever it is spelled like; with a
+    per-test label too, coverage joins them as ``ci|test_api.test_boot``. So
+    the target's static label is taken off by value and what is left is the
+    test. Judging by spelling instead would credit a static ``ci.test`` and
+    drop a test the target collects under its own naming rule."""
+    if static and label == static:
+        return ""
+    if static and label.startswith(static + "|"):
+        return label[len(static) + 1:]
+    return label
 
 
 def read_test_contexts(
@@ -77,7 +77,8 @@ def read_test_contexts(
     # A DB with no test label (toggle off / old run) holds only "" and, when
     # the target sets one, its static label — that is "no attribution
     # available", not "no test covered anything" and not "a test ran it".
-    if not any(is_test_label(c) for c in data.measured_contexts()):
+    static = adapters.target_static_context(Path(project_root))
+    if not any(named_test(c, static) for c in data.measured_contexts()):
         return None
     src = Path(source_root).resolve()
     result: dict[str, dict[int, set[str]]] = {}
@@ -92,7 +93,7 @@ def read_test_contexts(
         by_line: dict[int, set[str]] = {}
         for line, ctxs in data.contexts_by_lineno(fpath).items():
             # drop what no test ran: import-time "" and static-only labels
-            labelled = {c for c in ctxs if is_test_label(c)}
+            labelled = {t for t in (named_test(c, static) for c in ctxs) if t}
             if labelled:
                 by_line[line] = labelled
         if by_line:
@@ -205,5 +206,5 @@ def test_attribution(
             "tests_seen": len(all_tests)}
 
 
-__all__ = ["is_test_label", "read_test_contexts", "measured_modules", "function_spans",
+__all__ = ["named_test", "read_test_contexts", "measured_modules", "function_spans",
            "boundary_test_attribution", "test_attribution"]

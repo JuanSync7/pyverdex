@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from pyverdex.config import Config
 from pyverdex.models import DimensionStatus
 from pyverdex.report.builder import build_unified_report
@@ -852,13 +854,25 @@ _AT_IMPORT_SRC = ("def create_app():\n    return {}\n\n\n"
                   "def other():\n    return 1\n")
 
 
-def test_static_label_without_per_test_contexts_is_not_measured(tmp_path):
+@pytest.mark.parametrize("static", ["ci", "ci.test"])
+def test_static_label_without_per_test_contexts_is_not_measured(tmp_path, static):
     """Per-test contexts off and the target stamps its own static label: every
-    line that ran carries 'ci', which names no test. Nothing was measured."""
+    line that ran carries it, and it names no test however it is spelled.
+    Nothing was measured."""
     root = _mini_project(tmp_path, _AT_IMPORT_SRC, _USES_OTHER)
-    (root / ".coveragerc").write_text("[run]\ncontext = ci\n", encoding="utf-8")
+    (root / ".coveragerc").write_text(f"[run]\ncontext = {static}\n",
+                                      encoding="utf-8")
     adapters.collect_coverage(root, root / "src", root / "tests",
                               dynamic_contexts=False)
+    _assert_nothing_measured(root, static)
+
+
+def _assert_nothing_measured(root: Path, static: str) -> None:
+    import coverage
+    data = coverage.CoverageData(basename=str(root / ".coverage"))
+    data.read()
+    # control: the static label really is on the recorded lines
+    assert static in data.measured_contexts()
     br = _boot.boot_report(root, root / "src")
     assert br["total"] == 1
     assert br["have_coverage"] is False and br["executed"] is None
@@ -870,17 +884,24 @@ def test_static_label_without_per_test_contexts_is_not_measured(tmp_path):
     assert report["boundaries"][0]["forcing_tests"] == []
 
 
-def test_test_labels_are_told_from_static_labels():
-    from pyverdex.skills._contexts import is_test_label
-    assert is_test_label("test_api.test_boot")
-    assert is_test_label("pkg.test_mod.TestThing.test_it")
-    assert is_test_label("ci|test_api.test_boot")
-    assert is_test_label("tests/test_api.py::test_boot|run")
-    assert is_test_label("tests/test_api.py::test_ratio[1.5]|run")
-    assert is_test_label("case.MyCase.runTest")
-    assert not is_test_label("ci")
-    assert not is_test_label("")
-    assert not is_test_label("nightly|linux")
+def test_a_label_names_a_test_once_the_static_label_is_removed():
+    from pyverdex.skills._contexts import named_test
+    assert named_test("test_api.test_boot", "") == "test_api.test_boot"
+    assert named_test("ci|test_api.test_boot", "ci") == "test_api.test_boot"
+    # a static label spelled like a test is still the static label
+    assert named_test("ci.test", "ci.test") == ""
+    assert named_test("ci", "ci") == ""
+    assert named_test("", "ci") == ""
+    assert named_test("", "") == ""
+    # a test the target collects under its own naming rule is still a test
+    assert (named_test("tests/test_mod.py::check_boot|run", "ci")
+            == "tests/test_mod.py::check_boot|run")
+
+
+def test_the_target_static_label_is_read_from_its_config(tmp_path):
+    assert adapters.target_static_context(tmp_path) == ""
+    (tmp_path / ".coveragerc").write_text("[run]\ncontext = ci\n", encoding="utf-8")
+    assert adapters.target_static_context(tmp_path) == "ci"
 
 
 def _encoded_project(tmp_path: Path, raw: bytes) -> Path:
