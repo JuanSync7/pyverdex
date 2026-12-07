@@ -1,6 +1,7 @@
 ---
 title: Architecture
 kind: doc
+form: explanation
 layer: cross-cutting
 status: stable
 owner: Juan.Kok

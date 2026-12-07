@@ -110,6 +110,7 @@ export function renderStepsMarkdown(variant: StepsDocVariant = "doc"): string {
   return `---
 title: The seven steps${isCopy ? " (the copy the web app offers for download)" : ""}
 kind: doc
+form: explanation
 layer: n/a
 status: stable
 owner: Juan.Kok

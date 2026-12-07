@@ -1,6 +1,7 @@
 ---
 title: The seven steps (the copy the web app offers for download)
 kind: doc
+form: explanation
 layer: n/a
 status: stable
 owner: Juan.Kok
