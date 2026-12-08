@@ -154,7 +154,10 @@ def build_function_edges(source_root: Path) -> list[dict[str, Any]]:
         except (SyntaxError, OSError, ValueError):
             continue
         mod = _module_name(py, source_root)
-        parsed[mod] = (tree, _build_import_map(tree, mod, is_init=py.name == "__init__.py"))
+        parsed[mod] = (
+            tree,
+            _build_import_map(tree, mod, is_init=py.name == "__init__.py"),
+        )
         for n in tree.body:
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 known.add((mod, n.name))
