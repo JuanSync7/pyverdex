@@ -40,7 +40,7 @@ be confident in code an agent implemented.
 **S0 — A baseline.** Nothing has run in this checkout. Sync the tools the
 existing way (into the ignored folder) and run `make verify` on the batch
 farm inside the isolation wrapper (the suite runs the real mutation tool).
-Record the result. Land or park PR #15: it changes the files S1 to S4 change.
+Record the result. PR #15 is landed: it changed the files S1 to S4 change.
 This needs no open decision.
 
 **S0b — The tools' one home (R17, R23).** Move the ten tools, byte for
@@ -99,7 +99,7 @@ name, and `__init__` collapsed to its package), which the merged boundary and
 per-test joins on main also use, so one function's lines can be credited to
 another; recording which functions a test entered, keyed by file and
 position, in place of inferring it from recorded lines (it would replace the
-line rule PR #15 is parked on). **Frozen:** new judgment-loop features until S1
+line rule PR #15 merged with). **Frozen:** new judgment-loop features until S1
 to S4 land (ADR P4).
 
 ## Done
@@ -110,15 +110,24 @@ to S4 land (ADR P4).
   run** (no `node_modules`, and the target passes by skipping). So
   `make verify` is red on main. PR #15's branch gives the same four results
   (pytest exit 0; its test count was not captured), so it adds no failure.
-- **PR #15 parked as a draft, not merged.** Four independent review rounds
-  each failed it for a false pass or a false zero in its two measurements.
-  The fixes on its branch closed the first three rounds: the lines that count
-  are read from the compiler's line tables, each handler or factory reads
-  ran, did not run or unknown, and a test checks the rule against a real
-  tracer. Three findings from the fourth round are open: a generator body a
-  test resumes reads as a measured zero; a function and a method with one
-  name share a key; `m.py` and `m/__init__.py` share a module name. The
-  review stopped at the agreed cap of four rounds.
+- **PR #15 merged.** Its two measurements (failure paths, boot) are on main.
+  Four independent review rounds each failed it for a false pass or a false
+  zero; the fixes closed the first three: the lines that count are read from
+  the compiler's line tables, each handler or factory reads ran, did not run
+  or unknown, and a test checks the rule against a real tracer. A later
+  review's five findings are also closed: a target's own static coverage
+  label is no longer credited as a test, source with a byte order mark or a
+  coding line is read, and an unmeasured count is exported as unknown, not
+  zero. Open, and merged with the owner's agreement:
+  - a generator body a test resumes reads as a measured zero;
+  - a function and a method with one name share a key;
+  - `m.py` and `m/__init__.py` share a module name;
+  - a static label written as an environment reference is compared
+    unexpanded, so with per-test contexts off it is still credited;
+  - a static label spelled exactly like a test's full name removes that
+    test's attribution;
+  - the copied-in boundary detector skips files with a byte order mark or a
+    non-UTF-8 encoding.
 
 - ADR 0009 drafted (status: proposed); rulings R1 to R24 recorded.
 - Read-only audits of both sides: the older test skills against the current
