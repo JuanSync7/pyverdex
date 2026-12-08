@@ -11,7 +11,7 @@ summary: All production source, split by layer.
 id: src-readme
 created: 2026-06-17
 updated: 2026-12-08
-visibility: internal
+visibility: public
 canonical: true
 ---
 

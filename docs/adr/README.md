@@ -12,7 +12,7 @@ summary: Where a decision is recorded. This directory is the project's own ADR s
 id: docs-adr-readme
 created: 2026-10-07
 updated: 2026-12-08
-visibility: internal
+visibility: public
 canonical: true
 ---
 

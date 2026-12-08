@@ -12,7 +12,7 @@ summary: Documentation organized by purpose and audience, not by source file.
 id: docs-readme
 created: 2026-06-17
 updated: 2026-12-08
-visibility: internal
+visibility: public
 canonical: true
 ---
 

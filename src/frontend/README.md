@@ -11,7 +11,7 @@ summary: UI / client code. Two reference apps; generation keeps the one you choo
 id: src-frontend-readme
 created: 2026-06-17
 updated: 2026-12-08
-visibility: internal
+visibility: public
 canonical: true
 ---
 
