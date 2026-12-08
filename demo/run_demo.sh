@@ -8,6 +8,8 @@
 #
 #   ./demo/run_demo.sh            # http://127.0.0.1:8000
 #   PORT=9000 ./demo/run_demo.sh
+[ "${KEEL_CHILD_ENV-}" = "$$" ] || exec python3 "$(dirname "$0")/../scripts/child_exec.py" "$0" "$@"
+. "$(dirname "$0")/../scripts/exit_codes.sh"
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -36,4 +38,6 @@ if [ ! -f src/pyverdex/server/dist/index.html ]; then
 fi
 
 echo "[pyverdex demo] → http://$HOST:$PORT   (project: demo/sample_app)"
-exec uv run pyverdex serve demo/sample_app --host "$HOST" --port "$PORT"
+status=0
+uv run pyverdex serve demo/sample_app --host "$HOST" --port "$PORT" || status=$?
+exit_passthrough "$status"

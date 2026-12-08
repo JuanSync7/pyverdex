@@ -12,17 +12,19 @@
 #   PYVERDEX_JUANSYNC_ROOT=/path/to/juansync-synapse ./scripts/sync-vendor.sh
 #
 # After syncing, `uv run pytest` and `pyverdex run` work against the real tools.
+[ "${KEEL_CHILD_ENV-}" = "$$" ] || exec python3 "$(dirname "$0")/child_exec.py" "$0" "$@"
+. "$(dirname "$0")/exit_codes.sh"
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC="${1:-${PYVERDEX_JUANSYNC_ROOT:-}}"
 if [ -z "$SRC" ]; then
   echo "usage: $0 <juansync-synapse-root>   (or set PYVERDEX_JUANSYNC_ROOT)" >&2
-  exit 2
+  exit "$EXIT_USAGE"
 fi
 # tolerate the doubled-path layout (juansync-synapse/juansync-synapse)
 [ -d "$SRC/src/tools/testing" ] || SRC="$SRC/juansync-synapse"
-[ -d "$SRC/src/tools/testing" ] || { echo "no src/tools/testing under $SRC" >&2; exit 2; }
+[ -d "$SRC/src/tools/testing" ] || { echo "no src/tools/testing under $SRC" >&2; exit "$EXIT_USAGE"; }
 
 DST="$ROOT/src/pyverdex"
 TOOLS="assertion_quality boundary_classifier branch_mapper coverage_analyzer \
