@@ -474,25 +474,44 @@ def _fast_flakiness(monkeypatch):
     monkeypatch.setattr(adapters, "run_flakiness", _stable)
 
 
+# The example project's files, by repository path. tests/integration/
+# test_script_copy.py reads this list as written, so it is kept by hand;
+# _copy_sample refuses a list the tree on disk has moved away from.
+_SAMPLE_FILES = [
+    "examples/sample_project/pytest.ini",
+    "examples/sample_project/src/sample/__init__.py",
+    "examples/sample_project/src/sample/calc.py",
+    "examples/sample_project/tests/test_calc.py",
+]
+# What a run leaves in the project it audits; never part of the example.
+_SAMPLE_LEFTOVERS = {".coverage", "project", "__pycache__", ".pytest_cache"}
+
+
 def _copy_sample(dest: Path) -> Path:
-    """A private copy of the tracked example project. A run writes into the
+    """A private copy of the example project's files under *dest*, at their
+    repository path. -> the copied project's root. A run writes into the
     project it audits (`.coverage`, the coverage rcfile, `project/`), so a
     test that runs one gets a copy and the tracked tree stays as it was."""
-    import shutil
+    import script_copy
 
-    shutil.copytree(
-        SAMPLE,
-        dest,
-        ignore=shutil.ignore_patterns(
-            ".coverage", "project", "__pycache__", ".pyverdex-covrc-*", ".pytest_cache"
-        ),
+    on_disk = sorted(
+        path.relative_to(REPO).as_posix()
+        for path in SAMPLE.rglob("*")
+        if path.is_file()
+        and not _SAMPLE_LEFTOVERS.intersection(path.relative_to(SAMPLE).parts)
+        and not path.name.startswith(".pyverdex-covrc-")
     )
-    return dest
+    assert on_disk == sorted(_SAMPLE_FILES), (
+        "tests/conftest.py _SAMPLE_FILES no longer lists the example project: "
+        "on disk %s" % on_disk
+    )
+    script_copy.copy_with_imports(dest, REPO, _SAMPLE_FILES)
+    return dest / SAMPLE.relative_to(REPO)
 
 
 @pytest.fixture
 def sample_root(tmp_path) -> Path:
-    return _copy_sample(tmp_path / "sample_project")
+    return _copy_sample(tmp_path / "sample_copy")
 
 
 @pytest.fixture

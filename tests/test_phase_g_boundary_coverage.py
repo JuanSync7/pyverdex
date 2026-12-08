@@ -19,7 +19,6 @@ state. These two tests lock the plumbing that join assumes:
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 
 from pyverdex.backends import FakeBackend
@@ -28,10 +27,6 @@ from pyverdex.models import DimensionStatus
 from pyverdex.report.builder import build_unified_report
 from pyverdex.skills.audit import build_audit_graph
 from pyverdex.skills.integrate import build_integrate_graph
-
-REPO = Path(__file__).resolve().parents[1]
-SAMPLE = REPO / "examples" / "sample_project"
-
 
 # --- gap #1: audit really produces boundary_report + log_contract_report ----
 
@@ -155,9 +150,8 @@ def _integrate_cfg(project: Path, tmp_path: Path) -> Config:
     return cfg
 
 
-def test_real_integrate_record_marks_boundary_covered(tmp_path):
-    project = tmp_path / "proj"
-    shutil.copytree(SAMPLE, project)
+def test_real_integrate_record_marks_boundary_covered(tmp_path, sample_root):
+    project = sample_root
     cfg = _integrate_cfg(project, tmp_path)
 
     # real integrate apply: writes the test, green-runs + secret-scans it (flakiness
@@ -204,7 +198,9 @@ def test_real_integrate_record_marks_boundary_covered(tmp_path):
     assert dim.status is DimensionStatus.passed
 
 
-def test_real_integrate_failing_record_does_not_cover_boundary(tmp_path, monkeypatch):
+def test_real_integrate_failing_record_does_not_cover_boundary(
+    tmp_path, monkeypatch, sample_root
+):
     """A written-but-FAILING integration record must NOT count as covered — the
     numerator requires gate=='pass', not merely that a test was written."""
     from pyverdex.tools import adapters
@@ -220,8 +216,7 @@ def test_real_integrate_failing_record_does_not_cover_boundary(tmp_path, monkeyp
             data={"total_runs": 10, "failures": 7, "fail_rate": 0.7, "status": "flaky"},
         ),
     )
-    project = tmp_path / "proj"
-    shutil.copytree(SAMPLE, project)
+    project = sample_root
     cfg = _integrate_cfg(project, tmp_path)
     out = build_integrate_graph(
         cfg, backend=FakeBackend(lambda _p: REAL_INT_TEST)

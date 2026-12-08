@@ -7,15 +7,11 @@ Apply-mode (loop-closure) + backend tests — hermetic, FakeBackend only.
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 
 from pyverdex.backends import FakeBackend, backend_available
 from pyverdex.config import Config, GateMode, StageConfig, StageName
 from pyverdex.graph import build_engine, initial_state
-
-REPO = Path(__file__).resolve().parents[1]
-SAMPLE = REPO / "examples" / "sample_project"
 
 STRONG_TEST = '''\
 """Covers the negative and zero branches of classify."""
@@ -47,9 +43,8 @@ def _apply_cfg(project: Path, tmp_path: Path) -> Config:
     return cfg
 
 
-def test_apply_mode_closes_the_loop(tmp_path):
-    project = tmp_path / "proj"
-    shutil.copytree(SAMPLE, project)
+def test_apply_mode_closes_the_loop(tmp_path, sample_root):
+    project = sample_root
     cfg = _apply_cfg(project, tmp_path)
     fake = FakeBackend(lambda _prompt: STRONG_TEST)
 
@@ -73,9 +68,8 @@ def test_apply_mode_closes_the_loop(tmp_path):
     assert fake.calls == 1  # authored once, no restrengthen needed
 
 
-def test_propose_only_writes_nothing(tmp_path):
-    project = tmp_path / "proj"
-    shutil.copytree(SAMPLE, project)
+def test_propose_only_writes_nothing(tmp_path, sample_root):
+    project = sample_root
     cfg = _apply_cfg(project, tmp_path)
     cfg.generate.apply = False  # propose-only
     fake = FakeBackend(lambda _prompt: STRONG_TEST)
