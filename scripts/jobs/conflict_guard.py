@@ -2,7 +2,7 @@
 title: conflict_guard — a job never runs over a conflicted file it reads
 kind: script
 layer: n/a
-summary: The merge-conflict marker grammar copier's inline update writes, and the guard every `after` migration runs before it imports anything from the project. copier 9.x leaves a file both sides changed with `git merge-file` markers in it, and a job that then imports that module died on a SyntaxError traceback that named neither the file nor the remedy (a project's own edit to scripts/check_structure.py stopped the restamp so, measured on two downstream projects); a job whose module then read a conflicted data file died on a JSON parse error the same way. `conflict_lines` finds each hunk: an opening marker line, then a separator line, then a closing marker line, labels allowed after the outer two and a diff3 base section allowed between, so a lone separator (a Markdown setext underline) and marker characters inside a line are not conflicts. `job_closure` follows `import` and `from ... import` (packages, submodules and relative imports) from an entry file through each module it resolves on a search path under the project root, never into one outside it, scanning each for hunks before parsing it. Each module in that closure may declare the fixed project files it reads in a module-level `PROJECT_READS` tuple of root-relative POSIX literals, and exempt a path literal it never opens in `PROJECT_PATHS_NOT_READ` as (path, reason) pairs; `declared_reads` collects the first by AST, never by import, and raises GuardConfigError, naming the module and line, on a declaration it cannot read. `conflicted_inputs` names each conflicted module and each conflicted declared read with its hunk lines, skipping an absent read; `exit_if_conflicted` writes the job, each file and line, and the command to rerun on stderr in one line built on `REFUSAL` and exits 2, with no traceback, and exits 2 naming the declaration when it cannot check. The exit goes through scripts/exit_codes.py, imported only at that moment; when that file is itself the conflicted one, the line is still written, naming it, and the helper's import error then ends the process with status 1 and a traceback, because no other code may choose an exit status. Under an update a job is run with `--finish-with PYTHON` (`finish_with_arg`), and its rerun is the command that finishes the update (`finish_rerun`, scripts/jobs/finish_update.py), because copier stops at the first failed migration; `read_refusals` parses the line back, which is how scripts/audit_project.py tells a migration's refusal from any other failed update. It imports nothing from the project until it refuses, so its own import cannot be the one that fails, and it spawns nothing; scripts/jobs/resolve_stamp_conflicts.py reads its marker constants from here, and tests/integration/test_copier_job_conflict_refusal.py proves every job's declarations complete. The union is over every module the job imports, so a job imports only a module whose code it runs: one kept for a constant hands the job each of its reads (restamp_docs importing check_structure was refused over a conflicted Makefile it never opens), and the same test fails a job's closure that holds a reading module from which nothing but literals is taken.
+summary: The merge-conflict marker grammar copier's inline update writes, and the guard every `after` migration runs before it imports anything from the project. copier 9.x leaves a file both sides changed with `git merge-file` markers in it, and a job that then imports that module died on a SyntaxError traceback that named neither the file nor the remedy (a project's own edit to scripts/check_structure.py stopped the restamp so, measured on two downstream projects); a job whose module then read a conflicted data file died on a JSON parse error the same way. `conflict_lines` finds each hunk: an opening marker line, then a separator line, then a closing marker line, labels allowed after the outer two and a diff3 base section allowed between, so a lone separator (a Markdown setext underline) and marker characters inside a line are not conflicts. `job_closure` follows `import` and `from ... import` (packages, submodules and relative imports) from an entry file through each module it resolves on a search path under the project root, never into one outside it, scanning each for hunks before parsing it. Each module in that closure may declare the fixed project files it reads in a module-level `PROJECT_READS` tuple of root-relative POSIX literals, and exempt a path literal it never opens in `PROJECT_PATHS_NOT_READ` as (path, reason) pairs; `declared_reads` collects the first by AST, never by import, and raises GuardConfigError, naming the module and line, on a declaration it cannot read. `conflicted_inputs` names each conflicted module and each conflicted declared read with its hunk lines, skipping an absent read; `exit_if_conflicted` writes the job, each file and line, and the command to rerun on stderr in one line built on `REFUSAL` and exits 2, with no traceback, and exits 2 naming the declaration when it cannot check. A config/project.json that exists and cannot be opened holds no hunk, so it exits 14 (CONFIG) without importing config_loader, which may itself be the conflicted module or off the path; a hunk found anywhere in the closure or its reads exits 2 first, and a readable manifest's hunk is a conflicted read like any other. The exit goes through scripts/exit_codes.py, imported only at that moment; when that file is itself the conflicted one, the line is still written, naming it, and the helper's import error then ends the process with status 1 and a traceback, because no other code may choose an exit status. Under an update a job is run with `--finish-with PYTHON` (`finish_with_arg`), and its rerun is the command that finishes the update (`finish_rerun`, scripts/jobs/finish_update.py), because copier stops at the first failed migration; `next_run(finish_with, plain)` is that same choice for a job's own failure: "run `<finish command>`" under an update, else the job's plain words; `read_refusals` parses the line back, which is how scripts/audit_project.py tells a migration's refusal from any other failed update. It imports nothing from the project until it refuses, so its own import cannot be the one that fails, and it spawns nothing; scripts/jobs/resolve_stamp_conflicts.py reads its marker constants from here, and tests/integration/test_copier_job_conflict_refusal.py proves every job's declarations complete. The union is over every module the job imports, so a job imports only a module whose code it runs: one kept for a constant hands the job each of its reads (restamp_docs importing check_structure was refused over a conflicted Makefile it never opens), and the same test fails a job's closure that holds a reading module from which nothing but literals is taken.
 effect: read-only
 """
 
@@ -38,6 +38,7 @@ __all__ = [
     "job_closure",
     "job_rerun",
     "marker",
+    "next_run",
     "read_refusals",
     "refusal",
     "refusal_parts",
@@ -54,10 +55,16 @@ NOT_READ_NAME = "PROJECT_PATHS_NOT_READ"
 FINISH_SCRIPT = "scripts/jobs/finish_update.py"
 FINISH_FLAG = "--finish-with"
 
-# This module names the finish script only to print it. A literal, not
-# FINISH_SCRIPT: a declaration is read by AST, never by running the module.
+# This module names the finish script only to print it, and the manifest only
+# to judge a declared read by its name. Literals, not FINISH_SCRIPT: a
+# declaration is read by AST, never by running the module.
 PROJECT_PATHS_NOT_READ = (
     ("scripts/jobs/finish_update.py", "the command a refusal names, never opened"),
+    (
+        "config/project.json",
+        "compared with a declared read's name and named in the remedy; opened"
+        " only when a module of the job declares it",
+    ),
 )
 
 # `git merge-file` markers at its default size, any label (copier 9.x passes
@@ -95,17 +102,24 @@ def marker(line, mark):
 
 
 def conflict_lines(text):
-    """The 1-based line of the opening marker of each complete hunk in *text*,
-    in order. Lenient on purpose: a guard must see every hunk a merge could
-    leave, so a second opening marker before the close restarts the hunk
-    rather than refusing it (scripts/jobs/resolve_stamp_conflicts.py is the
-    strict reader, because it writes)."""
+    """One 1-based line for each complete hunk in *text*, in order: the last
+    opener before the hunk's separator. Lenient on purpose: a guard must see
+    every hunk a merge could leave. An opener starts the candidate again until
+    a separator is seen; after one it is content until a close completes the
+    hunk, so an opener inside the incoming side cannot hide its hunk. Line by
+    line, a stray opener above a hunk and an opener inside its own or base
+    side are the same marker sequence, so the line is the hunk's opener
+    unless one of those precedes the separator: then it is the interior
+    opener, inside the hunk, or a stray opener that a stray separator follows
+    (scripts/jobs/resolve_stamp_conflicts.py is the strict reader, because it
+    writes)."""
     found = []
     opened = None
     split = False
     for lineno, line in enumerate(text.splitlines(), 1):
         if marker(line, OPEN):
-            opened, split = lineno, False
+            if not split:
+                opened = lineno
         elif opened is not None and not split and marker(line, SPLIT):
             split = True
         elif split and marker(line, CLOSE):
@@ -182,6 +196,12 @@ def _imports(tree, path):
 class GuardConfigError(ValueError):
     """A `PROJECT_READS` declaration the guard cannot read, or a declared read
     that exists and cannot be opened: the guard cannot vouch for the job."""
+
+
+class GuardManifestError(GuardConfigError):
+    """config/project.json exists and cannot be opened. That is never a hunk,
+    so it ends as CONFIG, and the guard decides it without importing the
+    loader, which may be the conflicted file or off the path."""
 
 
 def _string(node):
@@ -271,7 +291,7 @@ def _walk(entry_file, root, search_path):
         try:
             with open(path, "rb") as fh:
                 text = fh.read().decode("utf-8")
-        except (OSError, ValueError):
+        except (OSError, ValueError):  # noqa: DROP001 -- a module that does not decode is not followed; its job's own import reports it
             continue
         lines = conflict_lines(text)
         if lines:
@@ -279,7 +299,7 @@ def _walk(entry_file, root, search_path):
             continue
         try:
             tree = ast.parse(text, path)
-        except (SyntaxError, ValueError):
+        except (SyntaxError, ValueError):  # noqa: DROP001 -- a module that does not parse is not followed; its job's own import reports it
             continue
         rel = os.path.relpath(path, root).replace(os.sep, "/")
         reads.update(declared_reads(tree, rel))
@@ -318,24 +338,36 @@ def conflicted_imports(entry_file, root, search_path=None):
 
 def conflicted_inputs(entry_file, root, search_path=None):
     """conflicted_imports, and each conflict hunk in a fixed project file a
-    module of that closure declares reading. An absent read is skipped (it
-    cannot be conflicted); one that exists and cannot be read, or a
+    module of that closure declares reading. An absent read, a link to
+    nothing included, is skipped (it cannot be conflicted); one that exists
+    and cannot be read, or a
     declaration the guard cannot read, raises GuardConfigError."""
     modules, reads = _walk(entry_file, root, search_path)
     found = [
         (_rel(path, root), line) for path, lines in modules.items() for line in lines
     ]
     base = os.path.realpath(root)
+    unopened = None
     for rel in reads:
         path = os.path.join(base, *rel.split("/"))
-        if not os.path.lexists(path):
-            continue
         try:
             with open(path, "rb") as fh:
                 text = _decode(fh.read())
+        except FileNotFoundError:  # noqa: DROP001 -- an absent read, including a dangling link, cannot hold a conflict hunk
+            # A link to nothing is as absent to the loader as no file at all.
+            continue
         except OSError as exc:
-            raise GuardConfigError("%s cannot be read: %s" % (rel, exc)) from exc
+            if rel != "config/project.json":
+                raise GuardConfigError("%s cannot be read: %s" % (rel, exc)) from exc
+            # The reason alone, as config_loader words it: the path is named once.
+            unopened = GuardManifestError(
+                "%s cannot be read: %s" % (rel, exc.strerror or type(exc).__name__)
+            )
+            continue
         found.extend((rel, line) for line in conflict_lines(text))
+    # A hunk anywhere is resolved first; the manifest is judged on the rerun.
+    if unopened is not None and not found:
+        raise unopened
     return sorted(set(found))
 
 
@@ -375,6 +407,17 @@ def job_rerun(entry_file, root, argv, finish_with=None):
     return rerun_command(entry_file, root, argv)
 
 
+def next_run(finish_with, plain):
+    """The phrase a failure's next step uses to say "run it again": the finish
+    command under an update (*finish_with* is copier's interpreter), because
+    copier stops at the first failing migration and a rerun of the one job
+    alone would not run the ones after it; else *plain*, the job's own
+    words."""
+    if finish_with:
+        return "run `%s`" % finish_rerun(finish_with)
+    return plain
+
+
 def refusal_parts(job, found, rerun):
     """(what failed, on which input, what to do next) of the refusal for
     *found* (path, line) pairs: the three parts the exit helper joins."""
@@ -390,8 +433,9 @@ def refusal(job, found, rerun):
     return _LINE % refusal_parts(job, found, rerun)
 
 
-def _refuse(what, on, next_step):
-    """End the process as a usage refusal through the exit helper. The helper
+def _refuse(what, on, next_step, *, config=False):
+    """End the process through the exit helper, as a usage refusal or, with
+    *config*, a config refusal. The helper
     is imported here, not at the top: this module is imported before anything
     else of the project, in a tree where any other module may be conflicted."""
     scripts = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -404,7 +448,12 @@ def _refuse(what, on, next_step):
         # the remedy; the import error then ends the process, non-zero.
         sys.stderr.write(_LINE % (what, on, next_step))
         raise
-    exit_codes.fail(exit_codes.ExitCode.USAGE, what, on, next_step)
+    exit_codes.fail(
+        exit_codes.ExitCode.CONFIG if config else exit_codes.ExitCode.USAGE,
+        what,
+        on,
+        next_step,
+    )
 
 
 def exit_if_conflicted(entry_file, root, job, rerun, search_path=None):
@@ -413,11 +462,19 @@ def exit_if_conflicted(entry_file, root, job, rerun, search_path=None):
     one line to stderr — *job*, each file and line, and *rerun*, the command
     to run once they are resolved — and raise SystemExit(2), so the caller
     stops before the import or read that would fail. A declaration the guard
-    cannot read also exits 2, naming it: the guard fails closed. When the exit
+    cannot read also exits 2, naming it: the guard fails closed. A manifest
+    it cannot open exits 14 without importing the loader, unless a hunk was found. When the exit
     helper cannot be imported, because it is the conflicted file, the line is
     written and the import error propagates: status 1, not 2."""
     try:
         found = conflicted_inputs(entry_file, root, search_path)
+    except GuardManifestError as exc:
+        _refuse(
+            "%s: the manifest cannot be used" % job,
+            str(exc),
+            "repair config/project.json, then run `%s`" % rerun,
+            config=True,
+        )
     except GuardConfigError as exc:
         _refuse(
             "%s: cannot check the files it reads" % job,
@@ -438,7 +495,7 @@ def read_refusals(text):
     for match in _REFUSAL_LINE.finditer(text):
         items = []
         for item in match.group("items").split(", "):
-            found = _REFUSAL_ITEM.match(item)
+            found = _REFUSAL_ITEM.fullmatch(item)
             if found is None:
                 items = None
                 break

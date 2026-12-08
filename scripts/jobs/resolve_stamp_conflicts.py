@@ -3,7 +3,7 @@
 title: resolve_stamp_conflicts — resolves a copier conflict whose only hunk is a document's updated: stamp
 kind: script
 layer: n/a
-summary: Copier's `after` migration on update, run after every other migration but before the restamp, which stays last. copier's inline update leaves a document conflicted when the project and the template both moved its frontmatter `updated:` value since the project's `_commit` (projects generated before every render was fresh on arrival, and renders that straddled midnight with no SOURCE_DATE_EPOCH: 95 of bedrock-platform's 111 conflicts, measured). `updated:` means touched and both sides touched it, so such a conflict has one right answer: the later date. This job reads `git ls-files -u` (through review_docs' `git_argv`) and, for each unmerged `*.md` path that is a regular file with a project stage (2) and a template stage (3), hands its bytes to `resolve_stamp_conflict`. That resolves only when copier's markers (read with any label) make exactly one hunk, each side of it is one line, that line is the frontmatter `updated:` value on both sides as review_docs' `updated_span` reads it, the two sides differ in nothing else, and both values are real calendar dates; the diff3 base section is ignored. The file is then written atomically (mode kept) as the project's text with the later date, and one `git update-index --index-info` puts its index entry back to stage 0 at stage 2's mode and sha, so it shows as a cleanly merged ` M` file. Every other unmerged path keeps its bytes and its stages and is named on stderr with a reason from the closed vocabulary `REASONS`; a file that is not unmerged is never opened. Exit 0 when every unmerged path was resolved or left with a reason, 2 on a git or write failure. It does not import check_structure, whose copy in a project mid-update may itself be conflicted, and before importing review_docs it asks scripts/jobs/conflict_guard.py whether a module it imports, or a fixed project file those modules declare reading (child_env's config/project.json), holds a hunk: if one does, it names the files and the rerun command (run as a migration with `--finish-with`, the command that finishes the update) and exits 2.
+summary: Copier's `after` migration on update, run after every other migration but before the restamp, which stays last. copier's inline update leaves a document conflicted when the project and the template both moved its frontmatter `updated:` value since the project's `_commit` (projects generated before every render was fresh on arrival, and renders that straddled midnight with no SOURCE_DATE_EPOCH: 95 of bedrock-platform's 111 conflicts, measured). `updated:` means touched and both sides touched it, so such a conflict has one right answer: the later date. This job reads `git ls-files -u` (through review_docs' `git_argv`) and, for each unmerged `*.md` path that is a regular file with a project stage (2) and a template stage (3), hands its bytes to `resolve_stamp_conflict`. That resolves only when copier's markers (read with any label) make exactly one hunk, each side of it is one line, that line is the frontmatter `updated:` value on both sides as review_docs' `updated_span` reads it, the two sides differ in nothing else, and both values are real calendar dates; the diff3 base section is ignored. The file is then written atomically (mode kept) as the project's text with the later date, and one `git update-index --index-info` puts its index entry back to stage 0 at stage 2's mode and sha, so it shows as a cleanly merged ` M` file. Every other unmerged path keeps its bytes and its stages and is named on stderr with a reason from the closed vocabulary `REASONS`; a file that is not unmerged is never opened. Exit 0 when every unmerged path was resolved or left with a reason, 2 on a git or write failure. It does not import check_structure, whose copy in a project mid-update may itself be conflicted, and before importing review_docs it asks scripts/jobs/conflict_guard.py whether a module it imports, or a fixed project file those modules declare reading (child_env's config/project.json), holds a hunk: if one does, it names the files and the rerun command (run as a migration with `--finish-with`, the command that finishes the update) and exits 2. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_stamp_conflicts.py
@@ -52,8 +52,10 @@ if __name__ == "__main__":
     )
 
 import child_env  # noqa: E402
+import config_loader  # noqa: E402
 import review_docs  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
+from git_tree import PathEscape, confined_path  # noqa: E402
 
 # The closed vocabulary of outcomes. RESOLVED is the only one that writes.
 RESOLVED = "resolved"
@@ -123,7 +125,7 @@ def _hunks(text):
     hunks = []
     state = None
     ours = theirs = None
-    for line in text.splitlines(True):
+    for line in text.splitlines(keepends=True):
         if state is None:
             if _marker(line, _OPEN):
                 state, ours, theirs = "ours", [], []
@@ -169,7 +171,7 @@ def _date(value):
         return None
     try:
         return datetime.datetime.strptime(value, _DATE_FORMAT).date()
-    except ValueError:
+    except ValueError:  # noqa: DROP001 -- None when it is not an ISO calendar date, as documented
         return None
 
 
@@ -180,7 +182,7 @@ def resolve_stamp_conflict(data):
     REFUSALS. Pure: no I/O."""
     try:
         text = data.decode("utf-8")
-    except UnicodeDecodeError:
+    except UnicodeDecodeError:  # noqa: DROP001 -- NOT_UTF8 is a refusal the caller reports while leaving the conflict untouched
         return None, NOT_UTF8
     parsed = _hunks(text)
     if not isinstance(parsed, tuple):
@@ -271,10 +273,28 @@ def _skip(root, rel, stages):
     return None
 
 
+class TemporaryLeft(OSError):
+    """A write failed and so did the removal of its temporary file, which stays
+    beside the target. The message is the write's own error, then the leftover."""
+
+
+def _discard(tmp):
+    """None when *tmp* is gone, else the OSError that kept it. The removal is
+    tried directly: a stat answers "absent" when it is itself refused, and a
+    leftover would then go unnamed; only FileNotFoundError means gone."""
+    try:
+        os.unlink(tmp)
+    except FileNotFoundError:  # noqa: DROP001 -- an absent temporary leaves no leftover to name
+        return None
+    except OSError as exc:  # noqa: DROP001 -- returned to the writer, which reports it with the write's error
+        return exc
+    return None
+
+
 def _write_atomic(path, data):
     """Replace *path* with *data* in one rename, keeping its mode, so a reader
     or a crash never sees half a document (restamp_docs' shape, restated so
-    neither job imports the other)."""
+    neither job imports the other). A write that fails removes its temporary; one that cannot be removed is named in the TemporaryLeft raised, after the write's own error."""
     fd, tmp = tempfile.mkstemp(
         dir=os.path.dirname(path),
         prefix="." + os.path.basename(path) + ".",
@@ -285,9 +305,15 @@ def _write_atomic(path, data):
             fh.write(data)
         shutil.copymode(path, tmp)
         os.replace(tmp, path)
-    except BaseException:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+    except BaseException as exc:
+        left = _discard(tmp)
+        if left is not None and isinstance(exc, OSError):
+            # The write's own error stays the cause, first in the message: the
+            # leftover is a second fault the reader must also act on.
+            raise TemporaryLeft(
+                "%s; its temporary file %s could not be removed (%s), delete it"
+                % (exc, os.path.basename(tmp), left)
+            ) from exc
         raise
 
 
@@ -297,12 +323,22 @@ def run(root):
     read."""
     resolved, left, failed = [], [], []
     staged = []
-    for rel, stages in sorted(unmerged(root).items()):
+    work = sorted(unmerged(root).items())
+    destinations = {}
+    for rel, _stages in work:
+        full = os.path.join(root, *rel.split("/"))
+        parent = confined_path(root, os.path.dirname(full))
+        destinations[rel] = (
+            os.path.join(parent, os.path.basename(full))
+            if os.path.islink(full)
+            else confined_path(root, full)
+        )
+    for rel, stages in work:
         reason = _skip(root, rel, stages)
         if reason is not None:
             left.append((rel, reason))
             continue
-        full = os.path.join(root, *rel.split("/"))
+        full = destinations[rel]
         try:
             with open(full, "rb") as fh:
                 data = fh.read()
@@ -361,14 +397,34 @@ def main(argv=None):
     )
     args = parser.parse_args(argv)
     root = os.path.abspath(args.root or os.getcwd())
+    if not os.path.isdir(root):
+        return report(
+            ExitCode.USAGE,
+            "resolve_stamp_conflicts: the root is not an existing directory",
+            config_loader.checkout_name(root),
+            "pass --root a checkout directory that exists, then %s"
+            % conflict_guard.next_run(args.finish_with, "rerun"),
+        )
     try:
         resolved, left, failed = run(root)
-    except JobError as e:
+    except (JobError, PathEscape) as e:
+        refusal = config_loader.refusal_cause(e)
+        if refusal is not None and not isinstance(refusal, config_loader.ConfigAbsent):
+            return report(
+                ExitCode.USAGE
+                if config_loader.is_conflict(refusal)
+                else ExitCode.CONFIG,
+                "resolve_stamp_conflicts: the manifest cannot be used",
+                "; ".join(refusal.lines),
+                "repair config/project.json, resolving any hunk, then %s"
+                % conflict_guard.next_run(args.finish_with, "rerun"),
+            )
         return report(
             ExitCode.USAGE,
             "resolve_stamp_conflicts: cannot read the update's conflicts",
             str(e),
-            "fix what it names, then finish the update",
+            "fix what it names, then %s"
+            % conflict_guard.next_run(args.finish_with, "finish the update"),
         )
     if not args.quiet and (resolved or left or failed):
         sys.stderr.write("resolved %d stamp-only conflict(s)\n" % len(resolved))
@@ -382,7 +438,8 @@ def main(argv=None):
         ExitCode.USAGE,
         "resolve_stamp_conflicts: a stamp-only conflict could not be resolved",
         "%d file(s), each named above" % len(failed),
-        "resolve each by hand, then finish the update",
+        "resolve each by hand, then %s"
+        % conflict_guard.next_run(args.finish_with, "finish the update"),
     )
 
 

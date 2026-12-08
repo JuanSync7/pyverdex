@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: API — AAD agent-surface adapter
 kind: api
 layer: backend
@@ -9,7 +10,7 @@ tags: [api, agent, surface, aad, adapter]
 summary: Thin FastAPI adapter exposing a neutral AgentSurface over the AAD wire format.
 id: api-rest-fastapi-aad-readme
 created: 2026-06-18
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---

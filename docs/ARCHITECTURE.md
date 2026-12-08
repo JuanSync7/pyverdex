@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Architecture
 kind: doc
 form: explanation
@@ -8,7 +9,7 @@ owner: Juan.Kok
 summary: How the pyverdex engine is structured — the LangGraph pipeline and its dimensions.
 id: arch
 created: 2026-06-26
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: public
 canonical: true
 ---

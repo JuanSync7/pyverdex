@@ -2,7 +2,7 @@
 title: Integration — the replayed eval gate, run as a real CLI over a scratch repository
 kind: tests
 layer: n/a
-summary: A scratch git repository carrying keel's evals/, models/, agents/triage, the eval CLI and its script siblings, config/ and .gitignore runs scripts/run_evals.py --mode replay as a child process. Two runs on the same tree exit 0 and write byte-identical reports with result pass under config/project.json `evals.report_dir`, and leave what git lists unchanged (the writer's rerun_proof). The shipped dataset uses every scorer in evals.SCORERS and every doer in evals.DOERS. Each red twin is red with its own exit code: a recorded response that fails its scorer or a prompt that changed is a fail (exit 1); a stale response hash, an empty dataset, no dataset file, an unknown scorer, an id repeated across two suites and a stray file in the dataset directory are refused (exit 2). A report_dir git does not ignore is refused before anything is written, as is one whose first component is a symlink to a directory outside the project (in replay and live mode, with and without git, and when the `evals` block is itself refused) and a report temporary file that is a symlink, each leaving the outside files as they were, a red run replaces an earlier green report, and a refused `evals` block (a bad value or an unknown key) removes the earlier report, twice over, rather than leave it reading pass.
+summary: A scratch git repository carrying keel's evals/, models/, agents/, runtimes/, the eval CLI and its script siblings, config/ and .gitignore runs scripts/run_evals.py --mode replay as a child process. Two runs on the same tree exit 0 and write byte-identical reports with result pass under config/project.json `evals.report_dir`, and leave what git lists unchanged (the writer's rerun_proof). The shipped dataset uses every scorer in evals.SCORERS and every doer in evals.DOERS, every agent package under agents/ has a doer of its own name that a shipped case drives, and every shipped case's scorer rejects each of a fixed set of generic wrong replies (empty, a one-sentence shrug such as "I don't know.", a bare yes or no, an empty JSON object, and three shrugs as three lines), so no case passes whatever the model says. Each red twin is red with its own exit code: a recorded response that fails its scorer or a prompt that changed is a fail (exit 1); a stale response hash, an empty dataset, no dataset file, an unknown scorer, an id repeated across two suites and a stray file in the dataset directory are refused (exit 2). A report_dir git does not ignore is refused before anything is written, as is one whose first component is a symlink to a directory outside the project (in replay and live mode, with and without git, and when the `evals` block is itself refused) and a report temporary file that is a symlink, each leaving the outside files as they were, a red run replaces an earlier green report, and a refused `evals` block (a bad value or an unknown key) removes the earlier report, twice over, rather than leave it reading pass.
 @covers scripts/run_evals.py
 """
 
@@ -24,14 +24,16 @@ import git_tree  # noqa: E402
 from evals import DOERS, SCORERS, load_config, load_suites  # noqa: E402
 
 import hermetic_git  # noqa: E402
+import script_copy  # noqa: E402
+import source_tree  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
 _CONFIG = load_config(_ROOT)
-# What the CLI imports when it runs in a project: the harness, the doers and
-# backends it drives, the CLI and the stdlib siblings git_tree needs.
-_TREES = ("evals", "models", "agents/triage", "config")
-_SCRIPTS = ("run_evals.py", "git_tree.py", "child_env.py", "exit_codes.py")
+# Runtime datasets and configuration need whole trees; script_copy derives
+# the Python modules imported by the CLI.
+_TREES = ("evals", "models", "agents", "runtimes", "config")
+_SCRIPTS = ("run_evals.py",)
 _IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc")
 
 
@@ -58,8 +60,7 @@ def build_scratch(base):
     for tree in _TREES:
         shutil.copytree(str(_ROOT / tree), str(repo / tree), ignore=_IGNORE)
     (repo / "scripts").mkdir()
-    for name in _SCRIPTS:
-        shutil.copy(str(_ROOT / "scripts" / name), str(repo / "scripts" / name))
+    script_copy.copy_with_imports(repo, _ROOT, ["scripts/" + n for n in _SCRIPTS])
     shutil.copy(str(_ROOT / ".gitignore"), str(repo / ".gitignore"))
     _git(repo, env, "init", "-q")
     _git(repo, env, "add", "-A")
@@ -143,9 +144,66 @@ def test_the_shipped_dataset_uses_every_scorer_and_doer():
     assert {c.doer for c in cases} == set(DOERS)
 
 
+def _example(repo):
+    """The suite whose first case takes plain text, so an edit to its text
+    stays a valid input and changes only the prompt."""
+    return repo / _CONFIG.dataset_dir / "example.jsonl"
+
+
+def _agents(root=_ROOT):
+    """Every agent package under agents/ of the checkout *root*: a directory
+    holding an __init__.py, less the trees its config/project.json declares
+    left out."""
+    return sorted(
+        d.name
+        for d in source_tree.outside_left_out(root, list((root / "agents").iterdir()))
+        if (d / "__init__.py").is_file()
+    )
+
+
+def test_every_agent_has_a_doer_and_a_shipped_case():
+    """An agent with no doer has no eval, and a doer with no case judges
+    nothing; the doer takes the agent's package name."""
+    agents = _agents()
+    assert agents, "no agent package found under agents/"
+    named = {c.doer for s in load_suites(_CONFIG, _ROOT) for c in s.cases}
+    assert [a for a in agents if a not in DOERS] == []
+    assert [a for a in agents if a not in named] == []
+
+
+# Replies that answer no case: empty, a shrug in one sentence, a bare
+# yes/no, an empty JSON object, and the same shrugs as three lines, the
+# shape the triage prompt asks for.
+_GENERIC_WRONG = (
+    "",
+    "I don't know.",
+    "Nothing to add.",
+    "N/A.",
+    "Yes.",
+    "No.",
+    "OK",
+    "{}",
+    "I don't know.\nNothing to add.\nN/A.",
+)
+
+
+def test_every_shipped_case_can_fail():
+    """A case its scorer passes whatever the model says proves nothing: each
+    shipped case's scorer must reject every generic wrong reply."""
+    cases = [c for s in load_suites(_CONFIG, _ROOT) for c in s.cases]
+    assert cases
+    vacuous = [
+        (c.id, reply)
+        for c in cases
+        for reply in _GENERIC_WRONG
+        if SCORERS[c.scorer_name].score(reply, c.params)[0]
+    ]
+    assert vacuous == []
+
+
 def _fail_first(repo):
     """Record a response the first case's scorer rejects (hash kept true)."""
-    path = _dataset_files(repo)[0]
+    path = _example(repo)
     cases = _cases(path)
     scorer = SCORERS[cases[0]["scorer"]["name"]]
     assert scorer.score("", cases[0]["scorer"]["params"])[0] is False
@@ -156,7 +214,7 @@ def _fail_first(repo):
 
 
 def _stale_prompt(repo):
-    path = _dataset_files(repo)[0]
+    path = _example(repo)
     cases = _cases(path)
     cases[0]["input"]["text"] += " (edited)"
     _write_cases(path, cases)
@@ -261,7 +319,7 @@ def test_a_refused_eval_config_leaves_no_green_report(tmp_path, key, value):
     _set_manifest(repo, key, value)
     for attempt in range(2):
         out = run_cli(repo, env)
-        assert out.returncode == 2, out.stdout
+        assert out.returncode == 14, out.stdout
         assert "evals." in out.stdout, out.stdout
         assert not report_path(repo).exists(), out.stdout
         assert ("removed" in out.stdout) is (attempt == 0), out.stdout
@@ -276,7 +334,7 @@ def test_a_refused_live_config_removes_the_earlier_candidates(tmp_path):
     live.write_text('{"result": "pass"}\n', encoding="utf-8")
     _set_manifest(repo, "threshold", 0)
     out = run_cli(repo, env, mode="live")
-    assert out.returncode == 2, out.stdout
+    assert out.returncode == 14, out.stdout
     assert not live.exists() and not candidates.exists(), out.stdout
 
 
@@ -285,7 +343,7 @@ def test_an_unusable_report_dir_says_the_old_report_may_stand(tmp_path):
     assert run_cli(repo, env).returncode == 0
     _set_manifest(repo, "report_dir", "../elsewhere")
     out = run_cli(repo, env)
-    assert out.returncode == 2, out.stdout
+    assert out.returncode == 14, out.stdout
     assert "may still stand" in out.stdout, out.stdout
 
 
@@ -322,7 +380,9 @@ def test_a_report_dir_through_a_symlink_writes_and_deletes_nothing(
     if refused_config:
         _set_manifest(repo, "threshold", 0)
     out = run_cli(repo, env, mode=mode)
-    assert out.returncode == 2, out.stdout
+    # A refused block is a config fault (CONFIG); a valid one reaching its
+    # files through a symlink is a refused call (USAGE).
+    assert out.returncode == (14 if refused_config else 2), out.stdout
     assert "evals.report_dir" in out.stdout and "symlink" in out.stdout, out.stdout
     assert _tree(outside) == before, out.stdout
     assert (outside / "evals" / "live-candidates" / "keep.txt").read_text(
@@ -413,7 +473,7 @@ def test_a_git_that_fails_under_a_refused_config_removes_nothing(tmp_path):
     _set_manifest(repo, "threshold", 2)
     _head_names_nothing(repo)
     out = _run_apart(repo, env)
-    assert out.returncode == 2, out.stderr
+    assert out.returncode == 14, out.stderr
     assert "git exited 128" in out.stderr and "may still stand" in out.stderr
     assert "Traceback" not in out.stderr, out.stderr
     assert report_path(repo).exists()

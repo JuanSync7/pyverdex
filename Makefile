@@ -47,13 +47,14 @@ PY_ROOTS := $(wildcard $(CODE_ROOTS))
 # `.IGNORE: <target>` rule ignores that target's errors WITHOUT touching
 # MAKEFLAGS (measured: the write ran, exit 0), so no clause can see it, and
 # check_W refuses any .IGNORE rule instead.
-# Keel ships no [write] target; a project that adds one inherits the guard.
+# Keel's one [write] target is gate-baseline; a project that adds one inherits
+# the guard.
 WRITE_GUARD = $(if $(findstring i,$(firstword -$(MAKEFLAGS))),$(error refusing '$@': make is ignoring recipe errors (-i, --ignore-errors or .IGNORE), so a failing guard could not stop this [write] target; run it without that flag (docs/adr/keel/K-0011-make-target-effect-labels.md)))@if [ -n "$(CI)$(RALPH)" ]; then echo "refusing '$@': a [write] target never runs under CI or a Ralph loop (docs/adr/keel/K-0011-make-target-effect-labels.md)" >&2; exit 1; fi
 
-.PHONY: help new audit-project check-python check check-all check-corpus check-openapi check-aad check-cdmon check-exit-codes exit-codes advise check-generic long-scripts verify test trace eval eval-live unit integration e2e smoke \
+.PHONY: help new audit-project canary check-python check-venv check check-all check-corpus check-openapi check-aad check-cdmon check-exit-codes exit-codes exit-codes-sh check-child-env-copy child-env-copy advise check-generic long-scripts preflight verify test test-ship test-changed trace eval eval-live unit integration e2e smoke \
         lint lint-py lint-fe fmt fmt-check typecheck typecheck-py typecheck-fe \
-        test-fe test-fe-unit test-fe-e2e \
-        fe-install fe-browsers run run-api run-web site-data site-static demo agent-surface-schema check-docs restamp-docs doc-review doc-review-apply
+        test-fe test-fe-unit test-fe-e2e lint-sh fmt-sh fmt-check-sh test-sh \
+        fe-install fe-browsers fe-audit secrets-install secret-scan run run-api run-web site-data site-static demo openapi agent-surface-schema check-docs restamp-docs check-playbook-copies sync-playbook-copies doc-review doc-review-apply
 
 # `make help EFFECT=tree` lists only what rewrites the tree; `AREA=` filters by a
 # `##@` area header once config/project.json make_targets.area_dir names one.
@@ -65,6 +66,15 @@ help: ## [local] List tasks with their effect labels (filter: EFFECT=<word>, ARE
 
 check-python: ## [local] Fail early with a clear message if PY is older than pyproject requires
 	$(PY) scripts/check_python_version.py
+
+# The venv's packages against pyproject.toml: the core dependencies, the extras
+# config/project.json venv.extras names and each enabled transport's extra. It is
+# check-all's first prerequisite, and preflight checks it before verify's goals (and CI's
+# own step), so a venv older than pyproject.toml stops the gate with the pip
+# command that fixes it instead of an import error, or a skipped suite, several
+# goals in. [local]: it reads installed metadata and never the network.
+check-venv: check-python ## [local] Fail early, naming the pip command, when the venv lacks a requirement pyproject.toml declares for the gate
+	$(PY) scripts/check_venv.py
 
 # Which template revision `make new` generates from. Explicit ON PURPOSE: given no
 # --vcs-ref copier resolves `self.ref or get_latest_tag(...)`, i.e. the newest TAG —
@@ -103,7 +113,7 @@ new: check-python ## [local] Generate a NEW project from this template into DEST
 # DEST is never written: the update is predicted in a scratch copy removed on
 # exit, and DEST's files are data, never imported, made or hooked. Keel-only
 # doer (copier.yml `_exclude`); in a generated project this target only says
-# where the template checkout is (docs/design/downstream-feedback.md, CMP-1.S5).
+# where the template checkout is.
 # The floor is a recipe line after the stub and usage lines, not a
 # prerequisite: a prerequisite would run first, so a generated project's stub,
 # or a call without DEST, would answer with the interpreter's version instead.
@@ -113,10 +123,22 @@ audit-project: ## [local] Report what DEST, another keel project, would fail und
 	$(PY) scripts/check_python_version.py
 	$(PY) scripts/audit_project.py "$(DEST)"
 
+# The release canary renders each config/project.json `canary.answer_sets` set
+# fresh and as an update from the previous release tag, and runs that project's
+# own make verify. [read] because npm and the browser download reach the
+# network; it writes only under the git-ignored `canary.scratch_root`. Keel-only
+# doer (copier.yml `_exclude`), so a generated project keeps the stub, as
+# audit-project does. CANARY_FLAGS passes `--set NAME` and `--path` through.
+CANARY_FLAGS =
+canary: ## [read] Render each configured answer set fresh and as an update from the previous tag, and run its make verify (keel checkout only)
+	@[ -f scripts/canary.py ] || { echo "canary runs from the template checkout: make -C <the _src_path in .copier-answers.yml> canary"; exit 2; }
+	$(PY) scripts/check_python_version.py
+	$(PY) scripts/canary.py $(CANARY_FLAGS)
+
 check: ## [local] Validate structure + frontmatter (3.6-safe)
 	$(PY) scripts/check_structure.py
 
-check-all: check check-corpus check-openapi check-aad check-cdmon check-exit-codes ## [local] All deterministic checks (project interpreter; see docs/guides/deterministic-checks.md)
+check-all: check-venv check check-corpus check-openapi check-aad check-cdmon check-exit-codes check-child-env-copy check-fragments ## [local] All deterministic checks (project interpreter; see docs/guides/deterministic-checks.md)
 check-corpus: check-python ## [local] Corpus integrity + build determinism (needs the project interpreter)
 	$(PY) scripts/jobs/check_corpus.py
 check-openapi: ## [local] Committed openapi.json in sync with the app (skips if FastAPI absent)
@@ -125,17 +147,37 @@ check-aad: ## [local] Committed AAD schema in sync with the model (skips if pyda
 	$(PY) scripts/agent_surface/generate_aad_schema.py --check
 check-cdmon: ## [local] cdmon code-doc drift (a stated skip until cdmon and config/cdmon/cdmon.yaml exist)
 	$(PY) scripts/cdmon_sync.py --check
-check-exit-codes: check-python ## [local] The exit-code table in the limits guide is what scripts/exit_codes.py and the gate's scripts say (needs the project interpreter)
+check-exit-codes: check-python ## [local] The exit-code table in the limits guide, and the shell helper scripts/exit_codes.sh, are what scripts/exit_codes.py and the gate's scripts say (needs the project interpreter)
 	$(PY) scripts/exit_code_table.py --check
-check-docs: check ## [local] The structure gate + strict doc freshness: what every doc-review edit is gated on
+	$(PY) scripts/exit_code_table.py --shell --check
+check-child-env-copy: check-python ## [local] The packaged copy of the child-environment helper, if config/project.json packaged_child_env.path declares one, is what scripts/child_env_copy.py writes (needs the project interpreter)
+	$(PY) scripts/child_env_copy.py --check
+.PHONY: assemble-fragments check-fragments
+assemble-fragments: check-python ## [tree] Assemble reference tables and Unreleased from entry files
+	$(PY) scripts/assemble_fragments.py
+check-fragments: check-python ## [local] Fail stale reference tables or Unreleased without writing
+	$(PY) scripts/assemble_fragments.py --check
+check-docs: check check-fragments ## [local] The structure gate + strict doc freshness: what every doc-review edit is gated on
 	$(PY) scripts/jobs/review_docs.py --strict
 
 restamp-docs: ## [tree] Set a stale `updated:` to today on every changed, new or committed-stale doc (the fix check-docs names)
 	$(PY) scripts/jobs/restamp_docs.py
 
+# Reads the playbook_copies block of config/project.json and the lock, and
+# writes nothing: with no pin configured for a recorded playbook it fails, so a
+# lock nobody pinned cannot pass (docs/guides/deterministic-checks.md).
+check-playbook-copies: check-python ## [local] A playbook copy the lock records is the byte-exact file its pin names; fails with no pin
+	$(PY) scripts/playbook_copies.py check --root . --config
+# [write]: it replaces the copies and the lock. VAULT and PLAYBOOK have no
+# default, since a default would name one vault for every project.
+sync-playbook-copies: check-python ## [write] Copy the pinned playbook PLAYBOOK from the vault checkout VAULT into playbooks/ and rewrite the lock (VAULT= and PLAYBOOK= required)
+	$(WRITE_GUARD)
+	@test -n "$(VAULT)" && test -n "$(PLAYBOOK)" || { echo "usage: make sync-playbook-copies VAULT=<vault checkout> PLAYBOOK=<pinned id>" >&2; exit 2; }
+	$(PY) scripts/playbook_copies.py sync --root . --config --vault "$(VAULT)" --id "$(PLAYBOOK)"
+
 doc-review: check-python ## [local] Review the docs (dry-run: findings, rules, baseline; no model, writes nothing)
 	$(PY) scripts/doc_review.py
-doc-review-apply: check-python ## [tree,cost] Review the docs and APPLY one gated edit per finding (model from models/; rolled back if check-docs goes red)
+doc-review-apply: check-python ## [tree,cost] Review the docs and APPLY one gated edit per finding (model from models/; refused unless agents.max_model_calls covers --max-chunks; rolled back if check-docs goes red)
 	$(PY) scripts/doc_review.py --execute
 advise: check-python ## [local] Advisory: overfitting / answer-key + coding-practice smells, unowned corpus nodes, stale doc stamps (CONVENTIONS §18; never fails the build)
 	-$(PY) scripts/check_generic.py
@@ -155,18 +197,41 @@ long-scripts: ## [local] Propose the scripts whose last run recorded by scripts/
 # leave an earlier green record standing. scripts/gate_evidence.py runs each goal,
 # passes the first failing code through and writes the record to config/project.json
 # evidence.dir (an ignored path, so [local] stays true). check_W reads the goals of
-# this `$(MAKE)` line, so the label still closes over all seven. make runs a
+# this `$(MAKE)` line, so the label still closes over all ten. make runs a
 # `$(MAKE)` line even under -n; the driver reads -n/-q/-t from MAKEFLAGS and writes
 # nothing then. It runs the goals in sequence, so -j does not parallelise them.
-verify: ## [local] Run all gates (all checks + lint + types + tests + traceability + evals + frontend tests) and write their evidence record to config/project.json evidence.dir
-	$(PY) scripts/gate_evidence.py --gate $@ -- $(MAKE) check-all lint typecheck test trace eval test-fe
+verify: ## [local] Check local installs first, then run all gates (all checks + secret scan + lint + types + tests + traceability + evals + frontend tests + shell tests) and write their evidence record to config/project.json evidence.dir
+	$(PY) scripts/gate_evidence.py --gate $@ -- $(MAKE) preflight check-all secret-scan lint typecheck test trace eval test-fe test-sh
 
 # JUNIT_XML is empty unless scripts/gate_evidence.py sets it per goal: pytest then
 # writes its own junit report, the only source of the evidence record's test
 # counts (never the terminal). A make variable, not PYTEST_ADDOPTS: pytest never
 # reads it, so the nested pytest runs under tests/ write no report of their own.
-test: check-python ## [local] Run the whole test suite
-	PYTHONPATH=$(PYTHONPATH) $(PY) -m pytest $(if $(JUNIT_XML),--junitxml=$(JUNIT_XML))
+# `-n auto --dist worksteal` lets idle pytest-xdist workers take queued tests
+# from a busy worker, so consecutive heavy modules do not leave workers idle.
+# The suite runs on as many workers as
+# config/project.json tests.workers says (tests/conftest.py answers xdist's
+# count with it; 0 keeps one process). `make test` and `make test-ship` ask
+# for workers. The ship set is the heaviest part of the suite, so test-ship
+# uses workers too. A tier target and a direct pytest invocation stay in one
+# process.
+# The preflight refuses malformed PYTEST_ADDOPTS before pytest parses it;
+# the CLI flag also checks the actual invocation, without leaking to children.
+test: check-python ## [local] Run the whole test suite on config/project.json tests.workers parallel workers
+	$(PY) tests/selection_guard.py
+	@durations="$$($(PY) scripts/config_get.py tests.durations)" && \
+	PYTHONPATH=$(PYTHONPATH) $(PY) -m pytest -p no:cacheprovider --keel-full-gate -n auto --dist worksteal --durations "$$durations" $(if $(JUNIT_XML),--junitxml=$(JUNIT_XML))
+
+# Paths come only from the loader. An empty downstream declaration refuses
+# instead of letting pytest's default selection run the whole suite.
+test-ship: check-python ## [local] Run exactly config/project.json tests.ship_set before full verify
+	@ship_set="$$($(PY) scripts/config_get.py tests.ship_set)" && \
+	ship_paths="$$(printf '%s\n' "$$ship_set" | $(PY) -c 'import json, sys; print(" ".join(json.load(sys.stdin)))')" && \
+	{ test -n "$$ship_paths" || { echo "test-ship: tests.ship_set is empty; configure renderer test modules" >&2; exit 2; }; } && \
+	PYTHONPATH=$(PYTHONPATH) $(PY) -m pytest -p no:cacheprovider -n auto --dist worksteal $$ship_paths
+
+test-changed: check-python ## [local] Rerun only recorded failures (--lf keeps the loop small; cold cache runs all); never the gate
+	PYTHONPATH=$(PYTHONPATH) $(PY) scripts/changed_tests.py
 
 # The traceability gate reads specs and test files and runs no test, so it is
 # [local]. Its matrix lands on a git-ignored path, which is why it is not [tree].
@@ -184,16 +249,16 @@ eval: check-python ## [local] Replay every eval suite in config/project.json eva
 eval-live: check-python ## [read,cost] Run every eval case through the model named in config/project.json evals.live.model, refusing before any call when the cases exceed evals.live.max_calls
 	PYTHONPATH=$(PYTHONPATH) $(PY) scripts/run_evals.py --mode live
 
-unit: check-python ## [local] Run unit tests only
-	PYTHONPATH=$(PYTHONPATH) $(PY) -m pytest -m unit
+unit: check-python ## [local] Run unit tests except slow (never the gate)
+	PYTHONPATH=$(PYTHONPATH) $(PY) -m pytest -p no:cacheprovider -m "unit and not slow"
 integration: check-python ## [local] Run integration tests
-	PYTHONPATH=$(PYTHONPATH) $(PY) -m pytest -m integration
+	PYTHONPATH=$(PYTHONPATH) $(PY) -m pytest -p no:cacheprovider -m integration
 e2e: check-python ## [local] Run end-to-end tests
-	PYTHONPATH=$(PYTHONPATH) $(PY) -m pytest -m e2e
+	PYTHONPATH=$(PYTHONPATH) $(PY) -m pytest -p no:cacheprovider -m e2e
 smoke: check-python ## [local] Run smoke tests
-	PYTHONPATH=$(PYTHONPATH) $(PY) -m pytest -m smoke
+	PYTHONPATH=$(PYTHONPATH) $(PY) -m pytest -p no:cacheprovider -m smoke
 
-lint: lint-py fmt-check lint-fe ## [local] Lint everything (Python + frontend + formatting)
+lint: lint-py fmt-check lint-fe lint-sh fmt-check-sh ## [local] Lint everything (Python + frontend + shell + formatting)
 lint-py: check-python ## [local] Lint Python (ruff, via the selected interpreter)
 	$(PY) -m ruff check $(PY_ROOTS)
 # Each recipe LINE is its own shell, so a bare `... || exit 0` guard on its own line
@@ -221,6 +286,20 @@ fmt: check-python ## [tree] Format Python (ruff, via the selected interpreter)
 fmt-check: check-python ## [local] Check Python formatting without writing (rides `make lint`)
 	$(PY) -m ruff format --check $(PY_ROOTS)
 
+# Shell scripts. One adapter, scripts/shell_gate.py, maps each role to the tool
+# config/project.json shell names, so these targets name a role and never a
+# vendor. A missing tool is exit 11 and shell.enabled false (the copier answer
+# `shell`) is a stated pass that runs no tool; a project with no shell script
+# says so and passes, while scripts with no test file make test-sh exit 13.
+lint-sh: check-python ## [local] Lint the shell scripts with the linter config/project.json shell.linter names
+	$(PY) scripts/shell_gate.py lint
+fmt-sh: check-python ## [tree] Format the shell scripts in place with the formatter config/project.json shell.formatter names
+	$(PY) scripts/shell_gate.py format
+fmt-check-sh: check-python ## [local] Check shell script formatting without writing (rides `make lint`)
+	$(PY) scripts/shell_gate.py format-check
+test-sh: check-python ## [local] Run the shell tests (config/project.json shell.test_suffixes) with the runner shell.test_runner names
+	$(PY) scripts/shell_gate.py test
+
 typecheck: typecheck-py typecheck-fe ## [local] Type-check everything (Python + frontend)
 # No paths on the command line ON PURPOSE: an explicit path argument OVERRIDES
 # `[tool.mypy] files`, so passing `src` here would silently re-narrow the gate to
@@ -240,12 +319,13 @@ typecheck-fe: ## [local] Type-check frontend apps (tsc / astro check)
 # journey against its BUILT site, each app's npm scripts test:unit and test:e2e.
 # Guard and loop are one logical line, as in lint-fe above. Unlike lint-fe they
 # never skip: a suite that ran nothing must not pass, so with a frontend app
-# present a missing npm, or an app with no node_modules, ends the target with
-# make's exit 2, naming the app and `make fe-install`. Every app is checked
-# before any runs, so the message names the first bare app rather than half a
-# run. A backend-only project (no FE_APPS) stays silent and exits 0. A verify
-# goal of their own, never under `test`: JUNIT_XML is pytest's report alone, so
-# the evidence record lists test-fe with `tests: null`. The journey's browser
+# present a missing npm/node, or a missing or incomplete app install, ends
+# the target with make's exit 2, naming the app and `make fe-install`.
+# Every app is checked before any runs, so the message names the first bare
+# app rather than half a run. A backend-only project (no FE_APPS) stays
+# silent and exits 0. A verify goal of their own, never under `test`:
+# JUNIT_XML is pytest's report alone, so the evidence record lists test-fe
+# with `tests: null`. The journey's browser
 # lives in a per-user cache that `make fe-install` does not fill; `make
 # fe-browsers` downloads it, and CI runs it (with FE_BROWSER_FLAGS=--with-deps
 # for the system libraries) before `make test-fe`. Zero tests, a missing
@@ -253,29 +333,75 @@ typecheck-fe: ## [local] Type-check frontend apps (tsc / astro check)
 # the host, port, timeout and browser come from config/project.json
 # layers.frontend.journey, read by each app's runner config.
 test-fe: test-fe-unit test-fe-e2e ## [local] Run every frontend test suite (unit runner + browser journey)
+# All refusing FE targets share this guard so their advice cannot drift from
+# preflight. Keep it in the same shell as the loop: exit ends that shell only.
+# npm writes its hidden lockfile last, so a directory alone can be interrupted.
+define REQUIRE_FE_INSTALLS
+test -n "$(strip $(FE_APPS))" || exit 0; \
+for tool in npm node; do command -v "$$tool" >/dev/null 2>&1 || { echo "$@: $$tool is not on PATH, so no $(1) for $(strip $(FE_APPS)); install Node.js and run 'make fe-install', then run it again" >&2; exit 2; }; done; \
+for app in $(FE_APPS); do [ -f "$$app/node_modules/.package-lock.json" ] || { echo "$@: $$app install is missing or incomplete (no node_modules/.package-lock.json), so its $(2); run 'make fe-install', then run it again" >&2; exit 2; }; done;
+endef
+
+# No prerequisites: even make -j must finish every install check before any
+# gate starts. The evidence driver sequences this first goal before the rest.
+preflight: ## [local] Refuse missing local installs before any verify gate runs, naming the remedy
+	@$(if $(strip $(FE_APPS)),$(call REQUIRE_FE_INSTALLS,frontend gate can run,frontend gates cannot run),:)
+	@{ $(PY) scripts/check_python_version.py; } >/dev/null
+	@$(PY) scripts/preflight.py $(FE_APPS)
+
 test-fe-unit: ## [local] Run each frontend app's unit tests (npm script test:unit)
-	@test -n "$(strip $(FE_APPS))" || exit 0; \
-	command -v npm >/dev/null 2>&1 || { echo "$@: npm is not on PATH, so no frontend unit test ran for $(strip $(FE_APPS)); install Node.js and run 'make fe-install', then run it again" >&2; exit 2; }; \
-	for app in $(FE_APPS); do [ -d "$$app/node_modules" ] || { echo "$@: $$app has no node_modules, so its unit tests did not run; run 'make fe-install', then run it again" >&2; exit 2; }; done; \
+	@$(call REQUIRE_FE_INSTALLS,frontend unit test ran,unit tests did not run) \
 	for app in $(FE_APPS); do echo "unit tests: $$app"; (cd $$app && npm run --silent test:unit) || exit 1; done
 test-fe-e2e: ## [local] Run each frontend app's browser journey headless against its built site (npm script test:e2e)
-	@test -n "$(strip $(FE_APPS))" || exit 0; \
-	command -v npm >/dev/null 2>&1 || { echo "$@: npm is not on PATH, so no frontend browser journey ran for $(strip $(FE_APPS)); install Node.js and run 'make fe-install', then run it again" >&2; exit 2; }; \
-	for app in $(FE_APPS); do [ -d "$$app/node_modules" ] || { echo "$@: $$app has no node_modules, so its browser journey did not run; run 'make fe-install', then run it again" >&2; exit 2; }; done; \
+	@$(call REQUIRE_FE_INSTALLS,frontend browser journey ran,browser journey did not run) \
 	for app in $(FE_APPS); do echo "browser journey: $$app"; (cd $$app && npm run --silent test:e2e) || exit 1; done
 
-fe-install: ## [tree,read] Install frontend deps for all FE apps
-	@for app in $(FE_APPS); do echo "npm install: $$app"; (cd $$app && npm install) || exit 1; done
+# Each lockfile is resolved under one Node major, config/project.json
+# toolchain.node_major; npm under another resolves a different tree, so the
+# check runs before any install, and only when there is an app to install.
+# config/project.json install_sources.npm_registry, when set, is passed as
+# --registry; null passes nothing, so the user's own .npmrc holds.
+fe-install: ## [tree,read] Install frontend deps for all FE apps, after checking the Node major, from install_sources.npm_registry when set
+	@if [ -n "$(strip $(FE_APPS))" ]; then $(PY) scripts/check_toolchain.py node; fi
+	@test -n "$(strip $(FE_APPS))" || exit 0; \
+	registry=$$($(PY) scripts/install_sources.py npm_registry) || exit $$?; \
+	for app in $(FE_APPS); do echo "npm install: $$app"; (cd $$app && npm install $${registry:+--registry "$$registry"}) || exit 1; done
 # Downloads into the browser runner's per-user cache, outside the tree, so the
 # label is [read]. Extra flags for the runner's install command go through
 # FE_BROWSER_FLAGS (CI passes --with-deps for the system libraries). The same
 # refusal as test-fe-unit: with a frontend app present it never skips.
+# config/project.json install_sources.browser_download_host, when set, is
+# exported as PLAYWRIGHT_DOWNLOAD_HOST; null leaves the caller's own. It is
+# read after the refusals, so a host with no npm is refused before any Python runs.
 FE_BROWSER_FLAGS =
-fe-browsers: ## [read] Download the browser each frontend app's journey drives (npm script test:e2e:browsers)
-	@test -n "$(strip $(FE_APPS))" || exit 0; \
-	command -v npm >/dev/null 2>&1 || { echo "$@: npm is not on PATH, so no journey browser was downloaded for $(strip $(FE_APPS)); install Node.js and run 'make fe-install', then run it again" >&2; exit 2; }; \
-	for app in $(FE_APPS); do [ -d "$$app/node_modules" ] || { echo "$@: $$app has no node_modules, so its journey browser was not downloaded; run 'make fe-install', then run it again" >&2; exit 2; }; done; \
+fe-browsers: ## [read] Download the browser each frontend app's journey drives (npm script test:e2e:browsers), from install_sources.browser_download_host when set
+	@$(call REQUIRE_FE_INSTALLS,journey browser was downloaded,journey browser was not downloaded) \
+	host=$$($(PY) scripts/install_sources.py browser_download_host) || exit $$?; \
+	if [ -n "$$host" ]; then PLAYWRIGHT_DOWNLOAD_HOST=$$host; export PLAYWRIGHT_DOWNLOAD_HOST; fi; \
 	for app in $(FE_APPS); do echo "journey browser: $$app"; (cd $$app && npm run --silent test:e2e:browsers -- $(FE_BROWSER_FLAGS)) || exit 1; done
+
+# npm audit sends each lockfile to the registry and writes nothing in the tree;
+# npm writes its own per-user log and cache, so the label is [read]. It runs with no app too: an accepted row for an app that is gone is
+# stale, and only the script can say so.
+fe-audit: check-python ## [read] Judge each frontend app's npm audit against config/project.json dependency_audit.accepted (scripts/audit_dependencies.py)
+	$(PY) scripts/audit_dependencies.py $(FE_APPS)
+
+# Fetches the release archive config/project.json secrets.scanner.release_assets
+# pins for this platform from secrets.scanner.release_url, with no Go toolchain
+# and no build, and installs it only when its sha256 matches. The program lands
+# under secrets.scanner.install_root, a per-user directory outside the checkout,
+# and its record in the git-ignored secrets.scanner.record_file, so the label is
+# [read]: nothing git lists changes. A second run with the same pins fetches
+# nothing. The commit hook, make secret-scan and CI all run that one record.
+secrets-install: check-python ## [read] Fetch the pinned secret scanner release, check its sha256, install it per user and record it (scripts/install_scanner.py)
+	$(PY) scripts/install_scanner.py
+
+# The history scan runs the recorded build only: with no record, or one naming
+# another rev or a program whose digest changed, it exits BACKEND_ABSENT (11) and
+# names `make secrets-install`, never a skip. The scanner's JSON report goes to a
+# temporary directory outside the tree, so [local] stays true.
+secret-scan: check-python ## [local] Scan every commit config/project.json secrets.scanner.history_log_opts reaches with the recorded secret scanner (scripts/scan_secrets.py)
+	$(PY) scripts/scan_secrets.py --history
 
 run: check-python ## [local] Run the composition root config/project.json layers.app declares
 	PYTHONPATH=$(PYTHONPATH) $(PY) scripts/run_app.py
@@ -300,7 +426,7 @@ site-static: site-data ## [local] Snapshot the showcase to static files (no back
 			$(if $(strip $(FE_APPS)),--out-dir "$(firstword $(FE_APPS))public"); \
 	else echo "skip static snapshot (this project declined the showcase)"; fi
 run-api: check-python ## [local] Serve the showcase REST API (uvicorn :8000; needs the project interpreter)
-	$(PY) -m uvicorn app:app --app-dir api/rest_fastapi --reload --port 8000
+	$(PY) api/rest_fastapi/serve.py --reload --port 8000
 # The frontend directory is DISCOVERED (FE_APPS), never named: copier prunes the
 # un-chosen stack, so a literal `src/frontend/astro` here was ENOENT in every
 # project that did not answer "astro" — including the default one. Pinned by
@@ -310,7 +436,20 @@ run-web: ## [local] Serve the showcase frontend (dev server); proxies /api to th
 	cd $(firstword $(FE_APPS)) && API_PROXY_TARGET=$${API_PROXY_TARGET:-http://localhost:8000} npm run dev
 demo: check-python ## [local] Run the demo
 	$(PY) demo/run_demo.py
+openapi: check-python ## [tree] Regenerate the committed OpenAPI contract from the live app; make check-openapi is the gate
+	$(PY) api/rest_fastapi/export_openapi.py
 agent-surface-schema: check-python ## [tree] Regenerate the committed AAD JSON Schema from the model
 	$(PY) scripts/agent_surface/generate_aad_schema.py
-exit-codes: check-python ## [tree] Regenerate the exit-code table in the limits guide from scripts/exit_codes.py and the gate's scripts
+exit-codes: check-python ## [tree] Regenerate the exit-code table in the limits guide from scripts/exit_codes.py and the gate's scripts, and the shell helper scripts/exit_codes.sh, so make check-exit-codes is green after it
 	$(PY) scripts/exit_code_table.py
+	$(PY) scripts/exit_code_table.py --shell
+child-env-copy: check-python ## [tree] Write the packaged copy of the child-environment helper under the directory config/project.json packaged_child_env.path declares, so make check-child-env-copy is green after it
+	$(PY) scripts/child_env_copy.py
+exit-codes-sh: check-python ## [tree] Regenerate the shell helper scripts/exit_codes.sh from scripts/exit_codes.py
+	$(PY) scripts/exit_code_table.py --shell
+# [tree,write], not [tree] alone: the file it rewrites is the record of what a
+# generated project's gate lets warn, so WRITE_GUARD keeps a CI job or a Ralph
+# loop from growing it unattended (docs/adr/keel/K-0027-a-project-s-own-code-warns-until-a-hard-date.md).
+gate-baseline: check-python ## [tree,write] Record a generated project's own gate findings in expiring_tier.baseline; run once after `copier update`
+	$(WRITE_GUARD)
+	$(PY) scripts/record_gate_baseline.py

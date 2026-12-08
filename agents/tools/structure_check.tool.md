@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Structure check
 kind: tool
 layer: cross-cutting
@@ -9,7 +10,7 @@ tags: [tool, enforce, structure]
 summary: Validate repo structure + frontmatter against CONVENTIONS.md; read-only.
 id: tool-structure-check
 created: 2026-06-17
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 tool_command: python3 scripts/check_structure.py

@@ -71,6 +71,30 @@ def test_run_posts_chat_completions_and_returns_the_message(monkeypatch):
     assert captured["headers"]["Authorization"] == "Bearer sk-test-123"
 
 
+def test_the_credential_is_read_through_the_config_loader(monkeypatch):
+    """The key's variable is read by scripts/config_loader.py `env`, the one
+    literal-name reader of a declared variable, and by nothing else."""
+    from scripts import config_loader
+
+    allowing(monkeypatch, "llm.example")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-through-the-loader")
+    asked = []
+    real = config_loader.env
+
+    def spy(name, environ=None, root=None):
+        asked.append(name)
+        return real(name, environ, root)
+
+    monkeypatch.setattr(config_loader, "env", spy)
+    captured: dict = {}
+    backend = get_model(
+        "openai-compatible", base_url=_URL, transport=_captured_transport(captured)
+    )
+    backend.run("hi")
+    assert asked == ["OPENAI_API_KEY"], asked
+    assert captured["headers"]["Authorization"] == "Bearer sk-through-the-loader"
+
+
 def test_base_url_trailing_slash_is_normalised(monkeypatch):
     allowing(monkeypatch, "llm.example")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-x")
@@ -137,7 +161,7 @@ def test_an_unreachable_endpoint_is_unavailable(monkeypatch):
 
     monkeypatch.setattr(mod, "_urlopen", refuse)
     with pytest.raises(ModelUnavailable) as caught:
-        mod._post_json("http://localhost:1/v1/chat/completions", {}, {}, 1.0)
+        mod._post_json("http://localhost:1/v1/chat/completions", {}, {}, 1.0, 1 << 20)
     assert "connection refused" in str(caught.value)
 
 
@@ -153,9 +177,9 @@ def test_an_endpoint_that_answers_with_an_error_is_broken_not_absent(monkeypatch
 
     monkeypatch.setattr(mod, "_urlopen", fail)
     with pytest.raises(urllib.error.HTTPError):
-        mod._post_json("http://h/v1/chat/completions", {}, {}, 1.0)
+        mod._post_json("http://h/v1/chat/completions", {}, {}, 1.0, 1 << 20)
     with pytest.raises(Exception) as caught:
-        mod._post_json("http://h/v1/chat/completions", {}, {}, 1.0)
+        mod._post_json("http://h/v1/chat/completions", {}, {}, 1.0, 1 << 20)
     assert not isinstance(caught.value, ModelUnavailable)
 
 
@@ -251,7 +275,7 @@ def test_an_unreachable_endpoint_is_named_without_its_path(monkeypatch):
 
     monkeypatch.setattr(mod, "_urlopen", refuse)
     with pytest.raises(ModelUnavailable) as caught:
-        mod._post_json(_KEYED_URL + "/chat/completions", {}, {}, 1.0)
+        mod._post_json(_KEYED_URL + "/chat/completions", {}, {}, 1.0, 1 << 20)
     assert "path-canary" not in str(caught.value)
     assert "https://llm.example:8443" in str(caught.value)
 
@@ -313,7 +337,7 @@ def test_a_url_urllib_refuses_is_named_without_its_path(monkeypatch, error):
 
     monkeypatch.setattr(mod, "_urlopen", refuse)
     with pytest.raises(RuntimeError) as caught:
-        mod._post_json(_KEYED_URL + "/chat/completions", {}, {}, 1.0)
+        mod._post_json(_KEYED_URL + "/chat/completions", {}, {}, 1.0, 1 << 20)
     assert "path-canary" not in str(caught.value)
     assert "https://llm.example:8443" in str(caught.value)
     assert caught.value.__cause__ is None and caught.value.__suppress_context__
@@ -333,7 +357,7 @@ def test_a_reply_that_is_not_json_is_broken_and_keeps_no_copy_of_the_body(monkey
         lambda req, timeout: io.BytesIO(b"<html>sk-canary</html>"),
     )
     with pytest.raises(RuntimeError) as caught:
-        mod._post_json(_KEYED_URL + "/chat/completions", {}, {}, 1.0)
+        mod._post_json(_KEYED_URL + "/chat/completions", {}, {}, 1.0, 1 << 20)
     assert not isinstance(caught.value, ModelUnavailable)
     assert "sk-canary" not in str(caught.value) and "path-canary" not in str(
         caught.value
@@ -437,7 +461,8 @@ def test_the_default_base_url_is_refused_until_its_host_is_listed(monkeypatch):
 def test_the_host_is_checked_before_the_credential_variable(monkeypatch):
     """With an unlisted host and an undeclared variable, the host refuses
     first, and the environment is not read for any credential."""
-    from models import openai_compatible as mod
+    # The adapter reads its credential through the loader, which reads os.environ.
+    from scripts import config_loader
 
     allowing(monkeypatch)
     read = []
@@ -451,7 +476,7 @@ def test_the_host_is_checked_before_the_credential_variable(monkeypatch):
             read.append(key)
             return super().__getitem__(key)
 
-    monkeypatch.setattr(mod.os, "environ", Spy(UNRELATED_SECRET="canary"))
+    monkeypatch.setattr(config_loader.os, "environ", Spy(UNRELATED_SECRET="canary"))
     with pytest.raises(ValueError) as info:
         get_model(
             "openai-compatible",
@@ -562,7 +587,8 @@ def test_https_to_a_host_that_is_not_a_loopback_address_is_unaffected(monkeypatc
 def test_the_http_refusal_comes_before_the_credential_variable_is_read(monkeypatch):
     """The host is listed and the variable undeclared: the scheme refuses
     first, and the environment is not read for any credential."""
-    from models import openai_compatible as mod
+    # The adapter reads its credential through the loader, which reads os.environ.
+    from scripts import config_loader
 
     allowing(monkeypatch, "llm.example")
     read = []
@@ -576,7 +602,7 @@ def test_the_http_refusal_comes_before_the_credential_variable_is_read(monkeypat
             read.append(key)
             return super().__getitem__(key)
 
-    monkeypatch.setattr(mod.os, "environ", Spy(UNRELATED_SECRET="canary"))
+    monkeypatch.setattr(config_loader.os, "environ", Spy(UNRELATED_SECRET="canary"))
     with pytest.raises(ValueError) as info:
         get_model(
             "openai-compatible",
@@ -610,3 +636,89 @@ def test_the_http_refusal_is_the_same_with_the_credential_set_or_unset(monkeypat
 def test_both_http_tables_ran():
     """A pass over zero cases would prove nothing."""
     assert len(_HTTP_LOOPBACK) >= 3 and len(_HTTP_REFUSED) >= 3
+
+
+def test_a_call_s_time_limit_defaults_to_models_timeout_seconds(monkeypatch):
+    from models import openai_compatible as mod
+
+    allowing(monkeypatch, "llm.example")
+    asked = []
+    monkeypatch.setattr(
+        mod, "timeout_seconds", lambda adapter, root=None: asked.append(adapter) or 4.5
+    )
+    captured: dict = {}
+    get_model(_ADAPTER, base_url=_URL, transport=_captured_transport(captured)).run("q")
+    assert (asked, captured["timeout"]) == ([_ADAPTER], 4.5)
+
+
+def test_a_time_limit_the_caller_names_wins(monkeypatch):
+    from models import openai_compatible as mod
+
+    allowing(monkeypatch, "llm.example")
+    monkeypatch.setattr(mod, "timeout_seconds", lambda adapter, root=None: 4.5)
+    captured: dict = {}
+    backend = get_model(
+        _ADAPTER, base_url=_URL, timeout=9.0, transport=_captured_transport(captured)
+    )
+    backend.run("q")
+    assert captured["timeout"] == 9.0
+
+
+# --- the reply cap: config/project.json models.max_reply_bytes ----------------
+
+
+class _Body:
+    """A reply body that hands out at most *step* bytes per read, the way a
+    socket does, and counts what was asked of it."""
+
+    def __init__(self, data, step=7):
+        self.data, self.step, self.served = data, step, 0
+
+    def read(self, n=-1):
+        if n is None or n < 0:
+            raise AssertionError("the reply was read whole, past any cap")
+        take = min(n, self.step, len(self.data) - self.served)
+        chunk = self.data[self.served : self.served + take]
+        self.served += take
+        return chunk
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def test_a_reply_within_the_cap_is_read_in_pieces_and_decoded(monkeypatch):
+    from models import openai_compatible as mod
+
+    reply = b'{"choices": []}'
+    monkeypatch.setattr(mod, "_urlopen", lambda req, timeout: _Body(reply))
+    assert mod._post_json(_URL, {}, {}, 1.0, len(reply)) == {"choices": []}
+
+
+def test_a_reply_past_the_cap_is_refused_before_it_is_all_read(monkeypatch):
+    from models import ModelUnavailable
+    from models import openai_compatible as mod
+
+    # Each read hands out all it is asked for, so a read past the cap shows.
+    body = _Body(b'{"pad": "' + b"x" * 10000 + b'"}', step=1 << 20)
+    monkeypatch.setattr(mod, "_urlopen", lambda req, timeout: body)
+    with pytest.raises(RuntimeError) as caught:
+        mod._post_json(_URL + "/chat/completions", {}, {}, 1.0, 100)
+    assert not isinstance(caught.value, ModelUnavailable)
+    message = str(caught.value)
+    assert "100 bytes" in message and "models.max_reply_bytes" in message
+    assert "https://llm.example" in message and "xxx" not in message
+    assert body.served == 101
+
+
+def test_the_reply_cap_defaults_to_models_max_reply_bytes(monkeypatch):
+    from models import openai_compatible as mod
+
+    allowing(monkeypatch, "llm.example")
+    monkeypatch.setattr(mod, "max_reply_bytes", lambda root=None: 5)
+    monkeypatch.setattr(mod, "_urlopen", lambda req, timeout: _Body(b'{"a": 1}'))
+    backend = get_model(_ADAPTER, base_url=_URL)
+    with pytest.raises(RuntimeError, match="more than 5 bytes"):
+        backend.run("q")

@@ -47,10 +47,10 @@ if __name__ == "__main__":
     )
 
 import child_env  # noqa: E402
-
-# The module, not its names: `finish` here is this job's own function.
-import exit_codes  # noqa: E402
+import config_loader  # noqa: E402
+import exit_codes  # noqa: E402 -- The module, not its names: `finish` here is this job's own function.
 import review_docs  # noqa: E402
+from child_env_entry import child_env_errors  # noqa: E402
 
 # copier's default answers file. A template that names another is refused
 # once its copier.yml is read: the commits below were read from this one.
@@ -101,7 +101,7 @@ def cast_to_bool(value):
     true; anything else is `bool(value)`."""
     try:
         return bool(float(value))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # noqa: DROP001 -- not a number, so the string rules below decide, as copier's cast_to_bool does
         pass
     try:
         lower = value.strip().lower()
@@ -183,7 +183,7 @@ def _answers(text, where):
     """The mapping *text* holds, with a string `_commit`; FinishError else."""
     try:
         data = _yaml().safe_load(text)
-    except Exception as e:  # noqa: BLE001 -- any YAML error is a stated stop
+    except Exception as e:  # any YAML error is a stated stop
         raise FinishError("%s is not YAML (%s); resolve it" % (where, e)) from e
     if not isinstance(data, dict) or not isinstance(data.get("_commit"), str):
         raise FinishError("%s records no `_commit`" % where)
@@ -195,7 +195,7 @@ def update_in_progress(root):
     update copier stopped. FinishError when there is none to finish."""
     try:
         inside = _read_git(root, "rev-parse", "--is-inside-work-tree")
-    except FinishError:
+    except FinishError:  # noqa: DROP001 -- an empty answer fails the work-tree check below, which raises FinishError
         inside = b""
     if inside.strip() != b"true":
         raise FinishError("%s is not a git work tree; copier update needs one" % root)
@@ -245,7 +245,7 @@ def template_config(checkout_dir):
     with open(os.path.join(checkout_dir, found[0]), encoding="utf-8") as fh:
         try:
             config = _yaml().safe_load(fh.read())
-        except Exception as e:  # noqa: BLE001 -- any YAML error is a stated stop
+        except Exception as e:  # any YAML error is a stated stop
             raise FinishError("the template's %s: %s" % (found[0], e)) from e
     if not isinstance(config, dict):
         raise FinishError("the template's %s is not a mapping" % found[0])
@@ -342,7 +342,7 @@ def run_steps(root, commands):
             )
 
 
-def finish(root, template=None, dry_run=False):
+def finish(root, template=None, *, dry_run=False):
     """Finish the update copier stopped in *root*; return the commands kept."""
     answers, version_from = update_in_progress(root)
     if template is not None:
@@ -366,10 +366,11 @@ def finish(root, template=None, dry_run=False):
         if not dry_run:
             run_steps(root, commands)
     finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+        shutil.rmtree(scratch, ignore_errors=True)  # noqa: DROP003 -- a scratch checkout left behind is harmless; a failed removal in the finally must not replace the step's own error
     return commands
 
 
+@child_env_errors
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description=(
@@ -393,8 +394,20 @@ def main(argv=None):
     args = parser.parse_args(argv)
     root = os.path.dirname(_SCRIPTS)
     try:
-        commands = finish(root, args.template, args.dry_run)
-    except FinishError as e:
+        commands = finish(root, args.template, dry_run=args.dry_run)
+    except (FinishError, child_env.ChildEnvError) as e:
+        refusal = config_loader.refusal_cause(e)
+        if isinstance(refusal, config_loader.ConfigAbsent):
+            raise
+        if refusal is not None and not isinstance(refusal, config_loader.ConfigAbsent):
+            return exit_codes.report(
+                exit_codes.ExitCode.USAGE
+                if config_loader.is_conflict(refusal)
+                else exit_codes.ExitCode.CONFIG,
+                "finish_update: the manifest cannot be used",
+                "; ".join(refusal.lines),
+                "repair config/project.json, resolving any hunk, then rerun",
+            )
         return exit_codes.report(
             exit_codes.ExitCode.USAGE,
             "finish_update: the update was not finished",

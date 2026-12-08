@@ -2,7 +2,7 @@
 title: Unit — check_structure judges a root it is given
 kind: tests
 layer: n/a
-summary: The gate's root override, pinned. `run_checks(root)` judges the tree at *root*, never keel's own; it resets every piece of module state a run accumulates (the unreadable-file memo included), so a second run in one process sees nothing of the first; and it attributes each message to the check letter that emitted it. `CHECKS` lists every `check_<LETTER>` the module defines, in order, so a check that is defined but not registered fails here. `main(['--root', path])` prints today's report shape and exit code for that root, refuses a root that is not a directory with exit 2, and `main()` with no argv still judges the template whatever `sys.argv` holds.
+summary: The gate's root override, pinned. `run_checks(root)` judges the tree at *root*, never keel's own; it resets every piece of module state a run accumulates (the unreadable-file memo included), so a second run in one process sees nothing of the first; and it attributes each message to the check letter that emitted it. A valid cache declaration also passes before git init. `CHECKS` lists every `check_<LETTER>` the module defines, in order, so a check that is defined but not registered fails here. `main(['--root', path])` prints today's report shape and exit code for that root, refuses a root that is not a directory with exit 2, and `main()` with no argv still judges the template whatever `sys.argv` holds.
 """
 
 import json
@@ -21,7 +21,7 @@ import check_structure as cs  # noqa: E402
 pytestmark = pytest.mark.unit
 
 _FM = (
-    "---\ntitle: %s\nkind: %s\nlayer: n/a\nstatus: stable\nsummary: s\nid: %s\n"
+    "---\nschema: keel-doc/1\ntitle: %s\nkind: %s\nlayer: n/a\nstatus: stable\nsummary: s\nid: %s\n"
     "created: 2026-01-01\nupdated: 2026-01-01\nvisibility: internal\n"
     "canonical: true\nowner: me\n---\n\n# t\n"
 )
@@ -51,7 +51,8 @@ def _label(root, name):
     d = root / name
     d.mkdir(parents=True, exist_ok=True)
     slug = name.replace("/", "-")
-    (d / "README.md").write_text(_FM % (name, "readme", slug + "-readme"))
+    kind = "doc\nform: index" if name == "docs" else "readme"
+    (d / "README.md").write_text(_FM % (name, kind, slug + "-readme"))
     (d / "AGENT.md").write_text(_FM % (name, "rules", slug + "-rules"))
     if not (d / "CLAUDE.md").is_symlink():
         os.symlink("AGENT.md", str(d / "CLAUDE.md"))
@@ -60,12 +61,13 @@ def _label(root, name):
 
 def _tree(root, manifest=None):
     """The smallest tree every check passes: the required top-level rows,
-    labelled, and a config/project.json (default `{}`)."""
+    labelled, a changelog and its required grammar, and optional manifest overrides."""
     for name in ("src", "tests", "docs", "config"):
         _label(root, name)
-    (root / "config" / "project.json").write_text(
-        json.dumps({} if manifest is None else manifest), encoding="utf-8"
-    )
+    data = {} if manifest is None else dict(manifest)
+    data["changelog"] = cs.config_loader.read(str(_ROOT))["changelog"]
+    (root / "CHANGELOG.md").write_text("# Changelog\n\n## [Unreleased]\n")
+    (root / "config" / "project.json").write_text(json.dumps(data), encoding="utf-8")
     return root
 
 
@@ -89,6 +91,173 @@ def _keel_paths():
 def test_a_clean_tree_is_clean(tmp_path):
     """The vacuity control: every negative case below starts from this tree."""
     assert cs.run_checks(str(_tree(tmp_path))) == []
+
+
+def test_a_tree_without_git_accepts_a_valid_cache_path(tmp_path):
+    root = _tree(tmp_path, {"tests": {"cache_dir": ".cache/loop"}})
+    assert not (root / ".git").exists()
+    assert cs.run_checks(str(root)) == []
+
+
+def test_bad_numbered_heading_is_reported_once_across_checks(tmp_path):
+    root = _tree(tmp_path)
+    (root / "docs/target.md").write_text("## 12345. Bad\n\n## 1. Valid\n")
+    reference = "doc:docs/target.md \u00a71"
+    (root / "docs/use.md").write_text("docs/target.md \u00a71\n")
+    (root / "config/practices.json").write_text(
+        json.dumps(
+            {
+                "practices": [
+                    {"id": name, "enforced_by": [reference]} for name in ("one", "two")
+                ]
+            }
+        )
+    )
+    (root / "scripts").mkdir()
+    for name in ("one", "two"):
+        (root / ("scripts/" + name + ".py")).write_text(
+            '"""\ntitle: writer\nsummary: writer\neffect: writes\n'
+            "rerun: fixed-point\nrerun_proof: "
+            + reference
+            + '\n"""\nopen("out", "w")\n'
+        )
+    for _ in range(2):
+        findings = cs.run_checks(str(root))
+        messages = [
+            message
+            for _, tier, message in findings
+            if tier == "error" and "numbered section must match" in message
+        ]
+        assert messages == [
+            "docs/target.md:1: numbered section must match [0-9]{1,4} -- use one to four ASCII digits"
+        ]
+
+
+@pytest.mark.parametrize(
+    "section",
+    ["x", "tok@host", "²", "9" * 5000, "-1", "1.5", "", "+1", "1_0", "١"],
+    ids=[
+        "text",
+        "hidden",
+        "nondecimal",
+        "long",
+        "negative",
+        "fraction",
+        "empty",
+        "sign",
+        "underscore",
+        "nonascii",
+    ],
+)
+def test_bad_doc_mechanism_section_is_a_finding(tmp_path, monkeypatch, section):
+    root = _tree(tmp_path)
+    (root / "docs/target.md").write_text("## 1. Target\n", encoding="utf-8")
+    (root / "config/practices.json").write_text(
+        json.dumps(
+            {
+                "practices": [
+                    {"id": "probe", "enforced_by": ["doc:docs/target.md §" + section]}
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(cs, "CHECKS", (("T", cs.check_T),))
+    findings = cs.run_checks(str(root), project_checks=False)
+    assert len(findings) == 1, findings
+    letter, tier, message = findings[0]
+    assert (letter, tier) == ("T", "error")
+    assert "config/practices.json" in message and "enforced_by" in message
+    assert "names no numbered section" in message
+    if "@" in section:
+        assert section not in message and "<hidden: it holds an @>" in message
+    # A failed document read cannot make malformed section syntax valid.
+    monkeypatch.setattr(cs, "_sections_in_file", lambda path: None)
+    assert cs.run_checks(str(root), project_checks=False) == findings
+
+
+@pytest.mark.parametrize("section", ["0", "1", "0001", "9999"])
+def test_doc_mechanism_uses_the_heading_readers_decimal_grammar(
+    tmp_path, monkeypatch, section
+):
+    root = _tree(tmp_path)
+    (root / "docs/target.md").write_text("## %s. Target\n" % section, encoding="utf-8")
+    (root / "config/practices.json").write_text(
+        json.dumps(
+            {
+                "practices": [
+                    {"id": "probe", "enforced_by": ["doc:docs/target.md §" + section]}
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(cs, "CHECKS", (("T", cs.check_T),))
+    assert cs.run_checks(str(root), project_checks=False) == []
+
+
+@pytest.mark.parametrize(
+    "section, expected", [("3 ", 0), ("3\t", 0), ("3x3 ", 14), ("3\t3", 14)]
+)
+def test_practice_section_whitespace_uses_the_mechanism_rule(
+    tmp_path, monkeypatch, capsys, section, expected
+):
+    root = _tree(tmp_path)
+    (root / "docs/target.md").write_text("## 3. Target\n", encoding="utf-8")
+    (root / "AGENT.md").write_text("Read `docs/target.md`.\n", encoding="utf-8")
+    (root / "config/practices.json").write_text(
+        json.dumps(
+            {
+                "practices": [
+                    {"id": "probe", "enforced_by": ["doc:docs/target.md §" + section]}
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(cs, "CHECKS", (("T", cs.check_T), ("U", cs.check_U)))
+    assert cs.main(["--root", str(root)]) == expected
+    out, err = capsys.readouterr()
+    if expected:
+        assert "practices section cannot be used" in err
+        assert len(cs.errors) == 1
+    else:
+        assert err == "" and "0 error(s)" in out
+    assert "Traceback" not in out + err
+
+
+@pytest.mark.parametrize("pid", [5, True, None, [], {}])
+def test_loaded_nonstring_practice_ids_fail_once(tmp_path, monkeypatch, capsys, pid):
+    root = _tree(tmp_path)
+    (root / "AGENT.md").write_text("Read `docs/target.md`.\n", encoding="utf-8")
+    (root / "docs/target.md").write_text("# Target\n", encoding="utf-8")
+    (root / "config/practices.json").write_text(
+        json.dumps({"practices": [{"id": pid, "enforced_by": ["doc:docs/target.md"]}]}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(cs, "CHECKS", (("T", cs.check_T), ("U", cs.check_U)))
+    assert cs.main(["--root", str(root)]) == 1
+    out, err = capsys.readouterr()
+    assert "the tree breaks the conventions" in err and "1 error(s)" in out
+    assert len(cs.errors) == 1
+    assert "practice id" in cs.errors[0] and "write a string id" in cs.errors[0]
+    assert cs._load_practices()["practices"][0]["id"] == pid
+    assert not cs._CONFIG_REFUSALS and not cs._PRACTICE_SECTION_FAULTS
+
+
+@pytest.mark.parametrize("filename", cs.JSON_CONFIGS)
+def test_a_directory_at_a_config_path_is_one_refusal_per_run(tmp_path, filename):
+    root = _tree(tmp_path)
+    path = root / filename
+    if path.is_file():
+        path.unlink()
+    path.mkdir()
+    first = cs.run_checks(str(root))
+    errors = [message for _letter, tier, message in first if tier == "error"]
+    assert len(errors) == 1, first
+    assert filename in errors[0], first
+    assert "cannot be read (" in errors[0], first
+    assert cs.run_checks(str(root)) == first
 
 
 def test_run_checks_judges_the_given_root_not_the_template(tmp_path):
@@ -155,8 +324,9 @@ def test_an_unreadable_file_is_reported_by_every_run(tmp_path):
         second = cs.run_checks(str(root))
     finally:
         manifest.chmod(0o644)
-    unreadable = [m for _l, t, m in first if t == "error" and "unreadable" in m]
-    assert unreadable and "config/project.json" in unreadable[0], first
+    unreadable = [m for _l, t, m in first if t == "error"]
+    assert len(unreadable) == 1, first
+    assert unreadable[0].startswith("config/project.json cannot be read ("), first
     assert second == first
 
 

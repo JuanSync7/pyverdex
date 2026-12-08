@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: "ADR-K-0003: Agent control flow as a neutral Runtime, with LangGraph as one adapter"
 kind: adr
 layer: n/a
@@ -8,7 +9,7 @@ tags: [adr, agent, runtime, control-flow, langgraph, determinism]
 summary: Agents declare control flow as a neutral Plan run by a Runtime; the default engine is stdlib, LangGraph is one optional adapter.
 id: docs-adr-0003-agent-control-flow-runtime
 created: 2026-06-22
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---

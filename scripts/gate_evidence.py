@@ -3,7 +3,7 @@
 title: Gate evidence — run a gate's goals and write its evidence record
 kind: script
 layer: n/a
-summary: The driver a gate recipe runs as `gate_evidence.py --gate <token> -- <make> <goal>...`. It runs each goal as its own make, in order, with the allowlisted environment from scripts/child_env.py and the outer make's flags and command-line variables as argv; when config/project.json `evidence.run_date` is present it reads the clock once before the first goal (or keeps a valid date an outer run already set) and hands that one date to every goal in the variable the block names, through scripts/run_date.py, so a check late in a run that crossed midnight judges by the day the run began; stops at the first failing goal unless MAKEFLAGS carries k; and writes one canonical JSON record to `<config/project.json evidence.dir>/<gate>.json`, shaped by the JSON Schema `evidence.schema` names, which alone owns `schema_version`. The record names the commit, whether the tree was dirty and a digest of what git lists (scripts/git_tree.py), each goal's result and exit code, the test counts from pytest's own junit report, and every scripts/check_structure.py finding. The record holds no clock, date, duration, host, user or absolute path, so a rerun on the same tree writes the same bytes. It fails closed: a red placeholder is written before the first goal, so an interrupted run never leaves an earlier green record standing; a failing goal's exit code passes through; zero tests, no report, a failed or errored test in pytest's report (a goal that exited 0 anyway, as under `make -i`), a tree changed during the run, checks that could not run and a crash of the writer itself are each a red record and exit RED_RECORD (scripts/exit_codes.py); zero goals, a malformed gate or goal, a bad evidence block, a supplied run date that is not a date or is further from the clock than `evidence.run_date.max_age_days` allows, a record, temporary or report path that reaches its file through a symlink (scripts/git_tree.py `through_symlink`, asked once before the first write or removal and not again during the run), a record or report path git does not ignore, and a git that ran and failed when asked (an unreadable repository is unknown, not absent) are refused with exit 2 before any goal runs; an interrupt exits 130. Under `make -n`, `-q` or `-t` it runs the goals with that flag and writes nothing. It is not a general gate runner (scripts/run_make_target.py is) and keeps no history: each run replaces the file whole.
+summary: The driver a gate recipe runs as `gate_evidence.py --gate <token> -- <make> <goal>...`. It runs each goal as its own make, in order, with the allowlisted environment from scripts/child_env.py and the outer make's flags and command-line variables as argv; when config/project.json `evidence.run_date` is present it reads the clock once before the first goal (or keeps a valid date an outer run already set) and hands that one date to every goal in the variable the block names, through scripts/run_date.py, so a check late in a run that crossed midnight judges by the day the run began; stops at the first failing goal unless MAKEFLAGS carries k; and writes one canonical JSON record to `<config/project.json evidence.dir>/<gate>.json`, shaped by the JSON Schema `evidence.schema` names, which alone owns `schema_version`. The record names the commit, whether the tree was dirty and a digest of what git lists (scripts/git_tree.py), each goal's result and exit code, the test counts from pytest's own junit report, and every scripts/check_structure.py finding. The record holds no clock, date, duration, host, user or absolute path, so a rerun on the same tree writes the same bytes. It fails closed: a red placeholder is written before the first goal, so an interrupted run never leaves an earlier green record standing; a failing goal's exit code passes through; zero tests, no report, a failed or errored test in pytest's report (a goal that exited 0 anyway, as under `make -i`), a tree changed during the run, checks that could not run and a crash of the writer itself are each a red record and exit RED_RECORD (scripts/exit_codes.py); a config/project.json value it reads that cannot be used (the manifest, `evidence.dir`, `evidence.schema` or `evidence.run_date`, each read through scripts/config_loader.py, which names every key at fault in one run) is refused with exit CONFIG before any goal runs, as is an unreadable schema; a manifest or schema conflict hunk is exit 2; zero goals, a malformed gate or goal, an `evidence.schema` file that is missing or has no integer version, a supplied run date that is not a date or is further from the clock than `evidence.run_date.max_age_days` allows, a record, temporary or report path that reaches its file through a symlink (scripts/git_tree.py `through_symlink`, asked once before the first write or removal and not again during the run), a record or report path git does not ignore, and a git that ran and failed when asked (an unreadable repository is unknown, not absent) are refused with exit 2 before any goal runs; an interrupt exits 130. Under `make -n`, `-q` or `-t` it runs the goals with that flag and writes nothing. Every message names configured text (evidence.dir, evidence.schema, the run-date variable) and an error's text that may quote it through scripts/config_loader.py `shown`, `quoted` and `joined`, hidden when it holds an `@`. It is not a general gate runner (scripts/run_make_target.py is) and keeps no history: each run replaces the file whole.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_gate_evidence_record.py
@@ -29,11 +29,13 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import check_structure  # noqa: E402 — the one owner of the check list
-import child_env  # noqa: E402 — the environment every goal inherits
-import git_tree  # noqa: E402 — the one definition of what git lists
-import run_date  # noqa: E402 — the one date a whole run calls today
-from exit_codes import ExitCode, finish, passthrough, report  # noqa: E402
+import check_structure  # the one owner of the check list
+import child_env  # the environment every goal inherits
+import config_loader  # the one reader of config/project.json
+import git_tree  # the one definition of what git lists
+import run_date  # the one date a whole run calls today
+from child_env_entry import child_env_errors
+from exit_codes import ExitCode, finish, passthrough, report
 
 _MANIFEST = os.path.join("config", "project.json")
 # The gate names the record's file, so it may never climb out of evidence.dir.
@@ -64,54 +66,49 @@ _JOBSERVER = ("--jobserver-auth=", "--jobserver-fds=")
 
 
 class EvidenceConfigError(Exception):
-    """config/project.json `evidence` or the schema it names cannot be used."""
+    """A config/project.json value `evidence` reads cannot be used: the
+    manifest itself, `evidence.dir`, `evidence.schema` or the run date block.
+    An edit to config/project.json clears it."""
+
+
+class EvidenceSchemaError(Exception):
+    """The JSON Schema `evidence.schema` names cannot be read, or has no
+    integer `properties.schema_version.const`. The schema file, not a config
+    value, is at fault."""
+
+
+_PATHS = (("evidence", "dir"), ("evidence", "schema"))
 
 
 def load_policy(root):
     """{dir, schema, schema_version, run_date} from config/project.json
-    `evidence`, the version read from the schema's
-    `properties.schema_version.const`, its only owner, and run_date the
-    scripts/run_date.py policy or None when the block has no `run_date`. Raises
-    EvidenceConfigError naming the key at fault."""
+    `evidence`, read through scripts/config_loader.py, the version read from
+    the schema's `properties.schema_version.const`, its only owner, and
+    run_date the scripts/run_date.py policy or None when the block has no
+    `run_date`. Raises EvidenceConfigError carrying the loader's lines for a
+    config value, and EvidenceSchemaError for the schema file."""
     try:
-        with open(os.path.join(root, _MANIFEST), encoding="utf-8") as fh:
-            manifest = json.load(fh)
-    except (OSError, ValueError) as exc:
-        raise EvidenceConfigError("%s: unreadable (%s)" % (_MANIFEST, exc)) from exc
-    block = manifest.get("evidence") if isinstance(manifest, dict) else None
-    if not isinstance(block, dict):
-        raise EvidenceConfigError(
-            "%s: no `evidence` object (keys dir and schema)" % _MANIFEST
+        manifest = config_loader.read(root)
+        declared = config_loader.resolve(
+            manifest, config_loader.rows(*_PATHS), _MANIFEST
         )
-    for key in ("dir", "schema"):
-        value = block.get(key)
-        if not isinstance(value, str) or not value:
-            raise EvidenceConfigError(
-                "%s: evidence.%s must be a non-empty string" % (_MANIFEST, key)
-            )
-        parts = value.replace("\\", "/").split("/")
-        if os.path.isabs(value) or value.startswith("/") or ".." in parts:
-            raise EvidenceConfigError(
-                "%s: evidence.%s must be a path inside the repository, got %r"
-                % (_MANIFEST, key, value)
-            )
-    schema_path = os.path.join(root, block["schema"])
+    except config_loader.ConfigError as exc:
+        raise EvidenceConfigError("; ".join(exc.lines)) from exc
+    schema_rel = declared[("evidence", "schema")]
     try:
-        with open(schema_path, encoding="utf-8") as fh:
-            schema = json.load(fh)
-    except (OSError, ValueError) as exc:
-        raise EvidenceConfigError(
-            "%s: evidence.schema %s is not a readable JSON file (%s)"
-            % (_MANIFEST, block["schema"], exc)
-        ) from exc
+        schema = config_loader.read(root, schema_rel)
+    except config_loader.ConfigUnreadable as exc:
+        raise EvidenceConfigError("; ".join(exc.lines)) from exc
+    except config_loader.ConfigAbsent as exc:
+        raise EvidenceSchemaError("evidence.schema: " + "; ".join(exc.lines)) from exc
     try:
         version = schema["properties"]["schema_version"]["const"]
-    except (KeyError, TypeError):
+    except (KeyError, TypeError):  # noqa: DROP001 -- a schema with no integer version raises EvidenceSchemaError below
         version = None
     if type(version) is not int:
-        raise EvidenceConfigError(
+        raise EvidenceSchemaError(
             "%s: has no integer properties.schema_version.const, the record "
-            "version's only owner" % block["schema"]
+            "version's only owner" % _shown(schema_rel)
         )
     try:
         date_policy = run_date.policy(manifest)
@@ -119,8 +116,8 @@ def load_policy(root):
         raise EvidenceConfigError(str(exc)) from exc
     return {
         "run_date": date_policy,
-        "dir": block["dir"].replace("\\", "/").rstrip("/"),
-        "schema": block["schema"],
+        "dir": declared[("evidence", "dir")].replace("\\", "/").rstrip("/"),
+        "schema": schema_rel,
         "schema_version": version,
     }
 
@@ -197,7 +194,7 @@ def junit_counts(path):
     # the repository, trusted as much as the tests that produced it.
     try:
         tree = ET.parse(path)  # noqa: S314
-    except (OSError, ET.ParseError):
+    except (OSError, ET.ParseError):  # noqa: DROP001 -- None when there is no readable report, as documented
         return None
     counts = {"passed": 0, "failed": 0, "skipped": 0, "errors": 0}
     for case in tree.getroot().iter("testcase"):
@@ -225,6 +222,7 @@ def run_goals(
     keep_going,
     forward=(),
     runner=None,
+    *,
     dry_run=False,
     extra=None,
 ):
@@ -383,7 +381,7 @@ def _source(root):
     """(snapshot or None, source block before the goals run)."""
     try:
         snap = git_tree.tree_snapshot(root)
-    except git_tree.NoGitError:
+    except git_tree.NoGitError:  # noqa: DROP001 -- no git records the unknowns as null, which the evidence schema allows
         return None, {
             "commit": None,
             "dirty": None,
@@ -394,7 +392,7 @@ def _source(root):
     return snap, {
         "commit": commit,
         # No commit yet: everything in the tree is uncommitted.
-        "dirty": bool(snap) or commit is None,
+        "dirty": bool(git_tree.changed_paths(snap)) or commit is None,
         "tree_changed": None,
         "tree_digest": git_tree.snapshot_digest(snap),
     }
@@ -405,7 +403,7 @@ def _changed(root, before):
         return None
     try:
         return git_tree.tree_snapshot(root) != before
-    except (git_tree.NoGitError, git_tree.GitFailedError):
+    except (git_tree.NoGitError, git_tree.GitFailedError):  # noqa: DROP001 -- fails closed: a tree it cannot read after the goals counts as changed
         # Readable before and not after, whether the repository is gone or git
         # now fails on it: what the goals did cannot be shown harmless, so it
         # counts as a change.
@@ -418,7 +416,7 @@ def _unignored(root, paths):
     failed raises git_tree.GitFailedError: it has not said the paths are safe."""
     try:
         return [p for p in paths if not git_tree.is_ignored(root, p)]
-    except git_tree.NoGitError:
+    except git_tree.NoGitError:  # noqa: DROP001 -- None when there is no git or repository, as documented
         return None
 
 
@@ -445,6 +443,13 @@ def _parse(argv):
     return ap.parse_args(argv), command
 
 
+def _shown(text):
+    """A configured path or variable name, or an error's text that may quote
+    one, as a message shows it: hidden when it holds an `@`
+    (scripts/config_loader.py `shown`)."""
+    return config_loader.shown(text, bare=True)
+
+
 def _refuse(message, next_step):
     return report(
         ExitCode.USAGE, "gate_evidence: refused before any goal ran", message, next_step
@@ -453,13 +458,14 @@ def _refuse(message, next_step):
 
 def _git_refusal(policy, exc):
     return _refuse(
-        "git could not say whether config/project.json evidence.dir %r is ignored "
+        "git could not say whether config/project.json evidence.dir %s is ignored "
         "or what the tree holds, and a failure is not an answer, so nothing was "
-        "written (%s)" % (policy["dir"], exc),
+        "written (%s)" % (config_loader.quoted(policy["dir"]), _shown(str(exc))),
         "repair the repository git reads here and run the gate again",
     )
 
 
+@child_env_errors
 def main(argv=None, runner=None, clock=None):
     """Run the gate and write its record; the exit status, which the record's
     `result` always agrees with. *runner* stands in for subprocess.run and
@@ -474,20 +480,34 @@ def main(argv=None, runner=None, clock=None):
             return ExitCode.SUCCESS
         return _refuse("argparse refused the arguments above", usage)
     root = os.getcwd()
-    if not _GATE.match(args.gate):
+    if not _GATE.fullmatch(args.gate):
         return _refuse(
             "--gate %r is not a gate token ([a-z0-9][a-z0-9-]*)" % args.gate, usage
         )
     make, goals = (command[0], command[1:]) if command else (None, [])
-    bad = [g for g in goals if not _GOAL.match(g)]
+    bad = [g for g in goals if not _GOAL.fullmatch(g)]
     if bad:
         return _refuse("goal(s) %s are not make target tokens" % ", ".join(bad), usage)
     try:
         policy = load_policy(root)
     except EvidenceConfigError as exc:
-        return _refuse(str(exc), "correct config/project.json `evidence`")
+        return report(
+            ExitCode.USAGE
+            if config_loader.is_conflict(exc.__cause__ or exc)
+            else ExitCode.CONFIG,
+            "gate_evidence: refused before any goal ran",
+            str(exc),
+            "correct config/project.json `evidence`"
+            if isinstance(config_loader.refusal_cause(exc), config_loader.ConfigAbsent)
+            else "correct config/project.json `evidence` or the schema it names; resolve any hunk",
+        )
+    except EvidenceSchemaError as exc:
+        return _refuse(str(exc), "correct the schema config/project.json names")
     rel = policy["dir"] + "/" + args.gate + ".json"
     junit_dir = policy["dir"] + "/junit"
+    # The record's path as a message names it: the configured dir hidden when
+    # it holds an `@`, the gate token (checked above) as written.
+    said = "%s/%s.json" % (_shown(policy["dir"]), args.gate)
     makeflags = os.environ.get("MAKEFLAGS", "")
     dry_run, keep_going = make_mode(makeflags)
     forward = make_args(makeflags)
@@ -503,7 +523,7 @@ def main(argv=None, runner=None, clock=None):
             return _refuse(
                 str(exc),
                 "unset %s, or set it to the date this run began"
-                % policy["run_date"].env,
+                % _shown(policy["run_date"].env),
             )
         dated = {name: value}
     if dry_run:
@@ -522,7 +542,7 @@ def main(argv=None, runner=None, clock=None):
             dry_run=True,
             extra=dated,
         )
-        return _exit_code(done, "pass", rel)
+        return _exit_code(done, "pass", said)
     # Every path this run writes or removes: the record, the file it is written
     # beside, and each goal's report, whose stale copy is deleted before the goal.
     guarded = [rel, rel + ".tmp"] + [_junit_path(junit_dir, g) for g in goals]
@@ -531,10 +551,11 @@ def main(argv=None, runner=None, clock=None):
     linked = git_tree.through_symlink(root, guarded)
     if linked:
         return _refuse(
-            "config/project.json evidence.dir %r reaches %s through a symlink, "
+            "config/project.json evidence.dir %s reaches %s through a symlink, "
             "and a record written or a report removed there could land outside "
             "the project, so nothing was written or removed and an earlier "
-            "record may still stand" % (policy["dir"], ", ".join(linked)),
+            "record may still stand"
+            % (config_loader.quoted(policy["dir"]), config_loader.joined(linked)),
             "replace the symlink with a real directory inside the project, or "
             "point config/project.json evidence.dir at one",
         )
@@ -544,9 +565,9 @@ def main(argv=None, runner=None, clock=None):
         return _git_refusal(policy, exc)
     if listed:
         return _refuse(
-            "git would list %s" % ", ".join(listed),
+            "git would list %s" % config_loader.joined(listed),
             "add config/project.json evidence.dir (%s) to .gitignore, so a gate "
-            "run never changes what git lists" % policy["dir"],
+            "run never changes what git lists" % _shown(policy["dir"]),
         )
     try:
         before, source = _source(root)
@@ -596,14 +617,14 @@ def main(argv=None, runner=None, clock=None):
         write_record(root, rel, render(record(targets, tests, checks, result, reasons)))
         if reasons:
             sys.stderr.write(
-                "gate_evidence: %s is red: %s\n" % (rel, ", ".join(reasons))
+                "gate_evidence: %s is red: %s\n" % (said, ", ".join(reasons))
             )
-        return _exit_code(targets, result, "%s (%s)" % (rel, ", ".join(reasons)))
+        return _exit_code(targets, result, "%s (%s)" % (said, ", ".join(reasons)))
     except KeyboardInterrupt:
         return report(
             ExitCode.INTERRUPTED,
             "gate_evidence: interrupted",
-            "%s stays red (incomplete)" % rel,
+            "%s stays red (incomplete)" % said,
             "run the gate again",
         )
     except Exception:  # noqa: BLE001 — the writer failing must never read as a pass
@@ -623,7 +644,7 @@ def main(argv=None, runner=None, clock=None):
             )
         except Exception:  # noqa: BLE001 — the placeholder on disk is already red
             traceback.print_exc()
-        return _exit_code(targets, "fail", "%s (writer-error)" % rel)
+        return _exit_code(targets, "fail", "%s (writer-error)" % said)
 
 
 if __name__ == "__main__":

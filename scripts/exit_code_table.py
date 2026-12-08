@@ -2,7 +2,7 @@
 title: exit_code_table — generate the exit-code table from the enum and the gate's scripts
 kind: script
 layer: n/a
-summary: Writes the region between the `<!-- exit-codes:begin -->` and `<!-- exit-codes:end -->` lines of the guide config/project.json `doc_drift.limits_guide` names. The region holds two tables. The first has one row per member of ExitCode, read from the syntax tree of scripts/exit_codes.py and never by importing it: value, name, meaning, what to do. The second has one row per script a recipe reachable from make `doc_drift.gate_target` runs, naming the values that script's entry function can return and `passes through` when it returns a wrapped tool's status. `read_script` is the one reader of what a script can exit with, and it reads a closed grammar from the syntax tree: SUCCESS itself, `report(<member>, ...)`, `passthrough(...)`, a conditional between those, a name every binding of which is a plain assignment of those, or a call to a function of the same module whose every return is one of those, plus the member of every `fail(<member>, ...)` call in the module; any other return, a name also bound another way (a parameter, an unpacking, a loop, `+=`, `:=`, `as`, `global`), a `report` of a member with nothing to report, and a function that can reach its end without returning, is a finding, never a guess. `passthrough` marks a wrapped tool's status, so one handed the script's own status is a finding too: the entry function's result (the function `finish` is handed, or `main`), directly or through a plain-assigned name, an int literal, a member, a `report`, or a call to a function of the module whose every return is one of those, including such a status under a sign (`-1`), in an arithmetic or `and`/`or` whose every operand is one, or handed to a builtin the module does not rebind (`int(main())`); and so is an entry line that hands `finish` a `passthrough(...)`. A helper that converts another process's status (one of its returns reads it) passes. An enum member written with an annotation is refused, not skipped. `--check` writes nothing and exits 1 naming each difference when the region is stale. It refuses, exit 2, a guide or marker that is missing, repeated or out of order, a config block it cannot read, a guide reached through a symlink (scripts/git_tree.py `through_symlink`) and a script whose exits it cannot read. It replaces the file whole through a temporary file beside it and never touches `updated:`. It does not hold exits to the helper (tests/integration/test_exit_gate.py does) and it does not write the per-script prose below the region, which is hand-written. Needs the project interpreter.
+summary: Writes the region between the `<!-- exit-codes:begin -->` and `<!-- exit-codes:end -->` lines of the guide config/project.json `doc_drift.limits_guide` names. The region holds two tables. The first has one row per member of ExitCode, read from the syntax tree of scripts/exit_codes.py and never by importing it: value, name, meaning, what to do. The second has one row per script a recipe reachable from make `doc_drift.gate_target` runs, naming the values that script's entry function can return and `passes through` when it returns a wrapped tool's status. `read_script` is the one reader of what a script can exit with, and it reads a closed grammar from the syntax tree: SUCCESS itself, `report(<member>, ...)`, `passthrough(...)`, a conditional between those, a name every binding of which is a plain assignment of those, or a call to a function of the same module whose every return is one of those, plus the member of every `fail(<member>, ...)` call in the module; the reader retains the codes of a status-returning function whose result the entry block drops, including, in a module that binds the helper, assignment to a name `finish` is never handed directly (a result copied to a second name before `finish` is a drop, so the entry line is `finish(main())`), even beside a `finish` call, and tests/integration/test_exit_gate.py rejects the drop; a status-returning function is `main`, another entry function, or one whose value-carrying returns all follow that status grammar; binding any other function's result counts as use; any other return, a name also bound another way (a parameter, an unpacking, a loop, `+=`, `:=`, `as`, `global`), a `report` of a member with nothing to report, and a function that can reach its end without returning, is a finding, never a guess. `passthrough` marks a wrapped tool's status, so one handed the script's own status is a finding too: the entry function's result (the function `finish` is handed, or `main`), directly or through a plain-assigned name, an int literal, a member, a `report`, or a call to a function of the module whose every return is one of those, including such a status under a sign (`-1`), in an arithmetic or `and`/`or` whose every operand is one, or handed to a builtin the module does not rebind (`int(main())`); and so is an entry line that hands `finish` a `passthrough(...)`. A helper that converts another process's status (one of its returns reads it) passes. An enum member written with an annotation is refused, not skipped. `--check` writes nothing and exits 1 naming each difference when the region is stale. It reads config/project.json `doc_drift` through scripts/config_loader.py and refuses, exit CONFIG, a manifest or block it cannot use, after the loader's line for each key at fault. It refuses, exit 2, a guide or marker that is missing, repeated or out of order, a guide reached through a symlink (scripts/git_tree.py `through_symlink`) and a script whose exits it cannot read. Every message names the configured guide path and gate target, and an error's text that may quote one, through scripts/config_loader.py `shown` and `joined`, hidden when it holds an `@`. It replaces the file whole through a temporary file beside it and never touches `updated:`. It does not hold exits to the helper (tests/integration/test_exit_gate.py does) and it does not write the per-script prose below the region, which is hand-written. `--shell` writes the shell helper scripts/exit_codes.sh instead, whole and from the same enum (`render_shell`): one `EXIT_<NAME>=<value>` per member and the functions `exit_fail` and `exit_passthrough`, the shell `report` and `passthrough`; with `--check` it writes nothing and exits 1 when the helper is stale or absent, it refuses, exit 2, a helper reached through a symlink and an enum without the SUCCESS and USAGE members the helper names, whatever config/project.json `shell.enabled` says, because that switches the shell tools only. Needs the project interpreter.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-exit-codes
@@ -12,7 +12,6 @@ import argparse
 import ast
 import builtins
 import collections
-import json
 import os
 import sys
 
@@ -22,17 +21,21 @@ if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
 import check_structure as cs  # noqa: E402
+import config_loader  # noqa: E402
 import exit_codes as _helper  # noqa: E402
 import git_tree  # noqa: E402
+import shell_gate  # noqa: E402
 
 __all__ = [
     "BEGIN",
     "END",
+    "HELPER_SH",
     "MEMBER_COLUMNS",
     "PASSES_THROUGH",
     "SCRIPT_COLUMNS",
     "Member",
     "Reading",
+    "TableConfigError",
     "TableError",
     "code_findings",
     "dropped_results",
@@ -47,6 +50,8 @@ __all__ = [
     "read_members",
     "read_script",
     "render",
+    "render_shell",
+    "shell_text",
     "split_region",
     "table_findings",
     "wanted_text",
@@ -58,6 +63,10 @@ GUIDE_KEY = "limits_guide"
 TARGET_KEY = "gate_target"
 # Where the enum lives, and the names this reader follows from it.
 HELPER = "scripts/exit_codes.py"
+# The shell twin of the helper, generated from its enum; shell_gate owns the
+# path, because check_structure imports shell_gate and this module imports
+# check_structure.
+HELPER_SH = shell_gate.HELPER_SH
 HELPER_MODULE = "exit_codes"
 ENUM = "ExitCode"
 _REPORT, _PASSTHROUGH, _FINISH, _FAIL = "report", "passthrough", "finish", "fail"
@@ -106,6 +115,11 @@ class TableError(Exception):
     def __init__(self, what, on, next_step):
         Exception.__init__(self, "%s: %s; %s" % (what, on, next_step))
         self.what, self.on, self.next_step = what, on, next_step
+
+
+class TableConfigError(TableError):
+    """config/project.json `doc_drift` cannot be used: an edit to the config,
+    not to the guide or a script, clears it."""
 
 
 # --- the enum, read from the syntax tree ---------------------------------------
@@ -522,6 +536,54 @@ class _Reader:
             name in where[0] or name in where[1] for where in (scope, self.module_scope)
         )
 
+    def status_returning(self, func, seen=frozenset()):
+        """True for an entry function or a function whose value-carrying
+        returns all follow the reader's status grammar."""
+        if func.name in self.entries and func is self.functions.get(func.name):
+            return True
+        if id(func) in seen:
+            return False
+        values = [
+            n.value
+            for n in own_nodes(func)
+            if isinstance(n, ast.Return)
+            and n.value is not None
+            and not _is_none(n.value)
+        ]
+        scope = self._scope(func)
+        return bool(values) and all(
+            self._status_value(value, scope, seen | {id(func)}) for value in values
+        )
+
+    def _status_value(self, node, scope, seen):
+        """True for a member, report, passthrough or status-returning call,
+        including conditionals and names the reader can follow."""
+        if self._member(node) is not None:
+            return True
+        if isinstance(node, ast.IfExp):
+            return self._status_value(node.body, scope, seen) and self._status_value(
+                node.orelse, scope, seen
+            )
+        if isinstance(node, ast.Name):
+            where = scope
+            if node.id not in scope[0] and node.id not in scope[1]:
+                where = self.module_scope
+            values = where[0].get(node.id)
+            if not values or node.id in where[1] or node.id in self.shared:
+                return False
+            return all(
+                id(value) not in seen
+                and self._status_value(value, scope, seen | {id(value)})
+                for value in values
+            )
+        if not isinstance(node, ast.Call):
+            return False
+        if helper_symbol(node.func, self.bindings) in (_REPORT, _PASSTHROUGH):
+            return True
+        target = node.func.id if isinstance(node.func, ast.Name) else None
+        func = scope[2].get(target) or self.functions.get(target)
+        return func is not None and self.status_returning(func, seen)
+
     def handed_passthrough(self, node, seen=frozenset()):
         """True when the expression `finish` is handed is a `passthrough` call,
         directly or through a name a plain assignment binds to one. *seen*
@@ -627,8 +689,8 @@ def finish_calls(tree, bindings):
 
 def read_tree(tree, relpath, quiet_names):
     """The Reading of a parsed script: what its entry block hands `finish`,
-    or its `main` when the block hands nothing. *quiet_names* are the members
-    that may be returned without `report`."""
+    plus the status returns it drops, or its `main` when the block hands nothing.
+    *quiet_names* are the members that may be returned without `report`."""
     reader = _Reader(tree, relpath, quiet_names)
     # `fail` ends the process from anywhere in the module, not only from the
     # entry function, so every call of it is a code this script can exit with.
@@ -638,6 +700,7 @@ def read_tree(tree, relpath, quiet_names):
         ):
             reader.reported_call(node, _FAIL)
     handed = finish_calls(tree, reader.bindings)
+    dropped = dropped_results(tree)
     reader.entries.update(_called_functions(handed, reader))
     for call in handed:
         if len(call.args) != 1 or call.keywords:
@@ -646,6 +709,11 @@ def read_tree(tree, relpath, quiet_names):
         if reader.handed_passthrough(call.args[0]):
             reader._finding(call, _PASSTHROUGH_HANDED)
         reader.value(call.args[0], reader.module_scope)
+    # A literal handed to finish must not hide the codes an entry call drops;
+    # the exit gate rejects the drop independently of the table's reading.
+    for _node, name in dropped:
+        if reader.status_returning(reader.functions[name]):
+            reader.function(reader.functions[name])
     if not handed:
         if _DEFAULT_ENTRY in reader.functions:
             reader.function(reader.functions[_DEFAULT_ENTRY])
@@ -693,11 +761,19 @@ def code_findings(tree, relpath, quiet_names):
 
 
 def dropped_results(tree):
-    """Each expression statement in an entry block of *tree* that calls a
-    function of the module and drops what it returns, as (statement, function
-    name). A function counts when some `return` of its own carries a value. A
-    value that is used (`print(f())`) is not dropped, and a value dropped by
-    another callable (`asyncio.run(main())`) is not seen."""
+    """Each call of a module function whose result an entry block of *tree*
+    drops, as (statement, function name): an expression statement, or, for
+    a status-returning function in a module that binds the helper, assignment
+    to a name `finish` is never handed (including annotated, unpacked or
+    chained targets, unless a `finish` argument reads any bound name). Names
+    are read without their order or scope, so a result copied to a second name
+    before `finish` is a drop: the entry line is `finish(main())`.
+    A status-returning function is `main`,
+    another entry function, or one whose value-carrying returns all follow
+    the reader's status grammar. Binding an ordinary result counts as use.
+    A function counts when some `return` of its own carries a value.
+    A value used directly (`print(f())` or a condition) is not dropped, and a
+    value dropped by another callable (`asyncio.run(main())`) is not seen."""
     returning = {
         node.name
         for node in tree.body
@@ -707,15 +783,51 @@ def dropped_results(tree):
             for n in own_nodes(node)
         )
     }
-    return [
-        (node, node.value.func.id)
-        for block in entry_blocks(tree)
-        for node in ast.walk(block)
-        if isinstance(node, ast.Expr)
-        and isinstance(node.value, ast.Call)
-        and isinstance(node.value.func, ast.Name)
-        and node.value.func.id in returning
-    ]
+    reader = _Reader(tree, "", frozenset())
+    bindings = reader.bindings
+    reader.entries.update(_called_functions(finish_calls(tree, bindings), reader))
+    statuses = {
+        name for name in returning if reader.status_returning(reader.functions[name])
+    }
+    out = []
+    for block in entry_blocks(tree):
+        nodes = list(ast.walk(block))
+        used = {
+            name.id
+            for call in nodes
+            if isinstance(call, ast.Call)
+            and helper_symbol(call.func, bindings) == _FINISH
+            for arg in [*call.args, *(kw.value for kw in call.keywords)]
+            for name in ast.walk(arg)
+            if isinstance(name, ast.Name) and isinstance(name.ctx, ast.Load)
+        }
+        for node in nodes:
+            if isinstance(node, (ast.Assign, ast.AnnAssign)):
+                # A module that never binds the helper has no status to lose.
+                if not (bindings[0] or bindings[1]):
+                    continue
+                targets = (
+                    node.targets if isinstance(node, ast.Assign) else [node.target]
+                )
+                names = {
+                    name.id
+                    for target in targets
+                    for name in ast.walk(target)
+                    if isinstance(name, ast.Name) and isinstance(name.ctx, ast.Store)
+                }
+                if not names or names & used:
+                    continue
+            elif not isinstance(node, ast.Expr):
+                continue
+            value = node.value
+            if (
+                isinstance(value, ast.Call)
+                and isinstance(value.func, ast.Name)
+                and value.func.id in returning
+                and (isinstance(node, ast.Expr) or value.func.id in statuses)
+            ):
+                out.append((node, value.func.id))
+    return out
 
 
 def _quiet_names(members):
@@ -757,12 +869,15 @@ def gate_scripts(root, target):
         raise TableError("no Makefile -- zero items", str(root), advice)
     rules = cs._make_rules("\n".join(text for _path, text in makefiles))
     if target not in rules:
-        raise TableError("the Makefile has no such target", "`%s`" % target, advice)
+        raise TableError(
+            "the Makefile has no such target", "`%s`" % _shown(target), advice
+        )
     unresolved = []
     scripts = cs._scripts_reachable_from(rules, target, unresolved)
     if unresolved:
         raise TableError(
-            "`make %s` reaches `$(MAKE)` call(s) that cannot be followed" % target,
+            "`make %s` reaches `$(MAKE)` call(s) that cannot be followed"
+            % _shown(target),
             "; ".join(unresolved),
             advice,
         )
@@ -772,47 +887,46 @@ def gate_scripts(root, target):
 # --- the region ------------------------------------------------------------------
 
 
+def _shown(text):
+    """The configured guide path or gate target, or an error's text that may
+    quote one, as a message shows it: hidden when it holds an `@`
+    (scripts/config_loader.py `shown`)."""
+    # An OS message includes the path; its reason can still be shown safely.
+    if isinstance(text, OSError):
+        text = text.strerror or str(text)
+    return config_loader.shown(text, bare=True)
+
+
 def load_policy(root):
-    """(guide, gate target) from config/project.json `doc_drift`. Raises
-    TableError naming the key: there is no default path in code."""
-    where = "%s `%s`" % (MANIFEST, BLOCK)
+    """(guide, gate target) from config/project.json `doc_drift`, read through
+    scripts/config_loader.py. Raises TableConfigError carrying the loader's
+    lines: both keys are required, so there is no default path in code."""
+    paths = ((BLOCK, GUIDE_KEY), (BLOCK, TARGET_KEY))
     try:
-        with open(os.path.join(root, MANIFEST), encoding="utf-8") as fh:
-            manifest = json.load(fh)
-    except (OSError, ValueError) as exc:
-        raise TableError(
-            "cannot read the manifest", "%s (%s)" % (MANIFEST, exc), "restore it"
-        ) from exc
-    block = manifest.get(BLOCK) if isinstance(manifest, dict) else None
-    if not isinstance(block, dict):
-        raise TableError(
-            "the manifest block is missing or not an object", where, "restore it"
+        values = config_loader.resolve(
+            config_loader.read(root), config_loader.rows(*paths), MANIFEST
         )
-    values = []
-    for key in (GUIDE_KEY, TARGET_KEY):
-        value = block.get(key)
-        if not isinstance(value, str) or not value.strip():
-            raise TableError(
-                "a manifest key is missing or not a non-empty string",
-                "%s.%s" % (where, key),
-                "set it",
-            )
-        values.append(value)
-    return tuple(values)
+    except config_loader.ConfigError as exc:
+        raise TableConfigError(
+            "the manifest block cannot be used",
+            "%s `%s`: %s" % (MANIFEST, BLOCK, "; ".join(exc.lines)),
+            "correct it as the lines above say",
+        ) from exc
+    return tuple(values[path] for path in paths)
 
 
 def split_region(text, guide):
     """(before, region, after) of *text* around the one BEGIN line and the
     one END line after it; *before* ends with the BEGIN line and *after*
     starts with the END line. Raises TableError otherwise."""
-    lines = text.splitlines(True)
+    lines = text.splitlines(keepends=True)
     begins = [i for i, ln in enumerate(lines) if ln.rstrip("\r\n") == BEGIN]
     ends = [i for i, ln in enumerate(lines) if ln.rstrip("\r\n") == END]
     if len(begins) != 1 or len(ends) != 1 or begins[0] > ends[0]:
         raise TableError(
             "the guide does not hold exactly one `%s` line followed by one `%s` "
             "line" % (BEGIN, END),
-            guide,
+            _shown(guide),
             "write the two marker lines, each alone on its line, where the "
             "table belongs",
         )
@@ -895,7 +1009,7 @@ def wanted_text(root):
     if linked:
         raise TableError(
             "the guide is reached through a symlink or lies outside the project",
-            ", ".join(linked),
+            config_loader.joined(linked),
             "point config/project.json `%s.%s` at a real file inside the "
             "project" % (BLOCK, GUIDE_KEY),
         )
@@ -903,11 +1017,14 @@ def wanted_text(root):
         with open(os.path.join(root, guide), encoding="utf-8", newline="") as fh:
             text = fh.read()
     except (OSError, ValueError) as exc:
+        # `from None`: an OSError's message holds the configured path this
+        # line hides.
         raise TableError(
             "cannot read the guide",
-            "%s (%s)" % (guide, exc),
+            "%s (%s)"
+            % (_shown(guide), _shown(exc if isinstance(exc, OSError) else str(exc))),
             "restore it, or correct config/project.json `%s.%s`" % (BLOCK, GUIDE_KEY),
-        ) from exc
+        ) from None
     before, _region, after = split_region(text, guide)
     members = read_members(root)
     # The region ends its lines the way the marker line above it does.
@@ -933,6 +1050,7 @@ def table_findings(root):
     if text == wanted:
         return []
     have, want = split_region(text, guide)[1], split_region(wanted, guide)[1]
+    guide = _shown(guide)
     findings = []
     for columns, noun in ((MEMBER_COLUMNS, "member"), (SCRIPT_COLUMNS, "script")):
         key = 1 if columns is MEMBER_COLUMNS else 0
@@ -964,6 +1082,164 @@ def table_findings(root):
     ]
 
 
+# --- the shell helper ------------------------------------------------------------
+
+# The members the helper's own code names: a misuse ends with USAGE, and
+# SUCCESS is the one member `exit_fail` refuses.
+_SHELL_USES = ("SUCCESS", "USAGE")
+_SHELL_HEAD = (
+    "#!/bin/sh",
+    "# title: exit_codes.sh — the exit codes, and the two ways a shell script "
+    "ends through them",
+    "# summary: Generated from the ExitCode enum of scripts/exit_codes.py by "
+    "`make exit-codes-sh`; do not edit it, because `make check-exit-codes` fails a "
+    "copy the enum has moved past. Source it (`. scripts/exit_codes.sh`), then end "
+    'with `exit "$EXIT_<NAME>"`, with `exit_fail "$EXIT_<NAME>" WHAT ON NEXT` for a '
+    "failure, which prints `WHAT: ON; NEXT` to stderr first, or with "
+    '`exit_passthrough "$status"` for a wrapped tool\'s status. Inside `$(...)` '
+    "either one ends only that subshell.",
+    "# effect: read-only",
+    # The variables are read by the scripts that source this file, which
+    # shellcheck does not see from here.
+    "# shellcheck shell=sh disable=SC2034",
+)
+# Indented with four spaces, as .editorconfig sets for every file shfmt reads.
+_SHELL_FUNCTIONS = """
+# Refuse a misuse of this helper: the message on stderr, then EXIT_USAGE.
+_exit_codes_refuse() {
+    printf '%%s\\n' "$1" >&2
+    exit "$EXIT_USAGE"
+}
+
+# End the script with CODE, a member other than SUCCESS, after printing
+# `WHAT: ON; NEXT` to stderr: what failed, on which input, what to do next.
+exit_fail() {
+    if [ "$#" -ne 4 ]; then
+        _exit_codes_refuse "exit_fail: takes four arguments, CODE WHAT ON NEXT, and got $#"
+    fi
+    case "$1" in
+    %s) ;;
+    *) _exit_codes_refuse "exit_fail: $1 is not a failure member; pass \\"\\$EXIT_<NAME>\\" for a member other than SUCCESS" ;;
+    esac
+    for _exit_codes_part in "$2" "$3" "$4"; do
+        case "$_exit_codes_part" in
+        *[![:space:]]*) ;;
+        *) _exit_codes_refuse "exit_fail: a message part is blank; say what failed, on which input and what to do next" ;;
+        esac
+    done
+    printf '%%s: %%s; %%s\\n' "$2" "$3" "$4" >&2
+    exit "$1"
+}
+
+# End the script with STATUS, the status a wrapped tool exited with.
+exit_passthrough() {
+    if [ "$#" -ne 1 ]; then
+        _exit_codes_refuse "exit_passthrough: takes one argument, the wrapped tool status, and got $#"
+    fi
+    # Four digits or more is refused before `[` could overflow on it.
+    case "$1" in
+    '' | *[!0-9]* | ????*) _exit_codes_refuse "exit_passthrough: $1 is not a status from 0 to 255" ;;
+    esac
+    if [ "$1" -gt 255 ]; then
+        _exit_codes_refuse "exit_passthrough: $1 is not a status from 0 to 255"
+    fi
+    exit "$1"
+}
+"""
+
+
+def render_shell(members):
+    """The text of the shell helper for *members*: a header check_O and
+    check_V accept, one `EXIT_<NAME>=<value>` per member in value order under
+    a comment carrying its meaning and what to do, then `exit_fail` and
+    `exit_passthrough`. Raises TableError when a member the helper's own code
+    names is missing."""
+    names = {m.name for m in members}
+    missing = [name for name in _SHELL_USES if name not in names]
+    if missing:
+        raise TableError(
+            "the shell helper needs a member the enum lacks",
+            "%s class %s lacks %s" % (HELPER, ENUM, ", ".join(missing)),
+            "restore the member: the helper refuses a misuse with USAGE and "
+            "a failure that is SUCCESS",
+        )
+    lines = list(_SHELL_HEAD)
+    for member in members:
+        lines += ["", "# %s -- %s" % (member.meaning, member.action)]
+        lines.append("EXIT_%s=%d" % (member.name, member.value))
+    failures = " | ".join(
+        '"$EXIT_%s"' % m.name for m in members if m.name != _SHELL_USES[0]
+    )
+    return "\n".join(lines) + "\n" + _SHELL_FUNCTIONS % failures
+
+
+def shell_text(root):
+    """(the helper's text now, or None when it is absent, its text from the
+    enum). Raises TableError when the helper is reached through a symlink or
+    cannot be read, or the enum cannot be rendered."""
+    linked = git_tree.through_symlink(root, [HELPER_SH, HELPER_SH + _TEMP_SUFFIX])
+    if linked:
+        raise TableError(
+            "the shell helper is reached through a symlink or lies outside the project",
+            ", ".join(linked),
+            "replace the link with the file `make exit-codes-sh` writes",
+        )
+    wanted = render_shell(read_members(root))
+    try:
+        with open(os.path.join(root, HELPER_SH), encoding="utf-8", newline="") as fh:
+            return fh.read(), wanted
+    except FileNotFoundError:
+        return None, wanted
+    except (OSError, ValueError) as exc:
+        raise TableError(
+            "cannot read the shell helper",
+            "%s (%s)" % (HELPER_SH, exc),
+            "make it readable, or remove it and run `make exit-codes-sh`",
+        ) from exc
+
+
+def _shell_main(root, check):
+    """The `--shell` mode of main: regenerate the shell helper, or with
+    *check* only say whether it is current."""
+    # shell.enabled switches the shell tools only: the helper ships and is
+    # judged either way, so turning shell on later is that one key.
+    try:
+        text, wanted = shell_text(root)
+    except TableError as exc:
+        return _helper.report(
+            _helper.ExitCode.USAGE,
+            "exit_code_table: " + exc.what,
+            exc.on,
+            exc.next_step,
+        )
+    if check:
+        if text != wanted:
+            return _helper.report(
+                _helper.ExitCode.FAILURE,
+                "exit_code_table: the shell helper is stale"
+                if text is not None
+                else "exit_code_table: the shell helper is absent",
+                HELPER_SH,
+                "regenerate with `make exit-codes-sh`",
+            )
+        print("shell helper up to date: %s" % HELPER_SH)
+        return _helper.ExitCode.SUCCESS
+    if text == wanted:
+        print("shell helper unchanged: %s" % HELPER_SH)
+        return _helper.ExitCode.SUCCESS
+    try:
+        _write(root, HELPER_SH, wanted)
+    except OSError as exc:
+        return _helper.report(
+            _helper.ExitCode.USAGE,
+            "exit_code_table: cannot write the shell helper",
+            "%s (%s)" % (HELPER_SH, exc),
+            "make the file and its directory writable, then run `make exit-codes-sh`",
+        )
+    print("wrote the shell helper: %s" % HELPER_SH)
+    return _helper.ExitCode.SUCCESS
+
+
 def _write(root, guide, text):
     path = os.path.join(root, guide)
     temp = path + _TEMP_SUFFIX
@@ -984,10 +1260,27 @@ def main(argv=None, root=None):
         action="store_true",
         help="write nothing; exit 1 if the table in the guide is stale",
     )
+    ap.add_argument(
+        "--shell",
+        action="store_true",
+        help="write the shell helper scripts/exit_codes.sh instead of the guide; "
+        "with --check, exit 1 if it is stale or absent",
+    )
     args = ap.parse_args(argv)
     root = ROOT if root is None else str(root)
+    if args.shell:
+        return _shell_main(root, args.check)
     try:
         guide, text, wanted = wanted_text(root)
+    except TableConfigError as exc:
+        return _helper.report(
+            _helper.ExitCode.USAGE
+            if config_loader.is_conflict(exc.__cause__ or exc)
+            else _helper.ExitCode.CONFIG,
+            "exit_code_table: " + exc.what,
+            exc.on,
+            exc.next_step,
+        )
     except TableError as exc:
         return _helper.report(
             _helper.ExitCode.USAGE,
@@ -1002,13 +1295,13 @@ def main(argv=None, root=None):
             return _helper.report(
                 _helper.ExitCode.FAILURE,
                 "exit_code_table: the exit-code table is stale",
-                guide,
+                _shown(guide),
                 "regenerate with `make exit-codes`",
             )
-        print("exit-code table up to date: %s" % guide)
+        print("exit-code table up to date: %s" % _shown(guide))
         return _helper.ExitCode.SUCCESS
     if text == wanted:
-        print("exit-code table unchanged: %s" % guide)
+        print("exit-code table unchanged: %s" % _shown(guide))
         return _helper.ExitCode.SUCCESS
     try:
         _write(root, guide, wanted)
@@ -1016,10 +1309,10 @@ def main(argv=None, root=None):
         return _helper.report(
             _helper.ExitCode.USAGE,
             "exit_code_table: cannot write the guide",
-            "%s (%s)" % (guide, exc),
+            "%s (%s)" % (_shown(guide), _shown(exc)),
             "make the file and its directory writable, then run `make exit-codes`",
         )
-    print("wrote the exit-code table: %s" % guide)
+    print("wrote the exit-code table: %s" % _shown(guide))
     return _helper.ExitCode.SUCCESS
 
 

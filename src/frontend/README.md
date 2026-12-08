@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Frontend
 kind: package
 layer: frontend
@@ -9,7 +10,7 @@ tags: []
 summary: UI / client code. Two reference apps; generation keeps the one you choose.
 id: src-frontend-readme
 created: 2026-06-17
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---

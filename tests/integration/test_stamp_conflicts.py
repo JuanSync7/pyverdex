@@ -2,7 +2,7 @@
 title: Integration — resolve_stamp_conflicts settles a stamp-only conflict and leaves the rest
 kind: tests
 layer: n/a
-summary: scripts/jobs/resolve_stamp_conflicts.py run as copier's `after` migration runs it (cwd the project, its own interpreter), over a git repository left exactly as copier 9.x's inline update leaves a conflict -- `git merge-file -L "before updating" -L "last update" -L "after updating"` writes the markers (default and diff3 styles), and `update-index --index-info` records stage 2 as the project's blob and stages 1 and 3 as the base and template blobs. A document whose one hunk is the frontmatter `updated:` line ends merged: no marker, the later date, stage 0 at stage 2's sha, ` M` in status. A document with a content hunk too, a non-Markdown file, a stamp that is not a date, a path deleted on one side, a symlink and an absent path keep their bytes and their stages and are named on stderr with a reason; an unconflicted file keeps its bytes and mtime. A second run changes no byte of the tree or .git/index (the fixed point check_V's rerun_proof names), a clean repository is a silent exit 0, and a directory git refuses is exit 2 with nothing written. Needs no copier, so it ships into every generated project.
+summary: scripts/jobs/resolve_stamp_conflicts.py run as copier's `after` migration runs it (cwd the project, its own interpreter), over a git repository left exactly as copier 9.x's inline update leaves a conflict -- `git merge-file -L "before updating" -L "last update" -L "after updating"` writes the markers (default and diff3 styles), and `update-index --index-info` records stage 2 as the project's blob and stages 1 and 3 as the base and template blobs. A document whose one hunk is the frontmatter `updated:` line ends merged: no marker, the later date, stage 0 at stage 2's sha, ` M` in status. A document with a content hunk too, a non-Markdown file, a stamp that is not a date, a path deleted on one side, a symlink and an absent path keep their bytes and their stages and are named on stderr with a reason; an unconflicted file keeps its bytes and mtime. A conflict whose one hunk is a stamp line the template inserted above a first key the project edited, with the template's `updated:` moved or not and the key's line ended by a line feed, a carriage return and line feed, a lone carriage return, a vertical tab, a next-line character or a line separator, is left: the exit is 0, stderr names the path, and the bytes and the three index stages are as they were. A second run changes no byte of the tree or .git/index (the fixed point check_V's rerun_proof names), a clean repository is a silent exit 0, and a directory git refuses is exit 2 with nothing written. Needs no copier, so it ships into every generated project.
 """
 
 import os
@@ -321,3 +321,57 @@ def test_a_git_failure_exits_2(tmp_path):
     assert r.returncode == 2, r.stdout + r.stderr
     assert r.stderr.startswith("resolve_stamp_conflicts: "), r.stderr
     assert _state(nowhere) == tree
+
+
+# The template inserts `schema:` as the first key and the project edited that
+# key, so git puts the two in one hunk. The resolver's only rule is the
+# stamp-only conflict, so this conflict is left for a person: named, with the
+# file and the index stages untouched.
+_FIRST_TAIL = "---\n\n# t\n\nbody line\n"
+_SEPARATORS = [
+    pytest.param("\n", id="lf"),
+    pytest.param("\r\n", id="crlf"),
+    pytest.param("\r", id="cr"),
+    pytest.param("\x0b", id="vertical-tab"),
+    pytest.param("\x85", id="next-line"),
+    pytest.param(chr(0x2028), id="line-separator"),
+]
+
+
+def _first_key(first, updated, *, stamp=False):
+    head = "---\n" + ("schema: keel-doc/1\n" if stamp else "")
+    return head + first + "updated: " + updated + "\n" + _FIRST_TAIL
+
+
+@pytest.mark.parametrize(
+    ("template_updated", "project_updated"),
+    [
+        pytest.param("2026-03-03", "2026-02-02", id="template-moves-updated"),
+        pytest.param("2026-01-01", "2026-01-01", id="updated-untouched"),
+    ],
+)
+@pytest.mark.parametrize("eol", _SEPARATORS)
+def test_a_stamp_beside_an_edited_first_key_is_left_with_the_file_and_the_index_untouched(
+    tmp_path, eol, template_updated, project_updated
+):
+    base = _first_key("title: t\n", "2026-01-01")
+    # A separator other than \n or \r\n ends the key's text and git still
+    # reads one line up to the \n that follows.
+    end = eol if eol in ("\n", "\r\n") else eol + "\n"
+    ours = _first_key("title: mine" + end, project_updated)
+    theirs = _first_key("title: t\n", template_updated, stamp=True)
+    project, env = _repo(tmp_path, {"docs/f.md": (base, ours, theirs)})
+    path = project / "docs/f.md"
+    before = path.read_bytes()
+    stages = _stages(project, env, "docs/f.md")
+    assert _unmerged(project, env) == ["docs/f.md"]
+    assert any(line.startswith(_MARKERS) for line in before.splitlines()), before
+    assert stages.count("\n") == 3, stages
+
+    r = _job(project, env)
+
+    assert r.returncode == 0, r.stderr
+    assert path.read_bytes() == before
+    assert _stages(project, env, "docs/f.md") == stages
+    assert _unmerged(project, env) == ["docs/f.md"]
+    assert "left docs/f.md: " in r.stderr, r.stderr

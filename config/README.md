@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Config
 kind: config
 layer: n/a
@@ -9,7 +10,7 @@ tags: []
 summary: Committed configuration defaults and examples (no secrets).
 id: config-readme
 created: 2026-06-17
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---
@@ -48,6 +49,30 @@ result, reason and outcome enums are held equal to the vocabularies in
 `evals/_report.py` by `tests/integration/test_evals_schema.py`, and its
 `schema_version.const` is the only owner of the report format's version. It
 is written by hand.
+
+`tool_spec/tool-spec.schema.json` is the shape of the keys a tool spec
+(`agents/**/*.tool.md`) adds to a governed document: which are required and
+the `tool_effect` vocabulary. `scripts/check_structure.py` check_F finds it
+through `project.json` `tool_spec.schema` and holds every spec to it; the
+file's `tool_effect` enum is the only owner of the vocabulary, and a missing
+or malformed file is an error naming that key. It is written by hand and
+carries no version stamp.
+
+`module_header/module-header.schema.json` is the shape of a module header, the
+`key: value` lines of a Python docstring or of a shell file's opening comment
+block: the nine keys the parser reads, the `effect` words and the `rerun` words.
+`scripts/check_structure.py` check_O and check_V find it through `project.json`
+`module_header.schema`; its `properties` names, its `effect` enum and its `rerun`
+enum are the only owners of those three things, and a missing or malformed file
+is an error naming that key. It is written by hand and carries no version stamp.
+
+`project.json` `format_owners` lists the eight formats whose definition must
+live in one file (`scripts/format_owners.py` `FORMATS`): each is under `owners`,
+mapped to the config key that holds its owner file's path, or under `reasons`,
+mapped to why it has none yet and where its definition lives now. Never both,
+never neither, and no two formats share a file;
+`tests/integration/test_format_owners_gate.py` holds the list to that. It judges
+where a definition lives, not what the file says.
 
 `own-hosts.example.json` is the twin of the git-ignored file
 `project.json` `launcher.own_hosts_file` names (`config/own-hosts.local.json`):

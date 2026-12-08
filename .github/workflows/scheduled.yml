@@ -19,17 +19,27 @@ concurrency:
 
 jobs:
   doc-review:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
         # Full history: the review compares each document's `updated:` with the
-        # date of its last commit, which a depth-1 checkout does not have.
+        # author date of its last commit, which a depth-1 checkout does not have.
         with: { fetch-depth: 0 }
+      # The versions come from config/project.json `toolchain`, one home each,
+      # printed by the checker into this step's outputs; the runner's own python3
+      # runs it, because it is stdlib-only and 3.6-safe.
+      - id: toolchain
+        run: python3 scripts/check_toolchain.py versions >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v6
-        with: { python-version: "3.11" }
+        with:
+          python-version: "${{ steps.toolchain.outputs.python }}"
+          cache: pip
+          cache-dependency-path: pyproject.toml
       # The doer is pure-stdlib; the editable install just makes `make`/imports
       # available and keeps this identical to the other workflows.
-      - run: pip install -e ".[dev]"
+      # config/project.json install_sources.python_index, when set, is pip's
+      # --index-url; null passes nothing, so the runner's own pip config holds.
+      - run: index=$(python scripts/install_sources.py python_index) && pip install -e ".[dev]" ${index:+--index-url "$index"}
       # Same invocation the cron/systemd adapters use -- the cadence changed, the
       # doer did not. Exit 0 here even with findings: this run REPORTS (the gate
       # is tests/integration/test_doc_freshness.py, under `make test`).

@@ -21,7 +21,7 @@ import check_structure as cs  # noqa: E402
 pytestmark = pytest.mark.unit
 
 _FM = (
-    "---\ntitle: %s\nkind: %s\nlayer: n/a\nstatus: stable\nsummary: s\nid: %s\n"
+    "---\nschema: keel-doc/1\ntitle: %s\nkind: %s\nlayer: n/a\nstatus: stable\nsummary: s\nid: %s\n"
     "created: 2026-01-01\nupdated: 2026-01-01\nvisibility: internal\n"
     "canonical: true\nowner: me\n---\n\n# t\n"
 )
@@ -35,7 +35,8 @@ def _label(root, name):
     d = root / name
     d.mkdir(parents=True, exist_ok=True)
     slug = name.replace("/", "-")
-    (d / "README.md").write_text(_FM % (name, "readme", slug + "-readme"))
+    kind = "doc\nform: index" if name == "docs" else "readme"
+    (d / "README.md").write_text(_FM % (name, kind, slug + "-readme"))
     (d / "AGENT.md").write_text(_FM % (name, "rules", slug + "-rules"))
     if not (d / "CLAUDE.md").is_symlink():
         os.symlink("AGENT.md", str(d / "CLAUDE.md"))
@@ -43,14 +44,15 @@ def _label(root, name):
 
 
 def _tree(root, manifest=None, checks=None):
-    """The smallest tree every lettered check passes, a config/project.json
-    (default `{}`), and, when *checks* is given, a labelled `checks/` holding
+    """The smallest tree every lettered check passes, with the changelog grammar,
+    optional manifest overrides, and, when *checks* is given, a labelled `checks/` holding
     those modules ({filename: source text or bytes})."""
     for name in ("src", "tests", "docs", "config"):
         _label(root, name)
-    (root / "config" / "project.json").write_text(
-        json.dumps({} if manifest is None else manifest), encoding="utf-8"
-    )
+    data = {} if manifest is None else dict(manifest)
+    data["changelog"] = cs.config_loader.read(str(_ROOT))["changelog"]
+    (root / "CHANGELOG.md").write_text("# Changelog\n\n## [Unreleased]\n")
+    (root / "config" / "project.json").write_text(json.dumps(data), encoding="utf-8")
     if checks is not None:
         d = _label(root, "checks")
         for name, body in checks.items():

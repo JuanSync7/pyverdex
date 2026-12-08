@@ -1,6 +1,8 @@
 ---
+schema: keel-doc/1
 title: Idempotency
 kind: doc
+form: guide
 layer: n/a
 status: template
 owner: TBD
@@ -8,7 +10,7 @@ tags: [idempotency, writers, fixed-point, determinism, guide]
 summary: How a doer that writes into the tree is built so that running it twice changes nothing the first run did not, and how that is declared and proven here — the `effect:` / `rerun:` / `rerun_proof:` header check_V gates, the recipe for reaching a fixed point, the ladder of proofs, and the honest declarations for the writers that cannot reach one. The code twin of doc-style.md §6, which governs how the claim is written down rather than how it is made true.
 id: docs-guides-idempotency
 created: 2026-09-12
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---
@@ -55,8 +57,11 @@ rerun_proof: make:check-corpus
 """
 ```
 
-`effect:` is the CONVENTIONS §10 `tool_effect` vocabulary, reused rather than
-re-invented, so the word means the same thing in a tool spec and in a module:
+`effect:` takes the words of `properties.effect.enum` in the module header
+owner file `config/module_header/module-header.schema.json`
+(`module_header.schema`), which `check_V` reads. They are the same three words as
+a tool spec's `tool_effect` (CONVENTIONS §10), so the word means the same thing
+in a tool spec and in a module:
 
 | `effect:` | Means | Not for |
 |-----------|-------|---------|
@@ -64,7 +69,8 @@ re-invented, so the word means the same thing in a tool spec and in a module:
 | `writes` | mutates the filesystem | declaring an in-memory mutation; `effect:` is about the world outside the process |
 | `model-call` | reaches a model | a deterministic doer, even one that reads a prompt file |
 
-`rerun:` says what a **second** run does. Three values, and the split that
+`rerun:` says what a **second** run does, in the words of `properties.rerun.enum`
+in the same file. Three values, and the split that
 matters is between the claim and the two admissions:
 
 | `rerun:` | Means | Needs a proof? |
@@ -78,9 +84,11 @@ Demanding a proof of the other two would push an honest author toward the
 flattering word, which is the opposite of what this is for.
 
 `rerun_proof:` names the mechanism in the closed grammar check_T already holds
-`enforced_by` to — `check:<LETTER>`, `script:<path>`, `test:<path>`,
+`enforced_by` to — `check:CHECK-<LETTER>`, `script:<path>`, `test:<path>`,
 `make:<target>`, `doc:<path>`. One grammar for "name the thing that proves
 this", wherever the claim is made.
+Check ids resolve against `scripts/checks_data.py` `CHECKS`; a bare letter is
+refused with the id spelling to write.
 
 **What the gate proves and what it does not.** `check_V` proves the declaration
 exists, its values are in the closed sets, and its proof resolves. It does not
@@ -91,7 +99,26 @@ invisible to it. A module that declares `effect: writes` with no write the check
 can see gets a WARN that reads *unverified*, never a silent pass and never an
 error, because the honest declaration must not be the one that fails the build.
 
-It also sees only **Python modules**. A Makefile recipe that writes by running
+**A shell script declares the same three fields** in the comment block that
+opens it, the header CONVENTIONS §1 gives a shell file:
+
+```sh
+#!/bin/sh
+# title: Release notes
+# summary: Writes dist/notes.txt from the tags.
+# effect: writes
+# rerun: fixed-point
+# rerun_proof: make:check-notes
+```
+
+No detector reads shell, so `check_V` cannot see a shell write. A shell
+script outside `tests/` therefore states `effect:` every time, and `check_V`
+fails one that does not; `read-only` is the honest value for one that writes
+nothing. The other rules are the module rules, and no shell writer is warned
+*unverified*, because nothing could verify it. A shell test is not held, as a
+Python test is not.
+
+The detector itself sees only **Python modules**. A Makefile recipe that writes by running
 another program is outside it: `make fmt` rewrites source with a formatter, and
 `make fe-install` writes a lockfile. Only `fmt` has a proof target: `fmt-check`
 rides `make verify`, which is the strongest proof available anywhere here,
@@ -236,9 +263,13 @@ only when its label, closed over its prerequisites, is inside
 variable outside `make_targets.gate_vars` or a value that is more than one
 path-like word, since a recipe expands the value into a shell line where it
 could run a target whose label nobody read. A `[local]` target that writes
-anyway is caught after it runs: the runner compares what git lists before and
-after, each path's status and content, and a green run that changed either is
-red and names the paths. `make site-data` stays a legal gate because everything it writes is
+anyway is caught after it runs: the runner compares snapshots from
+`scripts/git_tree.py` before and after. Each snapshot records HEAD's commit
+and branch, the index entries of paths `git status` lists, their status,
+working content and mode, and nested repository identity. A green run that
+changes the snapshot is red. The result names changed paths and readable
+tree-identity labels `(HEAD commit)` and `(HEAD branch)`.
+`make site-data` stays a legal gate because everything it writes is
 ignored, and that is measured, not assumed, by
 `tests/integration/test_make_target_effects.py`.
 
@@ -253,6 +284,8 @@ the agent working in it is told the rule before it writes the tenth doer.
 | Claim | Held by | Tier |
 |-------|---------|------|
 | A module that writes declares `effect: writes` | `check_V` | gate |
+| A shell script outside `tests/` states its `effect:` | `check_V` | gate |
+| A shell script that writes says so, rather than `read-only` | — | judged (no detector reads shell) |
 | `effect:` / `rerun:` are in the closed vocabularies | `check_V` | gate |
 | A `rerun: fixed-point` claim names a proof that resolves | `check_V` | gate |
 | Every module naming `test_idempotence.py` as its proof is actually re-run there | `tests/integration/test_idempotence.py` | gate |
@@ -268,3 +301,17 @@ the agent working in it is told the rule before it writes the tenth doer.
 | A gate run never rewrites the tree or changes shared state | `scripts/run_make_target.py` (refuses by label, fails a dirty run) and `$(WRITE_GUARD)` | gate |
 | Two writers on one artifact agree which is authoritative | — | judged |
 | A doer's default output path is tracked or ignored | — | judged |
+
+
+The refactor doer keeps `rerun: fixed-point`: an interrupted transaction replays
+raw prior bytes (including CRLF) and modes before reading the next spec. Its
+required `refactor.journal_path` is ignored and untracked. Journal publication,
+target replacement and recovery use fsync and directory fsync, consuming
+`agents.tool_gate_margin_seconds`. The prepared → applied → committed journal
+has no timestamps or permanent pids; only the gate's transient process-group id.
+A stdin barrier holds the gate until that id is durable. If committed publication
+fails, applied is re-saved before restoration so a failed restore stays replayable.
+Committed startup cleanup keeps accepted bytes and logs to stderr. Lock contention
+reports `lock_busy: true`; both agents stop on it or `journal_conflict: true`.
+A second recovery with no pending journal changes no target bytes. The repeated
+recovery case in `tests/integration/test_idempotence.py` proves that property.

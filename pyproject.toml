@@ -46,6 +46,13 @@ dependencies = [
 pyverdex = "pyverdex.cli:main"
 
 [project.optional-dependencies]
+# The `dev` extra is every package the gate (`make verify`) imports, so
+# scripts/check_venv.py, shared by preflight and check-all, judges the venv against
+# it and the extra each enabled transport names (config/project.json
+# transports.extras). It names `transport` as itself plus that extra rather than
+# repeating the three packages: the REST transport always ships, so its tests run
+# in every gate, and a package installed by hand beside the extra was a package a
+# venv could lack while the REST suites read as skipped.
 # httpx backs FastAPI's TestClient (API/AAD tests); jsonschema validates the served
 # AAD descriptor against the committed schema — it was in no extra at all, so that
 # assertion had never executed anywhere while the suite reported success.
@@ -53,18 +60,48 @@ pyverdex = "pyverdex.cli:main"
 # dependency of the gate, it IS the gate's verdict. Unpinned, CI resolved ruff
 # 0.16.4 against the venv's 0.15.18 — and because `extend-select` ADDS to ruff's
 # defaults, 0.16's wider default set reported 464 findings from families this repo
-# deliberately defers (UP031, E402, RUF100). Same tree, green locally and red in
-# CI, with no commit in between. Bump these on purpose, in their own commit, with
+# defers, such as UP031. Bump these on purpose, in their own commit, with
 # the corpus re-linted at the new version — and move .pre-commit-config.yaml's rev
 # in the same change (tests/integration/test_gate_scope.py pins the two together).
 dev = [
-  "pytest",
+  "pytest>=7.3",
   "pytest-cov",
+  # `make test` and `make test-ship` use config/project.json tests.workers workers
+  # (`-n auto`, answered by tests/conftest.py), with work stealing (`--dist worksteal`).
+  "pytest-xdist>=3.2",
   "ruff==0.15.18",
   "mypy==2.1.0",
+  # Installs and runs the pinned secret scanner (`make secrets-install`); 4.6.2
+  # is the newest release whose own requires-python admits 3.10.
+  "pre-commit==4.6.2",
   "httpx",
   "jsonschema",
   "types-pyyaml",   # stubs for the yaml config loader, so strict mypy can read it
+  # scripts/check_venv.py parses requirements with packaging and pyproject.toml
+  # with tomllib, which is stdlib only from 3.11; both come with pytest today,
+  # and are named here because the check imports them itself.
+  "packaging",
+  "tomli; python_version < '3.11'",
+  "pyverdex[transport]",
+]
+# The REST transport's runtime packages (api/rest_fastapi). A deployment that
+# serves the API without the gate's tools installs this extra alone;
+# api/rest_fastapi/requirements.txt lists the same requirements for an install
+# outside the project, and tests/unit/scripts/test_check_venv.py holds the two equal.
+transport = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+  "pydantic>=2.9",
+]
+# The gRPC transport's runtime packages (api/grpc). A project that serves gRPC
+# names this extra in config/project.json transports.extras, so make check-venv
+# judges it and tests/optional_deps.py owes it; api/grpc/requirements.txt lists
+# the same requirements for an install outside the project, and
+# tests/unit/scripts/test_check_venv.py holds the two equal.
+grpc = [
+  "grpcio>=1.68",
+  "grpcio-tools>=1.68",
+  "protobuf>=5.28",
 ]
 # Optional agent-runtime engines. The default 'inprocess' runtime is pure
 # stdlib (no install); install an engine only if you select it by name, e.g.
@@ -77,10 +114,28 @@ langgraph = ["langgraph>=0.2"]
 # this template uses are a KeyError on anything older (see that file for the measurement).
 template = ["copier>=9.3"]
 
+# src-layout: packages live under src/ (importable as their top name).
+[tool.setuptools.packages.find]
+where = ["src"]
+
+# A packaged copy of the child-environment helper (scripts/child_env_copy.py) reads its frozen
+# config/project.json from inside the package, so the wheel must carry it.
+[tool.setuptools.package-data]
+"*" = ["config/project.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Test scratch goes under config/project.json tests.scratch_root (tests/conftest.py
+# moves tempfile there). "failed" removes a passed test's tmp_path at its teardown
+# and a passed session's numbered basetemp at its end, and keeps a failed test's
+# directory, named after the test; 3 is pytest's own count of kept sessions.
+# Both need pytest 7.3. No --basetemp here: pytest empties a given basetemp at the
+# start of each session, so two sessions sharing one would delete each other's.
+tmp_path_retention_policy = "failed"
+tmp_path_retention_count = 3
 markers = [
   "unit: fast isolated tests (mirror src/)",
+  "slow: measured slow tests skipped by make unit and retained by the full gate",
   "integration: 2+ real components",
   "e2e: full-system journeys",
   "smoke: liveness checks",
@@ -93,14 +148,16 @@ src = ["src", "tests"]
 extend-exclude = ["src/pyverdex/tools/vendored", "src/pyverdex/knowledge", "examples"]
 
 # Practice gates that ride `make lint` into `make verify` (CONVENTIONS §6/§18).
-# `extend-select` ADDS to ruff's default (E4/E7/E9, F) — it deliberately does NOT
-# turn on E501/UP/RUF here: house style is %-formatting and semantic __all__
-# order, so those stay deferred. See docs/guides/coding-practices.md.
+# `extend-select` adds to ruff's default (E4/E7/E9, F).
+# E501, UP and RUF022 stay deferred for long summaries, %-formatting and semantic
+# __all__ order respectively. See docs/guides/coding-practices.md.
+# RUF100 rejects unused suppressions except the external codes declared below.
 [tool.ruff.lint]
 extend-select = [
   "I",    # import sorting (isort) — keeps the __all__/import boundary tidy
   "B",    # bugbear: mutable defaults (B006), ABC-without-@abstractmethod (B024), raise-without-from (B904)
   "BLE",  # blind-except (BLE001) — don't swallow the exception type
+  "FBT",  # boolean trap: a bool is passed and declared by keyword, so a call site says what True means
   "C4",   # comprehension hygiene
   "G",    # logging: no f-string/%/+ interpolation inside log calls
   "LOG",  # logging correctness
@@ -120,7 +177,30 @@ extend-select = [
   "RSE",  # no redundant parentheses on `raise`
   "SLOT", # __slots__ on str/tuple/NamedTuple subclasses (pairs with slots-hot-path)
   "NPY",  # numpy legacy API (relevant to the tensor/cuda domain)
+  "TID251",  # a banned API: below, a cache with no maximum from config
+  "ERA001",  # commented-out code: a comment says why, it does not keep old code
+  "RUF100",  # unused suppressions fail before stale waivers accumulate
 ]
+# External codes preserve waivers for custom gates and deferred rules.
+# tests/integration/test_swallowed_error_gate.py owns DROP001-003 and their reasons.
+external = [
+  "DROP001",  # a narrow `except` that only drops the error or puts a fixed value in its place
+  "DROP002",  # a `contextlib.suppress(...)` call
+  "DROP003",  # a truthy ignore-errors keyword or an error callback that only drops
+  "N815",    # deferred naming rule; OpenAPI fields keep their wire names
+  "PLC0415", # deferred import rule; lazy imports follow optional dependencies or test setup
+  "PT011",   # deferred pytest rule; the runtime exception type is private
+  "S310",    # deferred URL rule; callers check the URL before opening it
+  "S314",    # deferred XML rule; the gate parses its own test reports
+  "S603",    # deferred subprocess rule; calls pass argv lists without a shell
+  "TID251",  # tests/integration/test_banned_api_gate.py owns reflection waivers and their reasons
+]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+# A cache holds at most tests.cache_max_entries entries (R-CODE-24); the one
+# sanctioned lru_cache is inside tests/bounded_cache.py.
+"functools.cache".msg = "no maximum: decorate with tests/bounded_cache.py `bounded`"
+"functools.lru_cache".msg = "its maximum comes from config: decorate with tests/bounded_cache.py `bounded`"
 
 [tool.ruff.lint.per-file-ignores]
 "src/app/**" = ["T201"]        # entrypoints may print; library code may not
@@ -207,7 +287,7 @@ ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 # runtimes/ is NOT in `files`; it is declared pending in
-# config/practices.json rulesets.mypy.ratchet (87 errors). It is dragged in anyway
+# config/practices.json rulesets.mypy.ratchet. It is dragged in anyway
 # because agents/ imports it, so without this every agents/ run would report a
 # backlog nobody is committed to this pass. Scoped to this one root, alongside a
 # declared cost and exit condition — not a blanket suppression.

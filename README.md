@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: pyverdex
 kind: readme
 layer: n/a
@@ -7,7 +8,7 @@ owner: Juan.Kok
 summary: Multi-dimensional test-verification engine for Python, built as a LangGraph pipeline.
 id: readme
 created: 2026-06-26
-updated: 2026-11-30
+updated: 2026-12-08
 visibility: public
 canonical: true
 ---

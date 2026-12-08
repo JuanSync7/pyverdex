@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: "ADR-K-0005: Declare the external environment in config/environment.json — Docker's contract, applied to what you cannot containerize"
 kind: adr
 layer: n/a
@@ -8,7 +9,7 @@ tags: [adr, environment, external-dependency, versioning, reproducibility, modul
 summary: Externals (binaries, env vars, licence servers, mounts, sibling repos, modules) become typed records in config/environment.json; a deterministic check proves the declaration is complete, a prober measures the live host, and a lock plus fingerprint make a result attributable to the environment that produced it.
 id: docs-adr-0005-external-environment-manifest
 created: 2026-08-04
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---

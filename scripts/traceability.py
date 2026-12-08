@@ -15,6 +15,7 @@ import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
+import changed_cache
 import check_structure as cs
 import pytest_markers
 
@@ -502,7 +503,8 @@ def _files_under(
     same directory is an alias of a file the walk already reads and is left
     out; one that resolves anywhere else raises TraceError, as does a missing
     directory. A directory below *base* for which *enters*(path, rel) is false
-    is not walked."""
+    is not walked, and neither is a directory the checkout leaves out
+    (scripts/changed_cache.py `left_out_trees`)."""
     top = os.path.join(root, *base.split("/"))
     if not os.path.isdir(top):
         raise TraceError("%s %r is not a directory" % (_key(key), base))
@@ -520,12 +522,18 @@ def _files_under(
         return True
 
     out = []
+    # The trees the checkout declares left out are not this project's files:
+    # asked once, and never walked into, as check_structure's walk does.
+    left_out = changed_cache.left_out_trees(root).dirs
+    if real_top in left_out:
+        return out
     for folder, dirs, files in os.walk(top):
         rel_dir = os.path.relpath(folder, root).replace(os.sep, "/")
         dirs[:] = sorted(
             d
             for d in dirs
-            if not alias(os.path.join(folder, d), rel_dir + "/" + d)
+            if os.path.realpath(os.path.join(folder, d)) not in left_out
+            and not alias(os.path.join(folder, d), rel_dir + "/" + d)
             and (enters is None or enters(os.path.join(folder, d), rel_dir + "/" + d))
         )
         for name in sorted(files):
@@ -551,13 +559,13 @@ def _heading(lines: Sequence[str], index: int) -> tuple[int, str, bool] | None:
     three spaces and for a setext heading (a text line with a line of `=` or
     `-` under it), which a renderer shows as headings just the same."""
     line = lines[index]
-    plain = cs._ATX_HEADING.match(line)
+    plain = cs._ATX_HEADING.fullmatch(line)
     if plain is not None:
         return len(line) - len(line.lstrip("#")), plain.group(1), True
     inner = line.lstrip(" ")
     indent = len(line) - len(inner)
     if 0 < indent <= _HEADING_INDENT_MAX:
-        indented = cs._ATX_HEADING.match(inner)
+        indented = cs._ATX_HEADING.fullmatch(inner)
         if indented is not None:
             return len(inner) - len(inner.lstrip("#")), indented.group(1), False
     below = lines[index + 1] if index + 1 < len(lines) else ""
@@ -566,7 +574,7 @@ def _heading(lines: Sequence[str], index: int) -> tuple[int, str, bool] | None:
     if (
         line.strip()
         and below.strip()
-        and cs._SETEXT_UNDERLINE.match(below)
+        and cs._SETEXT_UNDERLINE.fullmatch(below)
         and _list_item(line) is None
     ):
         return (1 if "=" in below else 2), line.strip(), False
@@ -578,13 +586,13 @@ def _names_requirement(word: str, prefixes: Sequence[Prefix]) -> bool:
     a whole requirement id under the registry."""
     try:
         row, parsed = parse_listed_id(word.strip(_WRAPPERS + _CLOSERS), prefixes)
-    except TraceError:
+    except TraceError:  # noqa: DROP001 -- a word that is no listed id names no requirement
         return False
     return row.family == "requirement" and parsed.ac is None
 
 
 def _refuse_a_heading_that_hides_an_id(
-    text: str, plain: bool, prefixes: Sequence[Prefix]
+    text: str, *, plain: bool, prefixes: Sequence[Prefix]
 ) -> None:
     """Raise TraceError for a heading that is not a definition yet reads like
     one to its author: an id-shaped first word on an indented or setext
@@ -651,7 +659,9 @@ def _spec_requirements(
             level, title, plain = heading
             words = title.split(None, 1)
             if not plain or not words or not id_shaped(words[0], policy.prefixes):
-                _refuse_a_heading_that_hides_an_id(title, plain, policy.prefixes)
+                _refuse_a_heading_that_hides_an_id(
+                    title, plain=plain, prefixes=policy.prefixes
+                )
                 if plain and open_req is not None and level <= open_level:
                     open_req = None
                 continue

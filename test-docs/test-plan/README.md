@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Test plans
 kind: test-doc
 layer: n/a
@@ -7,7 +8,7 @@ owner: TBD
 summary: One plan per module/feature.
 id: test-docs-test-plan-readme
 created: 2026-06-17
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---

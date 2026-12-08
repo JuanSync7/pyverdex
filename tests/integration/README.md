@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Integration tests
 kind: tests
 layer: n/a
@@ -7,7 +8,7 @@ owner: TBD
 summary: Two or more real components together, named by scenario.
 id: tests-integration-readme
 created: 2026-06-17
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---

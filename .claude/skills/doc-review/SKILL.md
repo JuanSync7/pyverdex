@@ -1,6 +1,6 @@
 ---
 name: doc-review
-description: Review the documentation against docs/guides/doc-style.md — stale `updated:` stamps, backticked paths that resolve to nothing, and every roster's `Not for` cell — and, when asked, apply one gated edit per finding. Use when the user asks to check, review, freshen, or tidy the docs, to make the READMEs say what ships, or to find documentation drift. Dry-run by default; every applied edit is gated on `make check-docs` and rolled back if red.
+description: Review the documentation against docs/guides/doc-style.md — stale `updated:` stamps, backticked paths that resolve to nothing, and every roster's `Not for` cell — and, when asked, apply one gated edit per finding. Use when the user asks to check, review, freshen, or tidy the docs, to make the READMEs say what ships, or to find documentation drift. Dry-run by default; every applied edit is gated on `make check-docs` and restored file by file if red.
 ---
 
 # Doc review
@@ -31,11 +31,19 @@ prose written from scratch.
    execute run would stop before its first edit.
 
 2. **Execute** once the dry-run looks right (one bounded edit per chunk, applied
-   through the gated `apply_refactor`, which **rolls back** any edit that turns
-   `make check-docs` red):
+   through the gated `apply_refactor`, which **restores** each file of an edit
+   that turns `make check-docs` red, one file at a time; a restore that fails
+   stops the run with a named error):
    ```
    .venv/bin/python scripts/doc_review.py --execute --json
    ```
+   An execute run makes up to `--max-chunks` model calls, and it refuses with
+   exit 2 unless `config/project.json` `agents.max_model_calls` approves that
+   many (the default 0 approves none). Each call is counted, and a run whose
+   work needs more stops at the bound with exit 1; rerun to resume it. A saved
+   run on another model, or with more left than the bound, is refused with
+   exit 2 naming the snapshot. Ask the user before raising the cap:
+   model calls cost money.
 
 3. **Report** `applied` (files whose edit passed the gate) vs `skipped` (chunks
    the model declined, or whose edit was rolled back). A chunk is *done* only if

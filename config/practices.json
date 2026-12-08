@@ -1,5 +1,5 @@
 {
-  "_comment": "Vendor-neutral registry of the coding practices this project promotes. This is DATA read BY PATH (json.load), never imported as a library — the 3.6-safe gate scripts/check_structure.py, the advisory scripts/check_practices.py, and the agents/practice_refactor/ doer all consume it the same way check_H reads project.json. No provider/vendor is baked into check LOGIC; every provider/tensor token lives here as data (CONVENTIONS section 18). Adding/retiring a practice is a data edit here plus its mechanism; enabling a domain profile is a flag in project.json practices.profiles (NOT here — defining a profile is not enabling it). Every entry carries `subject` (\"code\" | \"docs\" — what the practice is ABOUT; scripts/check_practices.py reads only code) and `enforced_by`, a list of mechanism references in a closed grammar (check:<LETTER> | script:<path> | test:<path> | make:<target> | doc:<path>[ §N] | ruff:<CODE> | mypy:<flag>) that check_structure.py check_T resolves — a practice cannot claim a mechanism that does not exist. Two keys have no reader yet and are queued, not wired: `schema_version` and `tokens.owned_error_marker`.",
+  "_comment": "Vendor-neutral registry of the coding practices this project promotes. This is DATA read BY PATH (json.load), never imported as a library — the 3.6-safe gate scripts/check_structure.py, the advisory scripts/check_practices.py, and the agents/practice_refactor/ doer all consume it the same way check_H reads project.json. No provider/vendor is baked into check LOGIC; every provider/tensor token lives here as data (CONVENTIONS section 18). Adding/retiring a practice is a data edit here plus its mechanism; enabling a domain profile is a flag in project.json practices.profiles (NOT here — defining a profile is not enabling it). Every entry carries `subject` (\"code\" | \"docs\" — what the practice is ABOUT; scripts/check_practices.py reads only code) and `enforced_by`, a list of mechanism references in a closed grammar (check:CHECK-<LETTER> | script:<path> | test:<path> | make:<target> | doc:<path>[ §N] | ruff:<CODE> | mypy:<flag>) that check_structure.py check_T resolves — a practice cannot claim a mechanism that does not exist. Two keys have no reader yet and are queued, not wired: `schema_version` and `tokens.owned_error_marker`.",
   "schema_version": 1,
   "rulesets": {
     "_comment": "The concrete lint/type rulesets that carry the 'gate' tier. Mirrors, in DATA, what pyproject.toml enables — check_structure.py check_M reads this to prove pyproject cannot silently LOOSEN the declared policy (a declared extend_select family missing, a mypy flag off, or a 'deferred' family silently selected is an error). Slice 5 widened it: every extend_select family below was measured at zero current violations (pure future-protection), and mypy went full-strict (backlog was 3, now fixed).",
@@ -8,6 +8,7 @@
         "I",
         "B",
         "BLE",
+        "FBT",
         "C4",
         "G",
         "LOG",
@@ -24,13 +25,15 @@
         "PIE",
         "RSE",
         "SLOT",
-        "NPY"
+        "NPY",
+        "TID251",
+        "ERA001",
+        "RUF100"
       ],
       "deferred": {
         "_comment": "DELIBERATE house-style policy, NOT temporary debt: each fights a chosen convention, so it stays off permanently. check_M errs if any is silently selected in pyproject.",
         "UP": "house style is %-formatting (UP031 would rewrite ~19 sites to f-strings); the 3.6-safe checks in scripts/ require %-formatting anyway",
         "RUF022": "__all__ is ordered semantically, not alphabetically",
-        "RUF100": "intentional `# noqa: S310` etc. read as unused until the S (bandit) family is selected, which we don't",
         "E501": "docstring summaries deliberately exceed 88 cols"
       },
       "per_file_ignores": {
@@ -109,25 +112,25 @@
         ]
       },
       "ratchet": {
-        "_comment": "Code roots NOT yet in [tool.mypy] files. `errors` is the measured full-strict backlog. Reproduce with: MYPYPATH=src .venv/bin/python -m mypy --explicit-package-bases <root> (for `runtimes`, lift its ignore_errors override in pyproject first, or you measure 0 and learn nothing). Measured 2026-09-02: tests 958, scripts 528, runtimes 87, api 43, mcp 18. READ THIS BEFORE TRUSTING THE NUMBERS: the intent is that they only ever go down, but NOTHING ENFORCES IT — tests and scripts had drifted UP (622->958 and 464->528) with the gate green throughout, because these are declarations, not assertions. Re-measure before relying on one. Making the direction a real gate needs a test that runs mypy per pending root, which costs minutes of wall clock and is therefore its own decision. A root at zero belongs in `scope`, not here.",
+        "_comment": "Code roots NOT yet in [tool.mypy] files. `errors` is a recorded manual measurement of the strict backlog. Reproduce with: MYPYPATH=src <project python> -m mypy --explicit-package-bases <root> --cache-dir <scratch-dir>/mypy (for `runtimes`, lift its ignore_errors override only in a scratch copy of pyproject.toml and pass --config-file <scratch-pyproject.toml>; never change the tree to measure it). Measured 2026-11-07: tests 14489, scripts 3241, runtimes 94, api 57, mcp 21. The 2026-09-02 figures (tests 958, scripts 528) reproduce exactly with this command at commit a2d1406, so the rise is code added since (scripts went from 18 to 64 checked source files), not a change of method. tests/integration/test_gate_scope.py only checks that errors is an int >= 1 and requires a non-empty removed_when; no gate measures these counts or enforces their direction. The intent is that they only ever go down, but these are declarations, not assertions. Re-measure before relying on one. A measuring gate is a queued follow-up with its own wall-clock cost. A root at zero belongs in `scope`, not here.",
         "tests": {
-          "errors": 958,
+          "errors": 14489,
           "removed_when": "the test suite is annotated; blocked first on the roots it imports (disallow_untyped_calls fires in the CALLER), so this is the LAST rung, not the first"
         },
         "scripts": {
-          "errors": 528,
+          "errors": 3241,
           "removed_when": "the gate scripts are annotated — constrained by the 3.6-safe five (check_structure/check_generic/check_practices/check_python_version/generate_aad_schema), which cannot use PEP 585/604 or `from __future__ import annotations` and so need typing.List/Optional forms"
         },
         "runtimes": {
-          "errors": 87,
+          "errors": 94,
           "removed_when": "the engine internals are annotated and runtimes/contracts.py parameterises the step state/update dicts (that one contract change also unblocks the agents.* disallow_any_generics rung)"
         },
         "api": {
-          "errors": 43,
+          "errors": 57,
           "removed_when": "the FastAPI adapters are annotated AND api/grpc becomes checkable — its thing_pb2/thing_pb2_grpc are `make gen` output that does not exist in a fresh checkout, and grpc ships no stubs"
         },
         "mcp": {
-          "errors": 18,
+          "errors": 21,
           "removed_when": "agents/wiki_navigator is annotated (mcp's untyped-call errors are REPORTED in mcp but CAUSED there) . The second half of this rung is DONE: mcp/protocol.py no longer passes `params.get('name')` into a `str` parameter — it validates at the transport boundary and answers -32602 invalid params (tests/unit/mcp/test_protocol.py)"
         }
       }
@@ -225,7 +228,7 @@
       "mechanism": "check_structure.py check_O (module header; grammar pinned to build_corpus by test) + check_E (symbol docstrings, ERR since ADR-K-0008) + check_corpus.py (the local corpus agents query is gated fresh-when-present, stale names make site-data)",
       "subject": "code",
       "enforced_by": [
-        "check:O"
+        "check:CHECK-O"
       ]
     },
     {
@@ -261,7 +264,7 @@
       "tier": "gate",
       "status": "on",
       "title": "Preserve the cause; never blind-except",
-      "mechanism": "ruff B904 (raise ... from) + BLE001 (blind except); tests/integration/test_swallowed_error_gate.py -- a bare except, or a broad handler whose body only passes, continues, breaks or returns a constant, is red unless its BLE001/E722 suppression gives a reason, and a suppression with a blank reason is red",
+      "mechanism": "ruff B904 (raise ... from) + BLE001 (blind except); tests/integration/test_swallowed_error_gate.py -- a bare except, or a broad handler whose body only passes, continues, breaks or returns a constant, is red unless its BLE001/E722 suppression gives a reason, and a suppression with a blank reason is red; through scripts/expiring_tier.py a narrow handler that only passes, continues or breaks, or only returns or assigns a fixed value in place of the error, a contextlib.suppress call and an ignore_errors=True argument are red unless a DROP001/DROP002/DROP003 suppression gives a reason",
       "subject": "code",
       "enforced_by": [
         "ruff:B904",
@@ -308,9 +311,9 @@
       "mechanism": "check_structure.py check_C/check_D/check_E + ruff I; check_D also refuses `from pkg import _sub` of a private submodule from outside pkg; tests/integration/test_import_layers_gate.py -- an import into a higher layer of config/project.json import_layers.order is red",
       "subject": "code",
       "enforced_by": [
-        "check:C",
-        "check:D",
-        "check:E",
+        "check:CHECK-C",
+        "check:CHECK-D",
+        "check:CHECK-E",
         "ruff:I",
         "test:tests/integration/test_import_layers_gate.py"
       ]
@@ -338,7 +341,7 @@
       "mechanism": "check_structure.py check_J — flags raising an exception TYPE imported from a foreign (non-local, non-stdlib) module; builtins/relative/owned imports pass",
       "subject": "code",
       "enforced_by": [
-        "check:J"
+        "check:CHECK-J"
       ]
     },
     {
@@ -351,7 +354,7 @@
       "mechanism": "check_structure.py check_K — keyed on a DECLARED marker (tokens.config_marker), not a *Config name suffix",
       "subject": "code",
       "enforced_by": [
-        "check:K"
+        "check:CHECK-K"
       ]
     },
     {
@@ -404,7 +407,7 @@
       "mechanism": "check_structure.py check_L over tokens.tensor_base_types — WARN (not err): a heuristic that over/under-flags (fires only when the cuda profile is on)",
       "subject": "code",
       "enforced_by": [
-        "check:L"
+        "check:CHECK-L"
       ]
     },
     {
@@ -445,7 +448,7 @@
       "mechanism": "check_structure.py check_P — the help recipe's own grep pattern, read from the Makefile",
       "subject": "docs",
       "enforced_by": [
-        "check:P"
+        "check:CHECK-P"
       ]
     },
     {
@@ -458,7 +461,7 @@
       "mechanism": "check_structure.py check_Q — a closed citation grammar shared with build_corpus",
       "subject": "docs",
       "enforced_by": [
-        "check:Q"
+        "check:CHECK-Q"
       ]
     },
     {
@@ -471,7 +474,7 @@
       "mechanism": "check_structure.py check_R",
       "subject": "docs",
       "enforced_by": [
-        "check:R"
+        "check:CHECK-R"
       ]
     },
     {
@@ -484,7 +487,7 @@
       "mechanism": "check_structure.py check_S; the cell's truth is judgment (doc-style.md §2)",
       "subject": "docs",
       "enforced_by": [
-        "check:S",
+        "check:CHECK-S",
         "doc:docs/guides/doc-style.md §2"
       ]
     },
@@ -498,7 +501,7 @@
       "mechanism": "check_structure.py check_F (body half)",
       "subject": "docs",
       "enforced_by": [
-        "check:F"
+        "check:CHECK-F"
       ]
     },
     {
@@ -511,7 +514,7 @@
       "mechanism": "check_structure.py check_A — `deprecated` and `superseded` both require `superseded_by`",
       "subject": "docs",
       "enforced_by": [
-        "check:A"
+        "check:CHECK-A"
       ]
     },
     {
@@ -520,7 +523,7 @@
       "scope": "universal",
       "tier": "gate",
       "status": "on",
-      "title": "`updated:` means touched: never earlier than the last commit, today when modified",
+      "title": "`updated:` means touched: never earlier than the last commit's author date, today when modified",
       "mechanism": "scripts/jobs/review_docs.py, gated by tests/integration/test_doc_freshness.py; scripts/jobs/restamp_docs.py is the fix it names and runs at generation and update; on update, scripts/jobs/resolve_stamp_conflicts.py first settles a conflict that is only the updated: stamp to the later date",
       "subject": "docs",
       "enforced_by": [
@@ -541,7 +544,7 @@
       "mechanism": "check_structure.py check_T",
       "subject": "docs",
       "enforced_by": [
-        "check:T"
+        "check:CHECK-T"
       ]
     },
     {
@@ -606,7 +609,7 @@
       "mechanism": "check_structure.py check_U -- every `doc:` mechanism within one hop of the root AGENT.md",
       "subject": "docs",
       "enforced_by": [
-        "check:U"
+        "check:CHECK-U"
       ]
     },
     {
@@ -619,7 +622,7 @@
       "mechanism": "check_structure.py check_V -- `effect: writes` + `rerun:` from the closed set, and a `rerun: fixed-point` claim names a `rerun_proof:` that resolves in the same grammar check_T holds `enforced_by` to. The detector resolves the base of each call, so it under-reports (a write behind subprocess is invisible) and never over-reports: measured 10 writers, 0 false positives",
       "subject": "code",
       "enforced_by": [
-        "check:V"
+        "check:CHECK-V"
       ]
     },
     {
@@ -659,7 +662,7 @@
       "mechanism": "check_structure.py check_W -- every `## ` target opens its help with a label from local/tree/read/cost/write, a composite covers what its prerequisites reach, and a [write] recipe opens with $(WRITE_GUARD); scripts/run_make_target.py refuses a target outside config/project.json make_targets.gate_effects and fails a run that changed the tree; tests/integration/test_make_target_effects.py runs every [local] target that way, each under a fresh empty HOME it must leave empty (docs/adr/keel/K-0011-make-target-effect-labels.md)",
       "subject": "code",
       "enforced_by": [
-        "check:W",
+        "check:CHECK-W",
         "test:tests/integration/test_make_target_effects.py"
       ]
     },
@@ -673,7 +676,7 @@
       "mechanism": "check_structure.py check_X -- every subprocess/asyncio spawn under the code roots outside tests/ passes env= built by scripts/child_env.py build_child_env from config/project.json child_env (plus make_targets unattended/gate vars and the adapter's models.credential_env); os.system/popen/exec*/spawn* are errors; defence-in-depth, not a sandbox (docs/adr/keel/K-0012-child-process-environment-allowlist.md)",
       "subject": "code",
       "enforced_by": [
-        "check:X",
+        "check:CHECK-X",
         "test:tests/integration/test_child_process_environment.py"
       ]
     }
@@ -688,7 +691,7 @@
       "mechanism": "check_structure.py check_Y -- config/project.json adr names the project space (docs/adr, NNNN-<slug>.md) and the template space (docs/adr/keel, K-NNNN-<slug>.md); a project ADR never carries the template prefix, a template-space file is one adr.template_adrs lists, a kind: adr document lives directly in one of the two spaces, a number is unique within its space, and an ADR's title names its own file; scripts/jobs/keep_edited_retired.py keeps an edited template ADR an update retires (docs/adr/keel/K-0013-template-and-project-adr-number-spaces.md)",
       "subject": "docs",
       "enforced_by": [
-        "check:Y",
+        "check:CHECK-Y",
         "test:tests/unit/scripts/test_check_y.py"
       ]
     }
@@ -703,7 +706,7 @@
       "mechanism": "check_structure.py check_Z -- config/project.json work_naming names the grammar: a campaign is CMP-<n> and a slice CMP-<n>.S<m>; each row of a plan doc's slice table is a slice of the one campaign its heading names, numbered from S1 in document order with no duplicate or gap; a campaign is declared once and campaigns run from 1 with no gap; a prose mention in any Markdown file names a declared id; tests/integration/test_work_trailers.py holds each commit after work_naming.adoption_boundary to at most one bare, declared Slice: trailer and a Backlog: trailer matching backlog_id (CONVENTIONS section 20)",
       "subject": "docs",
       "enforced_by": [
-        "check:Z",
+        "check:CHECK-Z",
         "test:tests/unit/scripts/test_check_z.py",
         "test:tests/integration/test_work_trailers.py"
       ]
@@ -716,7 +719,7 @@
       "tier": "gate",
       "status": "on",
       "title": "A process ends through one helper, with a code from one closed list and a message in three parts",
-      "mechanism": "tests/integration/test_exit_gate.py -- every Python file's syntax tree: an exit outside scripts/exit_codes.py (sys.exit, os._exit, an argparse .exit, raise SystemExit, exit, quit) is red, an entry block ends on finish(main()) with main returning an ExitCode member through report(member, what failed, on which input, what to do next) or a wrapped tool's status through passthrough, a missing or blank-literal message part is red, and a fail or finish call outside the entry block of a module another project module imports is red unless config/project.json import_layers.may_end_the_process names it with a reason; scripts/exit_code_table.py --check (make check-exit-codes) holds the generated exit-code table in docs/guides/limits-and-troubleshooting.md to the enum in both directions",
+      "mechanism": "tests/integration/test_exit_gate.py -- every Python file's syntax tree: an exit outside scripts/exit_codes.py (sys.exit, an argparse .exit, raise SystemExit, exit, quit, and os._exit anywhere but as a call inside the child branch of a fork) is red, an entry block ends on finish(main()) with main returning an ExitCode member through report(member, what failed, on which input, what to do next) or a wrapped tool's status through passthrough, a missing or blank-literal message part is red, and a fail or finish call outside the entry block of a module another project module imports is red unless config/project.json import_layers.may_end_the_process names it with a reason; scripts/exit_code_table.py --check (make check-exit-codes) holds the generated exit-code table in docs/guides/limits-and-troubleshooting.md to the enum in both directions",
       "subject": "code",
       "enforced_by": [
         "test:tests/integration/test_exit_gate.py",

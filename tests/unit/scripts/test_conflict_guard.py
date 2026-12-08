@@ -24,7 +24,7 @@ pytestmark = pytest.mark.unit
 _OPEN, _BASE, _SPLIT, _CLOSE = "<" * 7, "|" * 7, "=" * 7, ">" * 7
 
 
-def _merge(label=True):
+def _merge(*, label=True):
     o = _OPEN + (" before updating" if label else "")
     c = _CLOSE + (" after updating" if label else "")
     return "a\n%s\nours\n%s\ntheirs\n%s\nz\n" % (o, _SPLIT, c)
@@ -61,6 +61,78 @@ def test_has_conflict_grammar():
     assert not conflict_guard.has_conflict(no_close)
     assert conflict_guard.conflict_line(no_close) is None
     assert not conflict_guard.has_conflict("")
+
+
+def _incoming_opener_merge():
+    # Verbatim git merge-file output for ours="ours\\n", base="base\\n",
+    # theirs="<opening marker> data\\ntheirs\\n", with copier's three labels.
+    return (
+        f"{_OPEN} before updating\nours\n{_SPLIT}\n"
+        f"{_OPEN} data\ntheirs\n{_CLOSE} after updating\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        pytest.param(
+            f"a\n{_OPEN} before updating\nours\n{_SPLIT}\ntheirs\n{_CLOSE} after updating\nz\n",
+            [2],
+            id="merge-labelled",
+        ),
+        pytest.param(
+            f"a\n{_OPEN}\nours\n{_SPLIT}\ntheirs\n{_CLOSE}\nz\n", [2], id="merge-bare"
+        ),
+        pytest.param(
+            f"a\n{_OPEN} before updating\nours\n{_BASE} last update\nbase\n{_SPLIT}\ntheirs\n{_CLOSE} after updating\n",
+            [2],
+            id="diff3",
+        ),
+        pytest.param(
+            f"a\r\n{_OPEN}\r\nours\r\n{_SPLIT}\r\ntheirs\r\n{_CLOSE}\r\n",
+            [2],
+            id="crlf",
+        ),
+        pytest.param(
+            f"{_OPEN} before updating\nours\n{_OPEN} data\nmore ours\n{_SPLIT}\ntheirs\n{_CLOSE} after updating\n",
+            [3],
+            id="opener-in-ours",
+        ),
+        pytest.param(_incoming_opener_merge(), [1], id="merge-file-incoming-opener"),
+        pytest.param(
+            f"{_OPEN} before updating\nours\n{_BASE} last update\nbase\n{_OPEN} data\nmore base\n{_SPLIT}\ntheirs\n{_CLOSE} after updating\n",
+            [5],
+            id="opener-in-diff3-base",
+        ),
+        pytest.param(f"{_OPEN} stray\ntext\n", [], id="stray-opener"),
+        pytest.param(
+            f"{_OPEN} stray\ntext\n{_OPEN} before updating\nours\n{_SPLIT}\ntheirs\n{_CLOSE} after updating\n",
+            [3],
+            id="stray-before-real-hunk",
+        ),
+        pytest.param(
+            f"{_OPEN} one\nours\n{_SPLIT}\ntheirs\n{_CLOSE} one\n{_OPEN} two\nours\n{_SPLIT}\ntheirs\n{_CLOSE} two\n",
+            [1, 6],
+            id="two-hunks",
+        ),
+        pytest.param(
+            f"{_OPEN} before updating\nours\n{_SPLIT}\n{_OPEN} data\ntheirs\n{_CLOSE} after updating\n{_OPEN} two\nours\n{_SPLIT}\ntheirs\n{_CLOSE} two\n",
+            [1, 7],
+            id="incoming-opener-then-hunk",
+        ),
+        pytest.param(f"Title\n{_SPLIT}\n\nBody\n", [], id="setext"),
+        pytest.param(f"x = '{_OPEN}'\n{_SPLIT}\ny\n{_CLOSE}\n", [], id="inline-marker"),
+        pytest.param(
+            f"{_OPEN}x\nours\n{_SPLIT}\ntheirs\n{_CLOSE}\n", [], id="glued-opener"
+        ),
+        pytest.param(f"{_OPEN} ours\nours\n{_SPLIT}\ntheirs\n", [], id="missing-close"),
+        pytest.param("", [], id="empty"),
+    ],
+)
+def test_conflict_lines_candidates(text, expected):
+    assert conflict_guard.conflict_lines(text) == expected
+    assert conflict_guard.conflict_line(text) == (expected[0] if expected else None)
+    assert conflict_guard.has_conflict(text) is bool(expected)
 
 
 def _write(root, rel, text):
@@ -158,7 +230,16 @@ def test_a_refusal_survives_an_exit_helper_that_cannot_be_imported(
         ("declare_no_app", "scripts/jobs/declare_no_app.py --quiet"),
     ],
 )
-def test_every_after_migration_job_refuses_a_conflicted_import(tmp_path, job, rerun):
+@pytest.mark.parametrize(
+    "hunk",
+    [
+        pytest.param(_merge(label=True), id="ordinary-hunk"),
+        pytest.param(_incoming_opener_merge(), id="incoming-opener"),
+    ],
+)
+def test_every_after_migration_job_refuses_a_conflicted_import(
+    tmp_path, job, rerun, hunk
+):
     """Each `after` migration in copier.yml imports review_docs; a conflict there
     stops the job before the import, exit 2, naming the file and the rerun."""
     proj = tmp_path / "proj"
@@ -168,9 +249,7 @@ def test_every_after_migration_job_refuses_a_conflicted_import(tmp_path, job, re
         ignore=shutil.ignore_patterns("__pycache__"),
     )
     target = proj / "scripts" / "jobs" / "review_docs.py"
-    target.write_text(
-        target.read_text(encoding="utf-8") + _merge(label=True), encoding="utf-8"
-    )
+    target.write_text(target.read_text(encoding="utf-8") + hunk, encoding="utf-8")
     proc = subprocess.run(
         [sys.executable, "scripts/jobs/%s.py" % job, "--quiet"],
         cwd=str(proj),
@@ -250,6 +329,13 @@ def test_read_refusals_reads_every_hunk_in_order(tmp_path, capsys):
     ids=["noise", "manifest-refusal", "no-line", "one-item-without-line", "empty"],
 )
 def test_read_refusals_ignores_lines_that_are_not_a_refusal(text):
+    assert conflict_guard.read_refusals(text) == []
+
+
+def test_a_refusal_item_must_consume_its_whole_value():
+    text = "job: %s: a.py (line 3)\n; resolve them, then run `make job`\n" % (
+        conflict_guard.REFUSAL,
+    )
     assert conflict_guard.read_refusals(text) == []
 
 
@@ -350,6 +436,74 @@ def test_a_read_declared_by_an_imported_module_guards_the_job(tmp_path, capsys):
     assert conflict_guard.conflicted_imports(str(entry), str(root), search) == []
 
 
+def test_an_unreadable_declared_file_other_than_the_manifest_keeps_usage(
+    tmp_path, capsys
+):
+    """Only manifest refusals use CONFIG; other unreadable reads keep USAGE."""
+    entry = _write(tmp_path, "job.py", "PROJECT_READS = ('data.json',)\n")
+    (tmp_path / "data.json").mkdir()
+    with pytest.raises(conflict_guard.GuardConfigError):
+        conflict_guard.conflicted_inputs(str(entry), str(tmp_path))
+    assert capsys.readouterr().err == ""
+    with pytest.raises(SystemExit) as stopped:
+        conflict_guard.exit_if_conflicted(str(entry), str(tmp_path), "job", "make job")
+    assert stopped.value.code == 2
+    err = capsys.readouterr().err
+    assert len(err.splitlines()) == 1 and "data.json" in err
+    assert "Traceback" not in err
+
+
+def test_an_unopenable_manifest_is_config_without_the_loader(
+    tmp_path, capsys, monkeypatch
+):
+    """A manifest that exists and cannot be opened holds no hunk, so it ends as
+    CONFIG with one line; the loader is never imported, since it may be the
+    conflicted module or off the path."""
+    monkeypatch.setitem(sys.modules, "config_loader", None)
+    entry = _write(tmp_path, "job.py", "PROJECT_READS = ('config/project.json',)\n")
+    (tmp_path / "config" / "project.json").mkdir(parents=True)
+    with pytest.raises(SystemExit) as stopped:
+        conflict_guard.exit_if_conflicted(str(entry), str(tmp_path), "job", "make job")
+    assert stopped.value.code == 14
+    err = capsys.readouterr().err
+    assert len(err.splitlines()) == 1 and "config/project.json" in err
+    assert "Traceback" not in err
+
+
+@pytest.mark.parametrize("read", ["config/project.json", "Makefile"])
+def test_a_dangling_link_at_a_read_is_absent(tmp_path, monkeypatch, read):
+    """A declared read that is a link to nothing holds no hunk and is absent
+    to open(), as it is to the loader, so the guard skips it like a missing
+    file instead of refusing the job."""
+    monkeypatch.setitem(sys.modules, "config_loader", None)
+    entry = _write(tmp_path, "job.py", "PROJECT_READS = (%r,)\n" % read)
+    link = tmp_path / read
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to("missing.json")
+    assert conflict_guard.conflicted_inputs(str(entry), str(tmp_path)) == []
+    conflict_guard.exit_if_conflicted(str(entry), str(tmp_path), "job", "make job")
+
+
+def test_a_hunk_in_the_closure_wins_over_an_unopenable_manifest(
+    tmp_path, capsys, monkeypatch
+):
+    """A conflicted module is named, exit 2, before the manifest is judged:
+    resolving the update comes first, and the loader may be that module."""
+    monkeypatch.setitem(sys.modules, "config_loader", None)
+    entry = _write(
+        tmp_path, "job.py", "import loader\nPROJECT_READS = ('config/project.json',)\n"
+    )
+    _write(tmp_path, "loader.py", _merge())
+    (tmp_path / "config" / "project.json").mkdir(parents=True)
+    with pytest.raises(SystemExit) as stopped:
+        conflict_guard.exit_if_conflicted(
+            str(entry), str(tmp_path), "job", "make job", search_path=[str(tmp_path)]
+        )
+    assert stopped.value.code == 2
+    ((job, files, _rerun),) = conflict_guard.read_refusals(capsys.readouterr().err)
+    assert job == "job" and [path for path, _line in files] == ["loader.py"]
+
+
 def test_under_an_update_the_rerun_is_the_finish_command(tmp_path):
     """Copier stops at the first failed migration, so under an update the
     command a refusal names finishes the update rather than rerunning one job."""
@@ -370,3 +524,10 @@ def test_under_an_update_the_rerun_is_the_finish_command(tmp_path):
     )
     assert conflict_guard.finish_with_arg(["--finish-with=/py"]) == "/py"
     assert conflict_guard.finish_with_arg(["--quiet"]) is None
+
+
+def test_next_run_names_the_finish_command_only_under_an_update():
+    finish = conflict_guard.next_run("/opt/py 3/bin/python", "run the job again")
+    assert finish == "run `%s`" % conflict_guard.finish_rerun("/opt/py 3/bin/python")
+    assert conflict_guard.next_run(None, "run the job again") == "run the job again"
+    assert conflict_guard.next_run("", "rerun") == "rerun"

@@ -5,8 +5,12 @@ layer: n/a
 summary: check_P errors when a Makefile target carries a `## ` help annotation that the `help` recipe's own grep pattern cannot match, because that target is then invisible to `make help` while looking documented. The live instance was `e2e` — hidden for as long as it existed because the recipe's character class `[a-zA-Z_-]` has no digits. The check reads the recipe's pattern out of the Makefile rather than restating it, so it can never agree with a wrong pattern by construction; a recipe it cannot read is a stated WARN, never a silent pass.
 """
 
+import inspect
+import json
+import subprocess
 import sys
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -28,10 +32,10 @@ _HELP_NARROW = (
 _HELP_WIDE = _HELP_NARROW.replace("[a-zA-Z_-]", "[a-zA-Z0-9_-]")
 
 
-def _find(text, **more):
+def _find(text: str, **more: str) -> tuple[list[str], list[str]]:
     """One root Makefile (plus optional includes) -> (errs, warns)."""
     makefiles = [("Makefile", text)] + sorted(more.items())
-    return cs._help_parity_findings(makefiles)
+    return cast(tuple[list[str], list[str]], cs._help_parity_findings(makefiles))
 
 
 # --- the regression, exactly ---------------------------------------------------
@@ -44,7 +48,7 @@ def test_a_digit_named_target_hidden_by_a_digitless_pattern_errors():
         _HELP_NARROW + "e2e: ## Run end-to-end tests\n\tpytest -m e2e\n"
     )
     assert len(errs) == 1, errs
-    assert "e2e" in errs[0] and "[a-zA-Z_-]" in errs[0] and "make help" in errs[0]
+    assert "e2e" in errs[0] and "grep pattern" in errs[0] and "make help" in errs[0]
     assert warns == []
 
 
@@ -100,6 +104,15 @@ def test_no_help_target_is_silent():
     assert _find("e2e: ## a\n\tx\n") == ([], [])
 
 
+def test_a_help_recipe_without_its_source_refuses_under_optimization() -> None:
+    # Force the unreachable state and compile as -O does: an assert would vanish.
+    source = inspect.getsource(cs._help_parity_findings)
+    namespace = vars(cs).copy()
+    exec(compile(source, cs.__file__, "exec", optimize=2), namespace)
+    with pytest.raises(RuntimeError, match="help recipe.*source"):
+        namespace["_help_parity_findings"]([(None, "help:\n\t@list-targets\n")])
+
+
 def test_a_help_recipe_without_a_readable_pattern_warns_and_gates_nothing():
     """A recipe this check cannot read is 'unverified', said out loud — the
     alternative is a green run that checked nothing (the silent-green class)."""
@@ -108,11 +121,146 @@ def test_a_help_recipe_without_a_readable_pattern_warns_and_gates_nothing():
     assert len(warns) == 1 and "unverified" in warns[0], warns
 
 
-def test_a_pattern_this_check_cannot_apply_warns_naming_it():
-    bad = _HELP_NARROW.replace("^[a-zA-Z_-]+", "^[a-zA-Z_-]++(?<")
+@pytest.mark.parametrize("excluded", [False, True], ids=["select", "exclude"])
+def test_a_pattern_this_check_cannot_compile_warns_unverified(
+    *, excluded: bool
+) -> None:
+    # grep treats an escaped 'q' as literal; Python rejects the unknown escape.
+    pattern = r"PRIVATE\q"
+    if excluded:
+        bad = _HELP_WIDE.replace(
+            "$(MAKEFILE_LIST) |", "$(MAKEFILE_LIST) | grep -v '%s' |" % pattern
+        )
+    else:
+        bad = _HELP_WIDE.replace("^[a-zA-Z0-9_-]+:.*?## ", pattern)
     errs, warns = _find(bad + "e2e: ## a\n\tx\n")
     assert errs == []
-    assert len(warns) == 1 and "unverified" in warns[0] and "++(?<" in warns[0], warns
+    assert len(warns) == 1
+    assert "Makefile" in warns[0] and "help recipe grep pattern" in warns[0]
+    assert "unverified" in warns[0] and "Python" in warns[0]
+    assert "PRIVATE" not in warns[0] and pattern not in warns[0]
+
+
+def test_a_credentialed_proxy_warns_help_parity_unverified(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    proxy = "http://u:secret@127.0.0.1:9"
+    monkeypatch.setenv("HTTPS_PROXY", proxy)
+    errs, warns = _find(_HELP_WIDE + "e2e: ## a\n\tx\n")
+    assert errs == []
+    assert len(warns) == 1, warns
+    assert "Makefile: help parity unverified -- " in warns[0]
+    assert "HTTPS_PROXY" in warns[0] and "rerun" in warns[0]
+    assert proxy not in warns[0] and "secret" not in warns[0]
+
+
+def test_a_refused_child_env_manifest_warns_help_parity_unverified(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest = cs.config_loader.read(str(_ROOT))
+    manifest["child_env"]["names"].append("GIT_DIR")
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "project.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    monkeypatch.setattr(
+        cs.bounded_match,
+        "build_child_env",
+        lambda: cs.child_env.build_child_env(root=str(tmp_path)),
+    )
+    errs, warns = _find(_HELP_WIDE + "e2e: ## a\n\tx\n")
+    assert errs == []
+    assert len(warns) == 1, warns
+    assert "Makefile: help parity unverified -- " in warns[0]
+    assert 'child_env.names lists "GIT_DIR"' in warns[0]
+    assert "rerun" in warns[0]
+
+
+@pytest.mark.parametrize("excluded", [False, True], ids=["select", "exclude"])
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        "(" * 600 + "HOSTILE" + ")" * 600,
+        "HOSTILE{4294967296}",
+        "HOSTILE{" + "9" * 5000 + "}",
+        "HOSTILE" + "x" * 65536,
+    ],
+    ids=["depth", "overflow", "decimal-limit", "size"],
+)
+def test_help_pattern_faults_refuse_without_echoing(
+    pattern: str, *, excluded: bool
+) -> None:
+    if excluded:
+        text = _HELP_WIDE.replace(
+            "$(MAKEFILE_LIST) |", "$(MAKEFILE_LIST) | grep -v '%s' |" % pattern
+        )
+    else:
+        text = _HELP_WIDE.replace("^[a-zA-Z0-9_-]+:.*?## ", pattern)
+    with pytest.raises(cs.config_loader.ConfigError) as exc:
+        _find(text)
+    message = str(exc.value)
+    assert "Makefile" in message and "help" in message and "pattern" in message
+    assert "correct" in message and "HOSTILE" not in message
+
+
+def test_help_pattern_fault_is_a_config_exit(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pattern = "HOSTILE{4294967296}"
+    (repo / "Makefile").write_text(
+        _HELP_WIDE.replace("^[a-zA-Z0-9_-]+:.*?## ", pattern), encoding="utf-8"
+    )
+    monkeypatch.setattr(cs, "CHECKS", [("P", cs.check_P)])
+    assert cs.main(["--root", str(repo)]) == cs.exit_codes.ExitCode.CONFIG
+    message = capsys.readouterr().err
+    assert "Makefile" in message and "help" in message and "pattern" in message
+    assert "repair" in message and "HOSTILE" not in message
+
+
+@pytest.mark.parametrize("excluded", [False, True], ids=["select", "exclude"])
+def test_help_backtracking_is_an_error_within_deadline(
+    repo: Path, *, excluded: bool
+) -> None:
+    pattern = "^(a+)+$"
+    text = "help:\n\t@grep -E '%s' $(MAKEFILE_LIST)%s\n" % (
+        "^never" if excluded else pattern,
+        " | grep -v '%s'" % pattern if excluded else "",
+    )
+    (repo / "Makefile").write_text(
+        text + "include rules.mk\n" + "a" * 100 + ": ## hidden\n", encoding="utf-8"
+    )
+    (repo / "rules.mk").write_text("b: ## second\nc: ## third\n", encoding="utf-8")
+    # An outer child also bounds the regression when the gate matches in-process.
+    code = """
+import sys
+sys.path.insert(0, 'scripts')
+import bounded_match
+import check_structure as cs
+match_values = bounded_match.match_values
+calls = []
+def short_match(*args, **kwargs):
+    calls.append(len(args[2]))
+    kwargs['timeout'] = 0.2
+    return match_values(*args, **kwargs)
+bounded_match.match_values = short_match
+cs.CHECKS = [('P', cs.check_P)]
+found = cs.run_checks(sys.argv[1], project_checks=False)
+assert len(found) == 1, found
+letter, tier, message = found[0]
+assert (letter, tier) == ('P', 'error'), found
+assert 'Makefile' in message and 'help' in message, found
+assert 'timeout' in message and 'repair' in message, found
+assert calls == ([3, 3] if sys.argv[2] == 'True' else [3]), calls
+"""
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", code, str(repo), str(excluded)],
+        cwd=_ROOT,
+        capture_output=True,
+        text=True,
+        env=cs.child_env.build_child_env(),
+        timeout=5,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def test_posix_character_classes_in_the_recipe_are_understood():
@@ -180,7 +328,7 @@ def test_a_pattern_variable_this_check_cannot_expand_is_unverified():
     assert (
         errs == []
         and len(warns) == 1
-        and "HELP_RE" in warns[0]
+        and "help recipe grep pattern" in warns[0]
         and "unverified" in warns[0]
     ), warns
 

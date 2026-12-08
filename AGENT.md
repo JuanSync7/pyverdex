@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Root agent rules
 kind: rules
 layer: n/a
@@ -7,7 +8,7 @@ owner: Juan.Kok
 summary: Global rules for any agent working in this repo.
 id: agent
 created: 2026-06-17
-updated: 2026-11-30
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---
@@ -33,7 +34,8 @@ of truth for labeling and the directory taxonomy. Each directory's own
   carries the gated `title:`/`summary:` header the corpus reads (check_O);
   docstrings say what, comments say why — a comment carries a reason or a
   measurement, never a restatement. The mechanical floor is gated (ruff, mypy
-  strict, check_O/E); the rest is what review holds you to.
+  strict, check_O/E); the rest is what review holds you to. A shell
+  script follows `docs/guides/shell-style.md`, its twin.
 - **Write documentation to the house pattern.** `docs/guides/doc-style.md` is
   canonical, and it is `python-style.md`'s twin: unambiguous before complete
   before short; one checkable claim per sentence, naming the mechanism that
@@ -62,6 +64,12 @@ of truth for labeling and the directory taxonomy. Each directory's own
   `env=build_child_env(...)` from `scripts/child_env.py` to every subprocess;
   name a variable a child needs in `config/project.json` `child_env.names`, or
   an adapter's credential in `models.credential_env`, never in code (check_X).
+  A shell script's first command is `REEXEC_LINE` from
+  `scripts/child_exec.py`, which re-runs the script under the same
+  allowlist (check_X). Code under `src/` reaches the helper through the
+  packaged copy `config/project.json` `packaged_child_env.path` declares:
+  `make child-env-copy` writes it, `make check-child-env-copy` verifies it,
+  and check_X accepts its derived import name only while it verifies.
   `docs/adr/keel/K-0012-child-process-environment-allowlist.md` is the decision; it
   is defence-in-depth, not a sandbox.
 - **End every process through the exit helper.** A script's entry line is
@@ -73,12 +81,28 @@ of truth for labeling and the directory taxonomy. Each directory's own
   A module another project module imports raises or returns and never calls
   `fail` or `finish` outside its entry block; `passthrough` ends nothing.
   `tests/integration/test_exit_gate.py` fails any other exit and a blank
-  message part. `make exit-codes` regenerates the exit-code table in
+  message part. The one exit it accepts is `os._exit` called inside the
+  child branch of a fork; `docs/guides/limits-and-troubleshooting.md` states
+  the shape in full (the names `pid` and `os` are resolved by scope), and every
+  form it does not state fails. `make exit-codes` regenerates the exit-code table in
   `docs/guides/limits-and-troubleshooting.md`, and `make check-exit-codes`
-  fails a stale one.
+  fails a stale one. A shell script sources `scripts/exit_codes.sh` and ends
+  through it: `exit "$EXIT_<NAME>"`, `exit_fail "$EXIT_<NAME>" WHAT ON NEXT`
+  for a failure, `exit_passthrough "$status"` for a wrapped tool's status;
+  the same test fails a bare `exit 3` or `exit $?` with its file and line.
+- **Read a configured value through the loader.** Read `config/project.json`,
+  `config/practices.json` or a variable they declare through
+  `scripts/config_loader.py` (`read`, `resolve`, `env`), and give a key its
+  type and default in a `KEYS` row, never in a `.get(key, default)`; a config
+  fault returns `report(ExitCode.CONFIG, ...)`. A shell script prints a
+  value with `scripts/config_get.py KEY` and never names the file.
+  `tests/integration/test_config_reads_gate.py` fails a direct read that
+  `config/project.json` `config_reads.allowed` does not excuse.
+  `docs/adr/keel/K-0022-one-config-loader.md` is the accepted decision.
 - **Respect the `__init__.py` boundary.** Import a package's public
   symbols from the package, never from its private (`_*`) submodules,
-  `from pkg import _sub` included (check_D).
+  `from pkg import _sub` and attribute chains such as `pkg._sub` after
+  `import pkg` included (check_D).
   When you add a public symbol, add it to `__all__` and re-export it.
   Imports flow up `config/project.json` `import_layers.order`: a lower
   layer never imports a higher one
@@ -109,6 +133,14 @@ of truth for labeling and the directory taxonomy. Each directory's own
   capability through the layers (`app → {frontend, backend} → shared`, plus
   transports/agents), independently verifiable — not one horizontal layer at a
   time. Each convergence pass should complete one slice.
+- **Run the ship set every round.** In a template checkout, a fix or review
+  round, including a doc-only round, runs `make test-ship` before the full `make verify`.
+  `tests.ship_set` names the renderer modules;
+  `tests/integration/test_copier_ship_set.py` holds the list to their render
+  APIs, child processes, helper imports and fixture requests under `tests/`.
+  Unresolved render bindings fail with their file and line.
+  Generated-project failures found only at full verify have cost
+  about 1 h 50 min per rerun (`docs/guides/dev-loops.md`).
 - **Converge in bounded passes.** When a change spans more than one file or
   can't be finished and verified in a single edit, write the plan down first,
   then each pass: do the next slice (one capability end-to-end), run
@@ -144,6 +176,11 @@ of truth for labeling and the directory taxonomy. Each directory's own
   a fix. Treat fixtures as illustrations; if a literal truly is data, it lives in
   a `*_data.py` registry, not in logic. (Advisory only: `make advise` flags
   hardcoded answer keys; the gate stays `make verify`. See CONVENTIONS §18.)
+  For a reported bug, follow the six-step
+  [bug-report path](docs/guides/generic-solution.md#from-a-bug-report-to-a-class-fix):
+  reproduce, name the mechanism, record the
+  class search, fix the shared place, prove the class, and repair the fallout.
+  Review alone holds the search, scope and repair obligations.
 - **Let the gate decide "done."** A step is finished when `make verify` (or
   the smallest sufficient `make` target) exits green — never on self-report.
 - **Keep docs by purpose**, not by source file (except `docs/reference/`).
@@ -162,7 +199,13 @@ of truth for labeling and the directory taxonomy. Each directory's own
   claim `tests/integration/test_make_target_effects.py` measures.
 - Hand a child `os.environ` (directly or through `extra=`), or spawn with
   `os.system`/`os.popen`.
-- Commit secrets to `config/` — only defaults and `*.example.*`.
+- Open a config file or read a declared variable outside
+  `scripts/config_loader.py`, or bury a default in the code that reads it.
+- Commit secrets to `config/` — only defaults and `*.example.*`. A new
+  credential variable gets a `secret=True` row in `scripts/config_loader.py`
+  `KEYS`; `tests/integration/test_committed_secrets_gate.py` fails a
+  `models.credential_env` name with no such row, and a file a commit could
+  carry that gives a secret name a value.
 
 ## pyverdex: rules for this project
 

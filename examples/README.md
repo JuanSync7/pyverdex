@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Examples
 kind: package
 layer: n/a
@@ -9,7 +10,7 @@ tags: []
 summary: Small sample projects that the test suite measures; they are test subjects, not pyverdex code.
 id: examples-readme
 created: 2026-11-26
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: public
 canonical: true
 ---

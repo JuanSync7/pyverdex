@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Web app — agent rules
 kind: rules
 layer: n/a
@@ -7,7 +8,7 @@ owner: Juan.Kok
 summary: Local agent rules inside the web app, src/frontend/react-vite/.
 id: web-agent
 created: 2026-11-26
-updated: 2026-11-30
+updated: 2026-12-08
 visibility: public
 canonical: true
 ---

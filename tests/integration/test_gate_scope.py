@@ -2,7 +2,7 @@
 title: Integration — the gate's scope is the whole corpus, not a hand-written subset
 kind: tests
 layer: n/a
-summary: Pass 3's contract, read off the REAL Makefile recipes, the REAL pyproject and the REAL .pre-commit-config.yaml. (1) `lint-py` and `fmt` must cover every entry of `CODE_ROOTS` — imported from scripts/check_structure.py, never re-typed here, so the three scope lists cannot drift. (2) mypy's scope must ACCOUNT for every code root: each is either inside `[tool.mypy] files` or a declared, reasoned entry in config/practices.json rulesets.mypy.ratchet — a root may not simply be unmentioned. (3) ruff must actually be clean over that scope. (4) The static FE gates (lint-fe, typecheck-fe) SKIP when npm is absent; the frontend suites and `fe-browsers` exit 2 naming the target, the app and `make fe-install` when npm is absent or any app lacks node_modules, checked for every app before any suite runs, and every FE target is silent and green on a repo with no frontend app; CI installs the packages and the journey's browser before it runs `make test-fe`, and no CI step carries on past a failure. (5) Every bare-`python3` pre-commit entry must be legal under the documented old interpreter, since pre-commit `language: system` hooks exec the ambient python3. (6) The tools whose output IS the gate's verdict — ruff, mypy — must be pinned exactly in the `dev` extra, and pre-commit must run the SAME ruff, or the same tree gets different verdicts in different places. (7) Every frontend app the Makefile's FE_APPS glob finds wires a unit runner and a browser journey that `make verify` reaches and `make test` does not: each npm script the test-fe and fe-browsers recipes run is defined, the unit config refuses zero tests and a focused test and never collects the journeys, the journey config refuses a focused test, both suites hold at least one file, the journey config reads every config/project.json `layers.frontend.journey` key and spells no port, and the browser runner is pinned to one exact version every app and lockfile agree on. Imports nothing optional: this pin must never itself skip.
+summary: Pass 3's contract, read off the REAL Makefile recipes, the REAL pyproject and the REAL .pre-commit-config.yaml. (1) `lint-py` and `fmt` must cover every entry of `CODE_ROOTS` — imported from scripts/check_structure.py, never re-typed here, so the three scope lists cannot drift. (2) mypy's scope must ACCOUNT for every code root: each is either inside `[tool.mypy] files` or a declared, reasoned entry in config/practices.json rulesets.mypy.ratchet — a root may not simply be unmentioned. (3) ruff must actually be clean over that scope. (4) The static FE gates (lint-fe, typecheck-fe) SKIP when npm is absent; the frontend suites and `fe-browsers` exit 2 naming the target, the app and `make fe-install` when npm is absent or any app lacks node_modules, checked for every app before any suite runs, and every FE target is silent and green on a repo with no frontend app; CI installs the packages and the journey's browser before it runs `make test-fe`, and no CI step carries on past a failure. (5) Every bare-`python3` pre-commit entry, each keel module it imports by bare name and every file of config/project.json `import_layers.order[0]` must be legal under the documented old interpreter, since pre-commit `language: system` hooks exec the ambient python3, and where the host has one, child_env builds an environment and scripts/config_loader.py resolves keel's own config there with nothing on stderr. (6) The tools whose output IS the gate's verdict — ruff, mypy, and pre-commit, which builds the secret scanner — must be pinned exactly in the `dev` extra, and pre-commit must run the SAME ruff, or the same tree gets different verdicts in different places; its secret-scanner block names the repository and rev config/project.json `secrets.scanner` pins, runs the commit scan (the staged diff, or every commit when nothing is staged) on commit and holds the manual hook `make secrets-install` runs, `make verify` reaches `make secret-scan` and never the install, and CI installs the scanner, then scans, before the suite, with no step carrying on past a failure. (7) Every frontend app the Makefile's FE_APPS glob finds wires a unit runner and a browser journey that `make verify` reaches and `make test` does not: each npm script the test-fe and fe-browsers recipes run is defined, the unit config refuses zero tests and a focused test and never collects the journeys, the journey config refuses a focused test, both suites hold at least one file, the journey config reads every config/project.json `layers.frontend.journey` key and spells no port, and the browser runner is pinned to one exact version every app and lockfile agree on. (8) An AST scan rejects raw pytest.importorskip calls, including import and assignment aliases, unless their module is deliberately optional; strings and comments are data, and unparseable modules fail with their filename. Imports nothing optional: this pin must never itself skip.
 """
 
 import ast
@@ -17,13 +17,16 @@ from pathlib import Path
 
 import pytest
 
+import ci_adapters
 import makefile_copy
+import source_tree
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure as cs  # noqa: E402
 import child_env  # noqa: E402
+import config_loader  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
@@ -234,12 +237,13 @@ _FE_REFUSING = ["test-fe-unit", "test-fe-e2e", "fe-browsers"]
 _FE_INSTALL = "make fe-install"
 
 
-def _fe_app(tmp_path, name="webapp", node_modules=True):
+def _fe_app(tmp_path, name="webapp", *, node_modules=True):
     """A minimal FE app the Makefile's FE_APPS shape can point at."""
     app = tmp_path / "fe" / name
     app.mkdir(parents=True)
     if node_modules:
         (app / "node_modules").mkdir()
+        (app / "node_modules/.package-lock.json").write_text("{}")
     (app / "package.json").write_text(
         json.dumps(
             {
@@ -252,11 +256,13 @@ def _fe_app(tmp_path, name="webapp", node_modules=True):
     return str(app) + "/"
 
 
-def _run_make(target, fe_apps, path_env):
+def _run_make(target, fe_apps, path_env, py=None):
+    """make *target* under *path_env*; *py*, when given, is the PY make runs,
+    so a test can stand where a generated project without a venv stands."""
     make = shutil.which("make")
     env = {"PATH": path_env, "HOME": os.environ.get("HOME", "/tmp")}
     return subprocess.run(
-        [make, target, "FE_APPS=%s" % fe_apps],
+        [make, target, "FE_APPS=%s" % fe_apps] + (["PY=%s" % py] if py else []),
         cwd=str(_ROOT),
         capture_output=True,
         text=True,
@@ -287,15 +293,17 @@ def test_fe_gate_skips_when_npm_is_absent(tmp_path, target):
 
 
 @pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
-@pytest.mark.parametrize("target", _FE_REFUSING)
+@pytest.mark.parametrize("target", _FE_REFUSING + ["preflight"])
 def test_fe_suite_refuses_when_npm_is_absent(tmp_path, target):
     """A frontend suite that could not run tested nothing, so it exits 2, the
     refusal code run-web uses, naming itself, the app and the fix. PATH is an
-    empty directory, as above."""
+    empty directory, as above, and PY is the bare `python3` a generated project
+    without a venv runs, so a recipe that runs Python before it checks npm dies
+    on a missing interpreter instead of refusing."""
     emptybin = tmp_path / "emptybin"
     emptybin.mkdir()
     app = _fe_app(tmp_path)
-    r = _run_make(target, app, str(emptybin))
+    r = _run_make(target, app, str(emptybin), py="python3")
     assert r.returncode == 2 and "Error 2" in r.stderr, r.stdout + r.stderr
     assert target + ": npm is not on PATH" in r.stderr, r.stderr
     assert app in r.stderr and _FE_INSTALL in r.stderr, r.stderr
@@ -305,6 +313,7 @@ def _recording_npm(tmp_path):
     """A directory holding an `npm` that records each call and exits 0."""
     bindir = tmp_path / "fakebin"
     bindir.mkdir()
+    (bindir / "node").symlink_to("/bin/sh")
     log = tmp_path / "npm-calls.log"
     npm = bindir / "npm"
     npm.write_text('#!/bin/sh\necho "$*" >> %s\nexit 0\n' % shlex.quote(str(log)))
@@ -313,7 +322,7 @@ def _recording_npm(tmp_path):
 
 
 @pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
-@pytest.mark.parametrize("target", _FE_REFUSING)
+@pytest.mark.parametrize("target", _FE_REFUSING + ["preflight"])
 def test_fe_suite_refuses_an_app_without_node_modules(tmp_path, target):
     """Every app is checked before any suite runs, so one installed app ahead of
     an uninstalled one runs nothing: the refusal names the uninstalled app and
@@ -323,7 +332,12 @@ def test_fe_suite_refuses_an_app_without_node_modules(tmp_path, target):
     bare = _fe_app(tmp_path, "bare", node_modules=False)
     r = _run_make(target, ready + " " + bare, str(bindir) + ":/usr/bin:/bin")
     assert r.returncode == 2 and "Error 2" in r.stderr, r.stdout + r.stderr
-    assert target + ": " + bare + " has no node_modules" in r.stderr, r.stderr
+    assert (
+        target
+        + ": "
+        + bare
+        + " install is missing or incomplete (no node_modules/.package-lock.json)"
+    ) in r.stderr, r.stderr
     assert _FE_INSTALL in r.stderr, r.stderr
     assert not log.exists(), "npm ran before the refusal: %s" % log.read_text()
 
@@ -436,14 +450,17 @@ def _reach(rules, name):
     return seen
 
 
-def _fe_app_dirs():
-    """The app directories the Makefile's own FE_APPS glob finds in this tree."""
-    text = (_ROOT / "Makefile").read_text("utf-8")
+def _fe_app_dirs(root=_ROOT):
+    """The app directories the Makefile's own FE_APPS glob finds in the checkout
+    *root*."""
+    text = (root / "Makefile").read_text("utf-8")
     m = re.search(
         r"^FE_APPS\s*:?=\s*\$\(dir \$\(wildcard ([^)\s]+)\)\)\s*$", text, re.MULTILINE
     )
     assert m, "the Makefile no longer discovers FE_APPS by a package.json glob"
-    return sorted(p.parent for p in _ROOT.glob(m.group(1)))
+    return sorted(
+        p.parent for p in source_tree.glob_outside_left_out(root, root, m.group(1))
+    )
 
 
 def _suite_scripts():
@@ -483,6 +500,21 @@ def _expand(pattern):
     return [
         pattern[: m.start()] + alt + pattern[m.end() :] for alt in m.group(1).split(",")
     ]
+
+
+def _app_test_files(root, app, include, test_dir, test_match):
+    """(the files the unit runner's *include* globs match in *app*, the journeys
+    under its *test_dir* that match *test_match*)."""
+    units = [
+        p
+        for pat in include
+        for g in _expand(pat)
+        for p in source_tree.glob_outside_left_out(root, app, g)
+    ]
+    journeys = source_tree.glob_outside_left_out(
+        root, app / test_dir, "**/" + test_match
+    )
+    return units, journeys
 
 
 def _journey_keys():
@@ -595,8 +627,7 @@ def test_every_frontend_app_wires_both_suites():
                     "%s: unit include %r can collect the journeys under %s/"
                     % (rel, pattern, test_dir)
                 )
-        units = [p for pat in include for g in _expand(pat) for p in app.glob(g)]
-        journeys = list((app / test_dir).rglob(test_match))
+        units, journeys = _app_test_files(_ROOT, app, include, test_dir, test_match)
         if not units:
             problems.append("%s: the unit runner's include matches no file" % rel)
         if not journeys:
@@ -668,33 +699,24 @@ def test_verify_reaches_the_frontend_suites():
 
 
 def _ci_run_lines():
-    """[(step index, run command, continue-on-error value or None)] for every
-    step of the CI workflow, in order. Stdlib line-scanning, for the reason
+    """{adapter name: [(step index, run command, whether a failure lets the job
+    carry on)]} for every CI adapter keel ships here (tests/ci_adapters.py
+    shipped), in order, or None with none. Stdlib line-scanning, for the reason
     _precommit_python3_entries gives: a yaml import would make this skip."""
-    ci = _ROOT / ".github" / "workflows" / "ci.yml"
-    if not ci.is_file():
+    adapters = ci_adapters.shipped(_ROOT)
+    if not adapters:
         return None
-    steps = []
-    for line in ci.read_text("utf-8").splitlines():
-        body = line.strip()
-        if body.startswith("- "):
-            steps.append({"run": None, "continue": None})
-            body = body[2:].strip()
-        if not steps:
-            continue
-        key, sep, value = body.partition(":")
-        if not sep:
-            continue
-        value = value.split("#", 1)[0].strip()
-        if key == "run":
-            steps[-1]["run"] = value
-        elif key == "continue-on-error":
-            steps[-1]["continue"] = value
-    return [(i, st["run"], st["continue"]) for i, st in enumerate(steps) if st["run"]]
+    return {
+        name: [
+            (i, step["run"], step["soft"])
+            for i, step in enumerate(ci_adapters.adapter_steps(path, name))
+        ]
+        for name, path in adapters.items()
+    }
 
 
 def _ci_step_of(runs, target):
-    hits = [i for i, run, _c in runs if run.split()[:2] == ["make", target]]
+    hits = [i for i, run, _soft in runs if run.split()[:2] == ["make", target]]
     assert hits, "no CI step runs `make %s`" % target
     return hits[0]
 
@@ -704,15 +726,16 @@ def test_ci_runs_the_frontend_suites_after_installing_them():
     that broke its own tests stayed green there. The suites run as a step after
     the packages and the journey's browser are installed, and no step may carry
     on past a failure of either."""
-    runs = _ci_run_lines()
-    if runs is None:
-        pytest.skip("no CI workflow in this project")
-    install = _ci_step_of(runs, "fe-install")
-    browsers = _ci_step_of(runs, _FE_BROWSERS)
-    suites = _ci_step_of(runs, _FE_SUITES)
-    assert install < browsers < suites, (install, browsers, suites)
-    soft = [run for i, run, cont in runs if cont not in (None, "false")]
-    assert soft == [], "CI steps that carry on past a failure: %s" % soft
+    adapters = _ci_run_lines()
+    if adapters is None:
+        pytest.skip("no CI adapter in this project")
+    for name, runs in adapters.items():
+        install = _ci_step_of(runs, "fe-install")
+        browsers = _ci_step_of(runs, _FE_BROWSERS)
+        suites = _ci_step_of(runs, _FE_SUITES)
+        assert install < browsers < suites, (name, install, browsers, suites)
+        soft = [run for _i, run, carries_on in runs if carries_on]
+        assert soft == [], "%s steps that carry on past a failure: %s" % (name, soft)
 
 
 def test_the_browser_cache_location_reaches_every_verify_goal(monkeypatch):
@@ -745,7 +768,7 @@ def _precommit_python3_entries():
     return re.findall(r"^\s*entry:\s*python3\s+(\S+)", text, re.MULTILINE)
 
 
-def _too_new_syntax(path):
+def _too_new_syntax(path: Path) -> list[str]:
     """Constructs in `path` that a `python3` at PRECOMMIT_PYTHON_FLOOR cannot run.
 
     Note `ast.parse(..., feature_version=(3, 6))` accepts BOTH hazards below, so it
@@ -796,8 +819,8 @@ def _too_new_syntax(path):
     return bad
 
 
-def _local_imports(path):
-    """Keel modules `path` imports by bare name from scripts/ — the `import
+def _local_imports(path: Path) -> list[Path]:
+    """Keel modules `path` imports by sibling name from scripts/ — the `import
     child_env` a script reaches through scripts/ on sys.path. An entry in scripts/
     resolves against its own directory and scripts/; one elsewhere (api/) reaches
     no scripts/ module by bare name. An entry that parses at 3.6 but imports one
@@ -814,12 +837,17 @@ def _local_imports(path):
         names = []
         if isinstance(node, ast.Import):
             names = [a.name for a in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+        elif isinstance(node, ast.ImportFrom) and node.level <= 1 and node.module:
             names = [node.module]
+        search_dirs = (
+            [path.parent]
+            if isinstance(node, ast.ImportFrom) and node.level == 1
+            else dirs
+        )
         for name in names:
             if "." in name:
                 continue
-            for d in dirs:
+            for d in search_dirs:
                 sibling = d / (name + ".py")
                 if sibling.is_file() and sibling != path:
                     found.append(sibling)
@@ -827,13 +855,26 @@ def _local_imports(path):
     return sorted(set(found))
 
 
+def _bottom_import_layer():
+    """The files of config/project.json `import_layers.order[0]`. Every layer may
+    import the bottom one, the 3.6 hook entries included, and a member may reach
+    it by a path load (child_env loads scripts/config_loader.py so) that no
+    import statement shows, so the whole layer is on the old-interpreter surface."""
+    manifest = json.loads((_ROOT / "config" / "project.json").read_text("utf-8"))
+    bottom = manifest["import_layers"]["order"][0]
+    assert bottom, "import_layers.order[0] names no file -- zero items"
+    return [_ROOT / rel for rel in bottom if rel.endswith(".py")]
+
+
 def _precommit_python3_surface():
-    """Every pre-commit `python3` entry plus each sibling module it imports."""
+    """Every pre-commit `python3` entry plus each sibling module it imports, and
+    every file of the bottom import layer."""
     out = []
     for entry in _precommit_python3_entries():
         path = _ROOT / entry
         out.append(path)
         out += _local_imports(path)
+    out += _bottom_import_layer()
     return sorted(set(out))
 
 
@@ -852,6 +893,11 @@ def test_the_old_interpreter_surface_reaches_sibling_imports():
     while this suite stays green."""
     surface = [p.relative_to(_ROOT).as_posix() for p in _precommit_python3_surface()]
     assert "scripts/child_env.py" in surface, surface
+    # The loader is the bottom layer's; no hook imports it by a name this scan
+    # follows, so only the layer rule puts it here.
+    assert "scripts/config_loader.py" in surface, surface
+    for path in _bottom_import_layer():
+        assert path.is_file(), "%s is in import_layers.order[0] and absent" % path
 
 
 def test_precommit_python3_entries_run_on_the_documented_old_interpreter():
@@ -936,6 +982,44 @@ def test_precommit_python3_entries_actually_execute_on_an_old_interpreter():
     )
     assert r.returncode == 0, "child_env does not run under %s:\n%s" % (old, r.stderr)
 
+    # The config loader must resolve keel's own config there too: check_structure
+    # and child_env read through it under that interpreter.
+    r = subprocess.run(
+        [
+            old,
+            "-B",
+            "-c",
+            "import sys; sys.path.insert(0, 'scripts'); import config_loader as c; "
+            "rows = [k for k in c.KEYS if k.file == c.CONFIG_FILE]; "
+            "assert rows, 'no row reads the config'; "
+            "got = c.resolve(c.read('.'), rows, c.CONFIG_FILE); "
+            "assert len(got) == len(rows), got",
+        ],
+        cwd=str(_ROOT),
+        capture_output=True,
+        text=True,
+        env=child_env.build_child_env(),
+    )
+    assert r.returncode == 0, "config_loader does not run under %s:\n%s" % (
+        old,
+        r.stderr,
+    )
+    # A no-frontend project must still execute this compatibility check; only
+    # its omitted frontend rows may announce defaults. Keel stays silent.
+    expected = ""
+    if config_loader.read(str(_ROOT))["layers"].get("frontend") is None:
+        for row in config_loader.KEYS:
+            if row.file == config_loader.CONFIG_FILE and row.path[:2] == (
+                "layers",
+                "frontend",
+            ):
+                name = ".".join(row.path)
+                expected += (
+                    f"[using default] {name} = {json.dumps(row.default)}  "
+                    f"(not set; to change it, set {name} in {row.file})\n"
+                )
+    assert r.stderr == expected, r.stderr
+
 
 # --- the interpreter floor: a target that needs the project interpreter checks it first
 
@@ -957,7 +1041,7 @@ def _precommit_python3_commands():
     ]
 
 
-def _imported_names(path):
+def _imported_names(path: Path) -> list[tuple[str, bool]]:
     """(top-level name, is relative) for every import anywhere in *path*."""
     tree = ast.parse(path.read_text(), str(path))
     out = []
@@ -969,7 +1053,7 @@ def _imported_names(path):
     return out
 
 
-def _old_python_safe(path, seen=None):
+def _old_python_safe(path: Path, seen: set[Path] | None = None) -> bool:
     """True when *path* and every keel module it imports by bare name parse under
     PRECOMMIT_PYTHON_FLOOR and import nothing but the standard library and each
     other: a script the floor would only delay, never protect."""
@@ -981,7 +1065,7 @@ def _old_python_safe(path, seen=None):
         return False
     local = {p.stem: p for p in _local_imports(path)}
     for name, relative in _imported_names(path):
-        if relative:
+        if relative and name not in local:
             return False
         if name in local:
             if not _old_python_safe(local[name], seen):
@@ -989,6 +1073,26 @@ def _old_python_safe(path, seen=None):
         elif name not in sys.stdlib_module_names and name != "__future__":
             return False
     return True
+
+
+@pytest.mark.parametrize(
+    "dependency, expected",
+    [
+        ("value = 1\n", True),
+        ("from __future__ import annotations\nvalue = 1\n", False),
+        ("import unavailable_backend\nvalue = 1\n", False),
+    ],
+)
+def test_old_python_safety_follows_relative_siblings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dependency: str, *, expected: bool
+) -> None:
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    entry = scripts / "entry.py"
+    entry.write_text("from .dependency import value\n", encoding="utf-8")
+    (scripts / "dependency.py").write_text(dependency, encoding="utf-8")
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    assert _old_python_safe(entry) is expected
 
 
 def _py_commands(rule):
@@ -1065,7 +1169,7 @@ def _floor_report():
 def test_every_target_that_needs_the_project_interpreter_checks_it_first():
     """`make audit-project` under the default PY (a host python3 3.6) died on a
     SyntaxError in scripts/audit_project.py instead of check-python's message
-    naming requires-python (bedrock-platform, docs/design/downstream-feedback.md).
+    naming requires-python (bedrock-platform).
     A target that runs a module or script the old interpreter cannot run must
     reach the floor first: as a prerequisite, or as an earlier recipe line where a
     prerequisite would run before the recipe's own usage checks. Derived from the
@@ -1188,11 +1292,119 @@ sys.path.insert(0, str(_ROOT / "tests"))
 
 import optional_deps  # noqa: E402
 
-_RAW_SKIP = "pytest.importorskip("
+
+def _skip_callees(expr, bindings, seen=frozenset()):
+    """The qualified names an imported or assigned expression can refer to."""
+    if isinstance(expr, str):
+        return {expr}
+    if isinstance(expr, ast.Attribute):
+        return {
+            "%s.%s" % (base, expr.attr)
+            for base in _skip_callees(expr.value, bindings, seen)
+        }
+    if isinstance(expr, ast.Name) and expr.id not in seen:
+        return {
+            name
+            for value in bindings.get(expr.id, [])
+            for name in _skip_callees(value, bindings, seen | {expr.id})
+        }
+    return set()
 
 
-def _test_modules():
-    return sorted(p for p in (_ROOT / "tests").rglob("test_*.py"))
+def _importorskip_calls(text, filename):
+    """Each pytest or routed importorskip Call in a module's AST, in source order."""
+    tree = ast.parse(text, filename=filename)
+    bindings = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                head = alias.name.split(".")[0]
+                bindings.setdefault(alias.asname or head, []).append(
+                    alias.name if alias.asname else head
+                )
+        elif isinstance(node, ast.ImportFrom) and node.level == 0:
+            for alias in node.names:
+                bindings.setdefault(alias.asname or alias.name, []).append(
+                    "%s.%s" % (node.module, alias.name)
+                )
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value:
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    bindings.setdefault(target.id, []).append(node.value)
+    # A name with more than one binding may take either path at runtime. Keeping
+    # every imported/assigned possibility prevents a conditional rebind hiding a skip.
+    calls = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        callees = _skip_callees(node.func, bindings)
+        calls.extend(
+            (node, callee)
+            for callee in ("pytest.importorskip", "optional_deps.importorskip")
+            if callee in callees
+        )
+    return sorted(calls, key=lambda item: (item[0].lineno, item[0].col_offset))
+
+
+def _silent_skip_calls(text, filename):
+    """The lines that silently skip imports outside the optional registry."""
+    offenders = []
+    for call, callee in _importorskip_calls(text, filename):
+        if callee != "pytest.importorskip":
+            continue
+        modules = list(call.args[:1]) + [
+            kw.value for kw in call.keywords if kw.arg == "modname"
+        ]
+        if len(modules) == 1 and isinstance(modules[0], ast.Constant):
+            module = modules[0].value
+            if (
+                isinstance(module, str)
+                and module in optional_deps.DELIBERATELY_OPTIONAL
+            ):
+                continue
+        offenders.append(call.lineno)
+    return offenders
+
+
+@pytest.mark.parametrize(
+    "text,lines",
+    [
+        ('import pytest\npytest.importorskip("x")\n', [2]),
+        ("sample = 'pytest.importorskip(\"x\")'\n", []),
+        ('# pytest.importorskip("x")\n', []),
+        ('from pytest import importorskip\nimportorskip("x")\n', [2]),
+        ('from pytest import importorskip as s\ns("x")\n', [2]),
+        ('import pytest\ns = pytest.importorskip\ns("x")\n', [3]),
+        ('import pytest as p\np.importorskip("x")\n', [2]),
+        ('import pytest\np = pytest\ns = p.importorskip\nt = s\nt("x")\n', [5]),
+        ('import optional_deps\noptional_deps.importorskip("x", extra="dev")\n', []),
+        ('import pytest\npytest.importorskip("x")  # langgraph\n', [2]),
+        ('import pytest\npytest.importorskip("not_langgraph")\n', [2]),
+        ('import pytest\npytest.importorskip("x", reason="langgraph")\n', [2]),
+        ('import pytest\npytest.importorskip(\n    "x"\n)\n', [2]),
+        ('import pytest\npytest.importorskip(modname="x")\n', [2]),
+    ],
+)
+def test_silent_skip_judges_code(text, lines):
+    assert _silent_skip_calls(text, "sample.py") == lines
+
+
+@pytest.mark.parametrize("module", sorted(optional_deps.DELIBERATELY_OPTIONAL))
+@pytest.mark.parametrize("argument", ['"%s"', 'modname="%s"'])
+def test_silent_skip_excuses_declared_optional_modules(module, argument):
+    text = "import pytest\npytest.importorskip(%s)\n" % (argument % module)
+    assert _silent_skip_calls(text, "optional.py") == []
+
+
+def test_silent_skip_rejects_unparseable_modules():
+    with pytest.raises(SyntaxError) as exc:
+        _silent_skip_calls("def broken(\n", "broken_test.py")
+    assert exc.value.filename == "broken_test.py"
+
+
+def _test_modules(root=_ROOT):
+    return source_tree.glob_outside_left_out(root, root / "tests", "**/test_*.py")
 
 
 def test_no_test_module_silently_skips_a_dependency_ci_installs():
@@ -1204,18 +1416,13 @@ def test_no_test_module_silently_skips_a_dependency_ci_installs():
     """
     offenders = []
     for path in _test_modules():
-        # This module names the searched-for literal as its own filter string, so
-        # without the self-exclusion it would always match itself and the scan
-        # would never be able to find a real offender. (Exactly the trap that made
-        # an earlier meta-test unfireable — see test_copier_generator_contract.py.)
-        if path.resolve() == Path(__file__).resolve():
-            continue
-        for i, line in enumerate(path.read_text().splitlines(), 1):
-            if _RAW_SKIP not in line or line.lstrip().startswith("#"):
-                continue
-            if any(name in line for name in optional_deps.DELIBERATELY_OPTIONAL):
-                continue
-            offenders.append("%s:%d: %s" % (path.relative_to(_ROOT), i, line.strip()))
+        text = path.read_text(encoding="utf-8-sig")
+        filename = str(path.relative_to(_ROOT))
+        lines = text.splitlines()
+        offenders.extend(
+            "%s:%d: %s" % (filename, line, lines[line - 1].strip())
+            for line in _silent_skip_calls(text, filename)
+        )
     assert not offenders, (
         "these guarded imports skip silently instead of failing when CI declares "
         "the surface required, so the assertions behind them can stop running "
@@ -1232,12 +1439,14 @@ def test_the_silent_skip_scan_actually_reaches_the_suite():
     Both halves must be non-empty — real modules walked, and at least one real
     guarded import found — or a rename could quietly empty the scan.
     """
-    modules = [p for p in _test_modules() if p.resolve() != Path(__file__).resolve()]
+    modules = _test_modules()
     assert len(modules) > 10, "the test-module scan found almost nothing: %s" % modules
     guarded = [
         p.name
         for p in modules
-        if "optional_deps.importorskip(" in p.read_text() or _RAW_SKIP in p.read_text()
+        if _importorskip_calls(
+            p.read_text(encoding="utf-8-sig"), str(p.relative_to(_ROOT))
+        )
     ]
     assert guarded, "no module guards an optional import — has the pattern moved?"
 
@@ -1246,26 +1455,89 @@ def test_every_required_surface_is_installed_by_a_ci_step():
     """A surface CI declares required but never installs would fail every run;
     one it installs but never declares is the silent skip again. Read off the real
     workflow, so the two cannot drift."""
-    ci = _ROOT / ".github" / "workflows" / "ci.yml"
-    if not ci.is_file():
-        pytest.skip("no CI workflow in this project")
-    text = ci.read_text()
-    declared = [ln for ln in text.splitlines() if optional_deps.ENV_VAR in ln]
-    assert declared, (
-        "no CI step declares %s, so every optional surface degrades to a skip and "
-        "the suite can go green with whole gates unexecuted" % optional_deps.ENV_VAR
-    )
-    names = re.findall(r"[\w-]+", declared[0].split(":", 1)[1])
-    assert names, "%s is declared empty in CI" % optional_deps.ENV_VAR
-    for name in names:
-        assert name in optional_deps.SURFACES, (
-            "CI declares unknown surface %r (known: %s) — a typo here silently "
-            "disables the guard" % (name, sorted(optional_deps.SURFACES))
+    adapters = ci_adapters.shipped(_ROOT)
+    if not adapters:
+        pytest.skip("no CI adapter in this project")
+    for adapter, path in adapters.items():
+        steps = ci_adapters.adapter_steps(path, adapter)
+        declared = [
+            s["env"][optional_deps.ENV_VAR]
+            for s in steps
+            if optional_deps.ENV_VAR in s["env"]
+        ]
+        assert declared, (
+            "no %s step declares %s, so every optional surface degrades to a skip and "
+            "the suite can go green with whole gates unexecuted"
+            % (adapter, optional_deps.ENV_VAR)
         )
-        assert optional_deps.SURFACES[name] in text, (
-            "CI declares surface %r required but no step runs %r, so every run "
-            "would fail on a missing import" % (name, optional_deps.SURFACES[name])
+        names = re.findall(r"[\w-]+", declared[0])
+        assert names, "%s is declared empty in %s" % (optional_deps.ENV_VAR, adapter)
+        runs = "\n".join(s["run"] for s in steps)
+        for name in names:
+            assert name in optional_deps.SURFACES, (
+                "%s declares unknown surface %r (known: %s) — a typo here silently "
+                "disables the guard" % (adapter, name, sorted(optional_deps.SURFACES))
+            )
+            assert optional_deps.SURFACES[name] in runs, (
+                "%s declares surface %r required but no step runs %r, so every run "
+                "would fail on a missing import"
+                % (adapter, name, optional_deps.SURFACES[name])
+            )
+
+
+_NO_SUCH_PACKAGE = "keel_no_such_transport_package"
+
+
+def _transports(enabled, extras):
+    return {"transports": {"enabled": list(enabled), "extras": dict(extras)}}
+
+
+def test_an_enabled_transports_surface_is_required_without_ci_declaring_it(
+    monkeypatch,
+):
+    """A local `make verify` sets no KEEL_REQUIRED_EXTRAS, so the REST suites
+    skipped there whenever FastAPI was missing, while config/project.json said
+    the project serves REST. The enabled transport is the declaration: its
+    extra's surface fails on a missing import, and a disabled one still skips."""
+    monkeypatch.delenv(optional_deps.ENV_VAR, raising=False)
+    served = _transports(["rest", "mcp"], {"rest": "transport"})
+    unserved = _transports(["mcp"], {"rest": "transport"})
+    assert optional_deps.required_extras(served) == {"transport"}
+    assert optional_deps.required_extras(unserved) == set()
+    with pytest.raises(ModuleNotFoundError):
+        optional_deps.importorskip(_NO_SUCH_PACKAGE, extra="transport", loaded=served)
+    with pytest.raises(pytest.skip.Exception):
+        optional_deps.importorskip(_NO_SUCH_PACKAGE, extra="transport", loaded=unserved)
+    with pytest.raises(pytest.fail.Exception):
+        optional_deps.require_or_skip(
+            available=False, extra="transport", reason="no server", loaded=served
         )
+    with pytest.raises(pytest.skip.Exception):
+        optional_deps.require_or_skip(
+            available=False, extra="transport", reason="no server", loaded=unserved
+        )
+
+
+def test_a_transport_extra_outside_the_surface_vocabulary_is_an_error(monkeypatch):
+    """A typo in transports.extras would quietly make the transport's tests
+    skippable again, so it is refused the way a typo in CI's list is."""
+    monkeypatch.delenv(optional_deps.ENV_VAR, raising=False)
+    with pytest.raises(RuntimeError, match="tranport"):
+        optional_deps.required_extras(_transports(["rest"], {"rest": "tranport"}))
+
+
+def test_this_checkouts_enabled_transports_make_their_surfaces_required(
+    monkeypatch,
+):
+    """Read off the real config/project.json: every enabled transport with an
+    extra makes that surface required, and keel's REST transport has one, so
+    the rule is not satisfied by an empty map."""
+    monkeypatch.delenv(optional_deps.ENV_VAR, raising=False)
+    manifest = json.loads((_ROOT / "config" / "project.json").read_text("utf-8"))
+    extras = manifest["transports"].get("extras", {})
+    owed = {extras[t] for t in manifest["transports"]["enabled"] if t in extras}
+    assert owed, "no enabled transport names an extra in transports.extras"
+    assert owed <= optional_deps.required_extras()
 
 
 # ---- scope: the toolchain itself ---------------------------------------------
@@ -1275,7 +1547,9 @@ def test_every_required_surface_is_installed_by_a_ci_step():
 # defaults, 0.16's wider default set produced 464 findings from families this repo
 # deliberately defers (UP031, E402, RUF100). Green locally, red in CI, with no code
 # change between the two runs.
-_GATE_TOOLS = ("ruff", "mypy")
+# pre-commit is held the same way: it builds the secret scanner, so the release
+# it resolves decides which build the history scan runs.
+_GATE_TOOLS = ("ruff", "mypy", "pre-commit")
 _DEV_EXTRA = re.compile(r"^dev\s*=\s*\[(?P<items>[^\]]*)\]", re.MULTILINE)
 _EXACT_PIN = re.compile(r'"(?P<name>[A-Za-z0-9_.-]+)==(?P<version>[0-9][^"]*)"')
 # Bounded and non-greedy: `rev:` is the FIRST one after the repo line, but comment
@@ -1325,6 +1599,136 @@ def test_pre_commit_runs_the_same_ruff_as_the_gate():
     )
 
 
+# ---- scope: the secret scanner -----------------------------------------------
+# `make secrets-install` fetches the release config/project.json pins and records
+# it, and every scan runs that record, so the commit hook must be a local hook over
+# the adapter and no pre-commit repository may build another copy: a hook that ran
+# another release would judge a commit by rules the gate does not use.
+_SCANNER = "scripts/scan_secrets.py"
+_SCANNER_INSTALLER = "scripts/install_scanner.py"
+_SECRET_SCAN = "secret-scan"
+_SECRETS_INSTALL = "secrets-install"
+# The commit hook's mode: the staged diff, or every commit when nothing is
+# staged (`pre-commit run --all-files`), so it never passes over zero files.
+_SCANNER_ENTRY_COMMIT = "python3 %s --staged-or-history" % _SCANNER
+
+
+def _scanner_name():
+    keys = config_loader.rows(("secrets", "scanner", "name"))
+    values = config_loader.resolve(
+        config_loader.read(str(_ROOT)), keys, config_loader.CONFIG_FILE
+    )
+    return values[("secrets", "scanner", "name")]
+
+
+def _precommit_repos():
+    """[{"repo", "rev", "hooks": [{key: value}]}] for each `- repo:` block of
+    .pre-commit-config.yaml. Stdlib line-scanning, for the reason
+    _precommit_python3_entries gives."""
+    repos = []
+    for line in (_ROOT / ".pre-commit-config.yaml").read_text("utf-8").splitlines():
+        body = line.strip()
+        if not body or body.startswith("#"):
+            continue
+        if body.startswith("- repo:"):
+            repos.append({"repo": body.split(":", 1)[1].strip(), "rev": None})
+            repos[-1]["hooks"] = []
+            continue
+        if not repos:
+            continue
+        block = repos[-1]
+        if body.startswith("- id:"):
+            block["hooks"].append({"id": body.split(":", 1)[1].strip()})
+            continue
+        key, sep, value = body.partition(":")
+        if not sep or key == "hooks":
+            continue
+        if block["hooks"]:
+            block["hooks"][-1][key] = value.strip()
+        elif key == "rev":
+            block["rev"] = value.strip()
+    return repos
+
+
+def _recipe(target):
+    """The recipe lines of *target* in keel's Makefile, the tab stripped."""
+    lines = (_ROOT / "Makefile").read_text("utf-8").splitlines()
+    heads = [i for i, ln in enumerate(lines) if ln.startswith(target + ":")]
+    assert len(heads) == 1, "the Makefile defines `%s` %d times" % (target, len(heads))
+    out = []
+    for line in lines[heads[0] + 1 :]:
+        if not line.startswith("\t"):
+            break
+        out.append(line[1:])
+    return out
+
+
+def test_pre_commit_runs_the_recorded_secret_scanner_and_builds_none():
+    """The commit scan is one local, system-language hook over the adapter, which
+    runs only the program `make secrets-install` recorded; no repository block
+    names the scanner, so a commit needs no Go toolchain and no fetch, and the
+    install target runs the installer rather than a pre-commit build."""
+    repos = _precommit_repos()
+    hooks = [
+        (b["repo"], h)
+        for b in repos
+        for h in b["hooks"]
+        if _SCANNER in h.get("entry", "")
+    ]
+    assert len(hooks) == 1, ("one hook must run %s" % _SCANNER, hooks)
+    repo, hook = hooks[0]
+    assert repo == "local", "the scanner hook sits in the %s block" % repo
+    assert hook.get("entry") == _SCANNER_ENTRY_COMMIT, hook
+    assert hook.get("language") == "system", hook
+    assert "stages" not in hook, (
+        "the commit scan must run at the commit stage, not %s" % hook["stages"]
+    )
+    assert hook.get("pass_filenames") == "false", hook
+    name = _scanner_name()
+    builds = [b["repo"] for b in repos if b["repo"] != "local" and name in b["repo"]]
+    assert builds == [], "a pre-commit repository builds the scanner: %s" % builds
+    assert _recipe(_SECRETS_INSTALL) == ["$(PY) %s" % _SCANNER_INSTALLER], _recipe(
+        _SECRETS_INSTALL
+    )
+
+
+def test_verify_reaches_the_secret_scan():
+    """`make verify` runs the history scan, the backstop for a commit made with
+    `--no-verify`, and does not reach the install, which downloads: verify stays
+    [local] (docs/adr/keel/K-0011-make-target-effect-labels.md)."""
+    rules = _merged_rules()
+    assert _SECRET_SCAN in rules, "the Makefile has no `%s` target" % _SECRET_SCAN
+    verify = _reach(rules, "verify")
+    assert _SECRET_SCAN in verify, "`make verify` never reaches `%s`" % _SECRET_SCAN
+    assert _SECRETS_INSTALL not in verify, (
+        "`make verify` reaches `%s`, which downloads, so verify would not be "
+        "[local]" % _SECRETS_INSTALL
+    )
+    scan = " ".join(_recipe(_SECRET_SCAN))
+    assert "%s --history" % _SCANNER in scan, scan
+
+
+def test_ci_installs_the_scanner_then_scans():
+    """CI installs the pinned scanner, then scans the whole history before the suite,
+    and neither step may carry on past a failure. The suite declares the
+    scanner required, so its install comes before `make test` too."""
+    adapters = _ci_run_lines()
+    if adapters is None:
+        pytest.skip("no CI adapter in this project")
+    for name, runs in adapters.items():
+        install = _ci_step_of(runs, _SECRETS_INSTALL)
+        scan = _ci_step_of(runs, _SECRET_SCAN)
+        suite = _ci_step_of(runs, "test")
+        assert install < scan < suite, (name, install, scan, suite)
+        soft = [
+            run for i, run, carries_on in runs if i in (install, scan) and carries_on
+        ]
+        assert soft == [], "%s scanner steps that carry on past a failure: %s" % (
+            name,
+            soft,
+        )
+
+
 # ---- scope: what the SHIPPED documents claim the gate covers ------------------
 # Two shipped files described a different gate than the one that runs: after
 # check_N and check_O landed, scripts/README.md still named a range ending at M and
@@ -1335,9 +1739,8 @@ def test_pre_commit_runs_the_same_ruff_as_the_gate():
 # writing them in the matched form would make this file its own first finding.) The range is DERIVABLE from check_structure.py, so nothing
 # here is a judgment call.
 #
-# CHANGELOG.md and docs/design/ are excluded on purpose: a changelog entry and a
-# design narrative record what was true at a point in time, and rewriting history
-# to match today is the opposite of the property this asserts.
+# A changelog records what was true at a point in time; other sources are
+# selected by Copier so an excluded cabinet cannot supply a shipped claim.
 # Two spellings, because only one of them was matched and the other went stale in
 # silence: the guides roster described what check_structure.py proves as a "list"
 # ending at S — with no leading "checks", so the narrower pattern never saw it —
@@ -1347,7 +1750,7 @@ def test_pre_commit_runs_the_same_ruff_as_the_gate():
 _CLAIMED_RANGE = re.compile(
     r"checks\s+A[\u2013-]([A-Z])\b|\bA[\u2013-]([A-Z])\s+(?:list|set|range)\b"
 )
-_HISTORICAL = ("CHANGELOG.md", "docs/design/")
+_HISTORICAL = ("CHANGELOG.md",)
 
 
 def _highest_check_letter():
@@ -1362,28 +1765,60 @@ def test_every_shipped_description_of_the_gate_names_the_real_check_range():
     the reader believes it, and here so does every descendant project."""
     highest = _highest_check_letter()
     wrong = []
-    # check_structure's own walk, NOT `git ls-files`: this test ships verbatim into
-    # every generated project, and a generated project is not a git repository
-    # until its author runs `git init` — so the git form failed on arrival there,
-    # which is precisely the defect class this file exists to catch. (Caught by the
-    # answer-matrix guard in test_copier_generation.py, within one run of adding it.)
-    for dirpath, _dirnames, filenames in cs.walk(str(_ROOT)):
-        for filename in filenames:
-            if not filename.endswith((".md", ".py")):
-                continue
-            path = Path(dirpath) / filename
-            rel = str(path.relative_to(_ROOT))
-            if rel.startswith(_HISTORICAL):
-                continue
-            wrong.extend(
-                "%s claims checks A-%s" % (rel, claimed)
-                for match in _CLAIMED_RANGE.findall(
-                    path.read_text(encoding="utf-8", errors="replace")
-                )
-                for claimed in [next(g for g in match if g)]
-                if claimed != highest
-            )
+    from test_doc_drift import shipped_sources
+
+    if (_ROOT / "copier.yml").is_file():
+        texts, _binaries = shipped_sources(_ROOT)
+    else:
+        # A generated project may have no git repository yet.
+        texts = [
+            (str(path.relative_to(_ROOT)), path.read_text(encoding="utf-8"))
+            for dirpath, _dirs, files in cs.walk(str(_ROOT))
+            for name in files
+            if name.endswith((".md", ".py"))
+            for path in [Path(dirpath) / name]
+        ]
+    for rel, text in texts:
+        if not rel.removesuffix(".jinja").endswith((".md", ".py")):
+            continue
+        if rel.startswith(_HISTORICAL):
+            continue
+        wrong.extend(
+            "%s claims checks A-%s" % (rel, claimed)
+            for match in _CLAIMED_RANGE.findall(text)
+            for claimed in [next(g for g in match if g)]
+            if claimed != highest
+        )
     assert not wrong, (
         "check_structure.py defines checks through %s, but these shipped files "
         "describe a different gate: %s" % (highest, wrong)
     )
+
+
+def test_check_range_selection_respects_copier_exclusions(tmp_path, monkeypatch):
+    import test_doc_drift
+
+    if not (_ROOT / "copier.yml").is_file():
+        pytest.skip(test_doc_drift._TEMPLATE_ONLY)
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    monkeypatch.setattr(
+        test_doc_drift,
+        "_git_listed",
+        lambda root: [
+            p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()
+        ],
+    )
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    (scripts / "check_structure.py").write_text("def check_Z(): pass\n")
+    private = tmp_path / "docs" / "private"
+    private.mkdir(parents=True)
+    record = private / "record.md"
+    record.write_text("checks A" + "-M\n")
+    config = tmp_path / "copier.yml"
+    config.write_text('_exclude: ["docs/private/"]\n')
+    assert record.is_file()
+    test_every_shipped_description_of_the_gate_names_the_real_check_range()
+    config.write_text('_exclude: ["scripts/"]\n')
+    with pytest.raises(AssertionError, match="record.md"):
+        test_every_shipped_description_of_the_gate_names_the_real_check_range()

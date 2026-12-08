@@ -21,9 +21,11 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure  # noqa: E402
 import child_env  # noqa: E402
+import config_loader  # noqa: E402
 import conflict_guard  # noqa: E402
 import restamp_docs  # noqa: E402
 import review_docs  # noqa: E402
+from exit_codes import ExitCode  # noqa: E402
 
 import hermetic_git  # noqa: E402
 
@@ -55,7 +57,9 @@ def test_an_older_stamp_becomes_today_and_no_other_byte_changes():
     assert after == before.replace("2026-01-01", "2026-09-02", 1)
     changed = [
         ln
-        for ln in difflib.ndiff(before.splitlines(True), after.splitlines(True))
+        for ln in difflib.ndiff(
+            before.splitlines(keepends=True), after.splitlines(keepends=True)
+        )
         if ln.startswith(("- ", "+ "))
     ]
     assert changed == [
@@ -179,6 +183,26 @@ def test_the_no_git_walk_includes_wiki_and_dot_dirs_and_skips_ignore_dirs(
     assert link.is_symlink(), "the writer replaced a symlink with a regular file"
 
 
+def test_the_no_git_walk_leaves_out_the_declared_loop_cache(tmp_path, monkeypatch):
+    """check_structure's walk never enters tests.cache_dir, so the writer must
+    not restamp a document in it."""
+    monkeypatch.setattr(restamp_docs, "_inside_work_tree", lambda root: False)
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "project.json").write_text(
+        '{"tests": {"cache_dir": "loop-cache"}}\n', encoding="utf-8"
+    )
+    cached = tmp_path / "loop-cache" / "README.md"
+    cached.parent.mkdir()
+    cached.write_text(_doc("2026-01-01"), encoding="utf-8")
+    kept = tmp_path / "README.md"
+    kept.write_text(_doc("2026-01-01"), encoding="utf-8")
+
+    assert restamp_docs.main(["--root", str(tmp_path), "--today", "2026-09-02"]) == 0
+
+    assert "2026-01-01" in cached.read_text(encoding="utf-8")
+    assert "2026-09-02" in kept.read_text(encoding="utf-8")
+
+
 def test_the_writer_and_the_judge_read_the_same_bytes():
     """One grammar: the span the writer rewrites is the value the judge reads."""
     text = "\ufeff" + _doc("2026-01-01", newline="\r\n", tail="  # c")
@@ -295,10 +319,10 @@ def test_the_writer_and_the_judge_share_one_clock():
 
 
 def test_the_target_is_never_earlier_than_the_last_commit():
-    """The judge's first rule is `updated:` >= the date of the file's last
-    commit, read from git, not from the writer's clock. A writer that stamped
-    only its own today left a committed-stale document stale whenever that
-    today was behind the commit (a pinned SOURCE_DATE_EPOCH, or a committer
+    """The judge's first rule is `updated:` >= the author date of the file's
+    last commit, read from git, not from the writer's clock. A writer that
+    stamped only its own today left a committed-stale document stale whenever
+    that today was behind the commit (a pinned SOURCE_DATE_EPOCH, or an author
     timezone ahead of UTC), and `--check` then passed a red gate (measured)."""
     today = datetime.date(2026, 1, 1)
     assert restamp_docs.target_date(today, None) == today
@@ -614,7 +638,13 @@ def test_a_conflict_in_a_file_the_restamp_never_reads_does_not_stop_it(tmp_path)
     shutil.copy2(
         str(_ROOT / "config" / "project.json"), str(proj / "config" / "project.json")
     )
-    own = set(restamp_docs.PROJECT_READS) | set(child_env.PROJECT_READS)
+    # child_env reads through the loader, whose code the restamp runs, so each
+    # file the loader declares is one the restamp may read.
+    own = (
+        set(restamp_docs.PROJECT_READS)
+        | set(child_env.PROJECT_READS)
+        | set(config_loader.PROJECT_READS)
+    )
     unread = ["scripts/check_structure.py"] + [
         rel for rel in check_structure.PROJECT_READS if rel not in own
     ]
@@ -687,3 +717,299 @@ def test_conflicted_manifest_exits_2_cleanly(tmp_path, check):
     ], proc.stderr
     assert "Traceback" not in proc.stderr, proc.stderr
     assert "updated: 2026-01-01" in doc.read_text(encoding="utf-8")
+
+
+def test_parent_escape(escaped, monkeypatch):
+    root, outside = escaped
+    sentinel = outside / "a.md"
+    before = b"---\nupdated: 2020-01-01\n---\n"
+    sentinel.write_bytes(before)
+    monkeypatch.setattr(
+        restamp_docs,
+        "worklist",
+        lambda *args: [("linked/a.md", datetime.date(2026, 11, 7))],
+    )
+    rc = restamp_docs.main(["--root", str(root), "--today", "2026-11-07"])
+    assert sentinel.read_bytes() == before
+    assert rc == ExitCode.USAGE
+
+
+def test_escape_aborts_run_before_any_write(escaped, monkeypatch):
+    root, outside = escaped
+    before = b"---\nupdated: 2020-01-01\n---\n"
+    (root / "a.md").write_bytes(before)
+    (outside / "z.md").write_bytes(before)
+    monkeypatch.setattr(
+        restamp_docs,
+        "worklist",
+        lambda *args: [
+            (p, datetime.date(2026, 11, 7)) for p in ("a.md", "linked/z.md")
+        ],
+    )
+    rc = restamp_docs.main(["--root", str(root), "--today", "2026-11-07"])
+    assert (outside / "z.md").read_bytes() == before
+    assert (root / "a.md").read_bytes() == before
+    assert rc == ExitCode.USAGE
+
+
+def test_internal_parent_link(tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    real = root / "real"
+    real.mkdir(parents=True)
+    (root / "alias").symlink_to(real, target_is_directory=True)
+    doc = real / "a.md"
+    doc.write_bytes(b"---\nupdated: 2020-01-01\n---\n")
+    monkeypatch.setattr(
+        restamp_docs,
+        "worklist",
+        lambda *args: [("alias/a.md", datetime.date(2026, 11, 7))],
+    )
+    assert (
+        restamp_docs.main(["--root", str(root), "--today", "2026-11-07"])
+        == ExitCode.SUCCESS
+    )
+    assert b"updated: 2026-11-07" in doc.read_bytes()
+
+
+def _cache_repo(
+    tmp_path, monkeypatch, manifest='{"tests": {"cache_dir": "loop-cache"}}\n'
+):
+    """A committed repository whose manifest declares loop-cache, which is not
+    git-ignored here, so git lists what is in it."""
+    work = tmp_path / "gitwork"
+    work.mkdir()
+    for key, value in hermetic_git.git_env_vars(work).items():
+        monkeypatch.setenv(key, value)
+    repo = tmp_path / "repo"
+    (repo / "config").mkdir(parents=True)
+    (repo / "config" / "project.json").write_text(manifest, encoding="utf-8")
+    (repo / "README.md").write_text(_doc("2026-01-01"), encoding="utf-8")
+    _git(repo, "init", "-q")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "init")
+    return repo
+
+
+def test_the_git_worklist_leaves_out_an_untracked_document_in_the_declared_cache(
+    tmp_path, monkeypatch
+):
+    """The no-git walk leaves tests.cache_dir out; the git branch listed its
+    untracked files, so the writer rewrote what the gate never judges."""
+    repo = _cache_repo(tmp_path, monkeypatch)
+    for rel in ("loop-cache/README.md", "pkg/loop-cache/README.md"):
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text(_doc("2026-01-01"), encoding="utf-8")
+
+    paths = [rel for rel, _day in restamp_docs.worklist(str(repo), TODAY)]
+
+    assert paths == ["pkg/loop-cache/README.md"]
+
+
+def test_the_git_worklist_leaves_out_a_tracked_changed_document_in_the_cache(
+    tmp_path, monkeypatch
+):
+    repo = _cache_repo(tmp_path, monkeypatch)
+    cached = repo / "loop-cache" / "README.md"
+    cached.parent.mkdir()
+    cached.write_text(_doc("2025-01-01"), encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "cache doc")
+    # Committed stale (stamped before its commit) and changed since: both the
+    # judge's finding and the changed-path source name it.
+    cached.write_text(_doc("2025-01-01", tail="  # edited"), encoding="utf-8")
+
+    assert restamp_docs.worklist(str(repo), TODAY) == []
+
+
+def test_a_refused_manifest_ends_the_git_worklist_as_a_config_fault_not_a_traceback(
+    tmp_path, monkeypatch, capsys
+):
+    repo = _cache_repo(tmp_path, monkeypatch, manifest="{not json")
+    for extra in ([], ["--check"]):
+        code = restamp_docs.main(
+            ["--root", str(repo), "--today", TODAY.isoformat()] + extra
+        )
+        assert code == ExitCode.CONFIG, extra
+        assert "the manifest cannot be used" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "finish", [None, "/opt/py 3/bin/python"], ids=["plain", "under-update"]
+)
+def test_a_write_that_fails_is_reported_and_leaves_no_temporary_file(
+    tmp_path, capsys, monkeypatch, finish
+):
+    """An OSError from the write is named on stderr and fails the run, with no
+    traceback and no temporary beside the document; the other document is still
+    restamped and listed. Under an update the next step is the finish command."""
+    (tmp_path / "docs").mkdir()
+    locked = tmp_path / "docs" / "a.md"
+    locked.write_text(_doc("2026-01-01"), encoding="utf-8")
+    fine = tmp_path / "docs" / "b.md"
+    fine.write_text(_doc("2026-01-01"), encoding="utf-8")
+    before = locked.read_bytes()
+    real = restamp_docs.shutil.copymode
+
+    def refuse(src, dst):
+        if os.path.basename(src) == "a.md":
+            raise PermissionError(13, "Permission denied", dst)
+        return real(src, dst)
+
+    monkeypatch.setattr(restamp_docs.shutil, "copymode", refuse)
+    flags = ["--finish-with", finish] if finish else []
+
+    status = restamp_docs.main(
+        ["--root", str(tmp_path), "--today", TODAY.isoformat(), *flags]
+    )
+
+    out = capsys.readouterr()
+    assert status == ExitCode.FAILURE
+    assert "Traceback" not in out.out + out.err
+    assert "docs/a.md" in out.err and "Permission denied" in out.err, out.err
+    assert locked.read_bytes() == before
+    assert not [p for p in os.listdir(str(tmp_path / "docs")) if p.endswith(".tmp")]
+    assert out.out.split() == ["docs/b.md"], out.out
+    assert "updated: 2026-09-02" in fine.read_text(encoding="utf-8")
+    if finish:
+        assert conflict_guard.finish_rerun(finish) in out.err, out.err
+    else:
+        assert "finish_update" not in out.err
+
+
+@pytest.mark.parametrize(
+    "finish", [None, "/opt/py 3/bin/python"], ids=["plain", "under-update"]
+)
+@pytest.mark.parametrize(
+    "case",
+    ["root", "manifest", "check", "bad-today", "refused", "refused-check"],
+)
+def test_a_refusal_names_the_finish_command_under_an_update(
+    tmp_path, capsys, monkeypatch, case, finish
+):
+    """Under an update the next step is the finish command, because copier
+    stops at the first failed migration; elsewhere it is the job's own words."""
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "a.md").write_text(_doc("2026-01-01"), encoding="utf-8")
+    if case == "manifest":
+        (tmp_path / "config").mkdir()
+        (tmp_path / "config" / "project.json").write_text("{not json", encoding="utf-8")
+    if case.startswith("refused"):
+
+        def refuse(*_args, **_kwargs):
+            raise restamp_docs.RestampError("cannot judge")
+
+        monkeypatch.setattr(
+            restamp_docs, "pending" if case == "refused-check" else "worklist", refuse
+        )
+    root = tmp_path / "missing" if case == "root" else tmp_path
+    flags = ["--check"] if case in ("check", "refused-check") else []
+    if finish:
+        flags += ["--finish-with", finish]
+    today = "not-a-day" if case == "bad-today" else TODAY.isoformat()
+
+    status = restamp_docs.main(["--root", str(root), "--today", today, *flags])
+
+    err = capsys.readouterr().err
+    assert status != ExitCode.SUCCESS
+    if finish:
+        assert conflict_guard.finish_rerun(finish) in err, err
+    else:
+        assert "finish_update" not in err, err
+
+
+def _keep_every_temporary(monkeypatch):
+    """Make removing a temporary file fail, as it does when the directory went
+    read-only after the temporary was made; every other removal still works."""
+    real = os.unlink
+
+    def refuse(path, *args, **kwargs):
+        if str(path).endswith(".tmp"):
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(restamp_docs.os, "unlink", refuse)
+
+
+def test_a_temporary_that_cannot_be_removed_is_named_beside_the_write_error(
+    tmp_path, monkeypatch
+):
+    """The write fails and so does the cleanup: the error raised keeps the
+    write's own cause, names the temporary left behind, and the target is as it
+    was."""
+    doc = tmp_path / "a.md"
+    doc.write_bytes(b"old")
+
+    def refuse(_src, _dst):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(restamp_docs.shutil, "copymode", refuse)
+    _keep_every_temporary(monkeypatch)
+
+    with pytest.raises(OSError) as caught:
+        restamp_docs._write_atomic(str(doc), b"new")
+
+    left = [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")]
+    assert len(left) == 1, left
+    message = str(caught.value)
+    assert message.startswith("[Errno 28] No space left on device"), message
+    assert left[0] in message and "could not be removed" in message, message
+    assert isinstance(caught.value.__cause__, OSError)
+    assert caught.value.__cause__.errno == 28
+    assert doc.read_bytes() == b"old"
+
+
+def _unlink_cleanup_case(monkeypatch, tmp_path, unlink_error):
+    """Fail the write after the temporary exists, make os.path.exists answer
+    False for it (a refused stat does), and make the removal raise
+    *unlink_error*; returns the target and the error _write_atomic raises."""
+    doc = tmp_path / "a.md"
+    doc.write_bytes(b"old")
+
+    def refuse(_src, _dst):
+        raise OSError(28, "No space left on device")
+
+    real_exists = os.path.exists
+    real_unlink = os.unlink
+
+    def blind(path):
+        return False if str(path).endswith(".tmp") else real_exists(path)
+
+    def unlink(path, *args, **kwargs):
+        if str(path).endswith(".tmp"):
+            raise unlink_error
+        return real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(restamp_docs.shutil, "copymode", refuse)
+    monkeypatch.setattr(restamp_docs.os.path, "exists", blind)
+    monkeypatch.setattr(restamp_docs.os, "unlink", unlink)
+    with pytest.raises(OSError) as caught:
+        restamp_docs._write_atomic(str(doc), b"new")
+    return doc, caught.value
+
+
+def test_a_temporary_whose_stat_is_refused_is_still_named(tmp_path, monkeypatch):
+    """os.path.exists answers False when the stat itself is refused, so the
+    cleanup must try the removal directly: the failed removal is named after
+    the write's own error, which stays the cause."""
+    doc, error = _unlink_cleanup_case(
+        monkeypatch, tmp_path, PermissionError(13, "Permission denied", "x.tmp")
+    )
+
+    message = str(error)
+    left = [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")]
+    assert len(left) == 1, left
+    assert message.startswith("[Errno 28] No space left on device"), message
+    assert left[0] in message and "could not be removed" in message, message
+    assert error.__cause__.errno == 28
+    assert doc.read_bytes() == b"old"
+
+
+def test_a_temporary_already_gone_leaves_no_leftover_to_name(tmp_path, monkeypatch):
+    """A removal that finds the temporary missing is a clean cleanup: the
+    write's own error is raised unchanged."""
+    _doc, error = _unlink_cleanup_case(
+        monkeypatch, tmp_path, FileNotFoundError(2, "No such file", "x.tmp")
+    )
+
+    assert str(error) == "[Errno 28] No space left on device"
+    assert "could not be removed" not in str(error)

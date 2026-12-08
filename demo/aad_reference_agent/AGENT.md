@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: demo/aad_reference_agent — agent rules
 kind: rules
 layer: backend
@@ -7,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside demo/aad_reference_agent/.
 id: demo-aad-reference-agent-agent
 created: 2026-06-18
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---

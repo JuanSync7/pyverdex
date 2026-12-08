@@ -1,6 +1,8 @@
 ---
+schema: keel-doc/1
 title: Development loops (TDD, bounded convergence, end-to-end coverage)
 kind: doc
+form: guide
 layer: n/a
 status: template
 owner: TBD
@@ -8,7 +10,7 @@ tags: [tdd, bounded-convergence, ralph-loop, testing, e2e, workflow, agents, gui
 summary: The default working loops any human or LLM follows in this repo — test-first, bounded convergence, and end-to-end coverage — all gated by `make verify`.
 id: docs-guides-dev-loops
 created: 2026-06-22
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---
@@ -33,10 +35,48 @@ Every loop below ends each pass at the **same gate**, and "done" means the gate 
 green — never a self-assessment:
 
 ```
-make verify   # check-all + lint + typecheck + test + trace + eval + test-fe   (the full bar)
-make test     # plain pytest over the whole suite (tiers: unit · integration · e2e · smoke)
+make verify   # preflight + check-all + secret-scan + lint + typecheck + test + trace + eval + test-fe + test-sh   (the full bar)
+make test     # pytest over the whole suite on tests.workers parallel workers (tiers: unit · integration · e2e · smoke)
 make check    # fast, 3.6-safe structural gate (runs in pre-commit)
 ```
+
+`make test` and `make test-ship` pass pytest-xdist `-n auto --dist worksteal`.
+`tests/conftest.py` answers the count with config/project.json `tests.workers`.
+A count of 0 runs the suite in one process.
+Work stealing lets idle workers take queued tests from a busy worker.
+`make test` and `make test-ship` ask for workers.
+The ship set is the heaviest part of the suite, so `make test-ship` uses workers.
+A tier target such as `make unit` and a direct `pytest` stay in one process.
+Pass `-n auto --dist worksteal` yourself to run a narrowed selection on workers.
+
+For the inner loop, `make test-changed` uses pytest's `--lf`: it reruns only
+recorded failures, keeping feedback smaller than `--ff`, which runs every test
+with failures first. On a cold cache, or after all recorded failures pass, it
+runs the selected suite. This is never the gate; finish with `make verify`.
+There is no coverage-based changed-file selection.
+
+The loop keeps pytest's cache in config/project.json `tests.cache_dir`,
+default `.pytest_cache` under the checkout root. The runner passes the resolved
+path to pytest as `-o cache_dir=...`; no recipe embeds the path. Both gitignore
+files ignore the default. A custom path must also be ignored in `.gitignore`
+and its copier twin. `check_H` and the runner refuse absolute paths, parent
+parts, symlink escapes, tracked paths and unignored paths. Removing the checkout
+removes its cache; there is no separate cleanup step. Structural walks skip the
+validated cache directory. The runner refuses by
+name before collection when `addopts` or `PYTEST_ADDOPTS` disables
+`cacheprovider`; remove `-p no:cacheprovider` to use the loop.
+Every other pytest recipe explicitly passes `-p no:cacheprovider`, so
+`make test`, `make verify`, `make test-ship` and the tier targets never read
+the loop's cache. The loop writes no gate evidence.
+
+`make test`, and therefore `make verify`, reports the slowest test durations
+with `--durations`, sized by config/project.json `tests.durations` (default
+10, positive integers only; 0 is refused because pytest means every duration).
+`make unit` selects `unit and not slow`: it skips tests marked `slow` and
+is never the gate. `make test` and `make verify` include slow tests;
+`make test-ship` retains them within its configured renderer modules.
+Mark a unit test `slow` only after measuring it with pytest `--durations`,
+and cite its measured time in a comment beside the marker.
 
 `make verify` also writes its verdict to `.evidence/verify.json` (config/project.json
 `evidence.dir`), and the record's `source.commit` names the commit that verdict
@@ -50,11 +90,116 @@ that bare `-m <marker>` run: narrowed by `-k` or a path it exits 5, and the
 message names the selection as given. So a green tier always
 executed at least one assertion.
 
+A full gate (`make test`, including the `test` goal of `make verify` and a
+run through `scripts/run_make_target.py`) refuses `-k`, `-m`, node ids such as
+`path::test`, and `--deselect`, including attached and `=` forms, on the
+command line or in `PYTEST_ADDOPTS`. `tests/selection_guard.py` splits the
+variable with `shlex.split`; malformed quoting is also a refusal. Every option
+must appear in the harmless flag/value allowlist at `tests.full_gate_options`
+in `config/project.json`, read through `scripts/config_loader.py` and its
+`KEYS` row. Short flags may cluster; a value letter consumes the suffix or
+next token. Long value options accept both `--option=value` and `--option value`.
+Unknown options and paths are refused. Only `-p no:cacheprovider` may load or
+disable a plugin; warning-filter values such as `ignore::DeprecationWarning`
+are values, not node ids. An invalid allowlist returns `ExitCode.CONFIG` (14).
+The Makefile preflight returns `ExitCode.USAGE` (2) through the exit helper and names the
+refused token, its option and its source. The recipe passes `--keel-full-gate` directly
+to pytest, where `tests/conftest.py` checks the actual invocation before
+collection; pytest reports that refusal as a usage error. Tier targets and a
+direct pytest omit the flag, allow narrowing, and write no gate evidence.
+`PYTEST_ADDOPTS` is absent from `child_env.names`, so `make verify`'s driver and
+the gate runner remove it before starting their child. The full-gate flag is a
+command-line argument and needs no environment allowlist entry.
+
+A test reaches the network, the disk and the stores only as its tier allows.
+`tests/isolation_guard.py`, which `tests/conftest.py` installs as a Python audit
+hook, judges each test's setup, call and teardown on three axes against the row
+of config/project.json `tests.isolation.tiers` its closest tier marker names:
+`network` (`none`, `loopback`, `any`), `writes` (`temp`, `any`) and `stores`
+(`temp`, `any`). A test with no tier marker gets the strictest value on every
+axis. A reach outside the rule fails the test with a line naming the test, the
+phase, the tier, the event and its target, even when the test caught the error.
+Fix it in this order: write scratch to `tmp_path`; reach a live store
+`tests.isolation.stores` lists through the `store_copy` fixture, which copies it
+with its sqlite siblings into the test's own directory; move the test to the
+tier that allows the reach; and only then give it a reason in
+`tests.isolation.exempt` under its axis and node id. An exemption whose test ran
+and reached nothing on that axis fails the run, so an exemption cannot outlive
+its reason. The guard is defence-in-depth, not a sandbox: it does not see a
+child process, a C extension's own file or socket calls, a FIFO or device node,
+or the directory an `os.open` with a relative path and a `dir_fd` lands in, and
+it does not judge a name lookup, by choice, because the connect that follows is
+judged (`docs/adr/keel/K-0024-what-a-test-may-reach.md`).
+
+Test scratch lives in memory when the host can hold it. `tests/conftest.py`
+takes the first root of three that applies: `KEEL_TEST_SCRATCH` when it is set; else `tests.memory_scratch_root` with `-<uid>` appended, when its parent exists, its file system has `tests.memory_scratch_min_free_mb` mebibytes (MiB) free, and the directory is this user's with mode 0700; else `tests.scratch_root`. It points
+tempfile, `TMPDIR` and pytest's basetemp there before any test module is
+imported, and pytest's `scratch:` header line, which `-q` hides, names the root and why memory was
+passed over. It refuses, before any test runs, a root that is relative or sits
+under the system temporary directory or inside the checkout. A root that holds the checkout is accepted,
+and the checkout stays outside it. A passed test's directory is removed and a
+failed one's is kept, named after the test (`pyproject.toml`
+`tmp_path_retention_policy`). The session autouse fixture `child_scratch`
+points `TMPDIR` and `KEEL_TEST_SCRATCH` at a child directory of that root for
+each test-running process, so nested pytest sessions on sibling workers never
+share one `pytest-of-<user>`, and restores both variables at teardown. A test
+that starts a child process gives it the
+seconds `tests.child_timeout_seconds` names.
+
+In a template checkout, every fix or review round, including a doc-only round,
+runs `make test-ship` before the full `make verify`. The target reads `tests.ship_set` through
+`scripts/config_get.py` and runs pytest over exactly those modules. Its
+`[local]` label covers generated projects and test scratch outside the
+checkout. It does not replace full verify.
+
+`tests/integration/test_copier_ship_set.py` derives the set from executable
+Copier `run_copy`, `run_update` and `Worker` calls and Copier child-process
+argv across every Python file under `tests/`, without importing or running
+those files. The set contains test modules that render a project, directly or
+through a test helper or fixture. Import dependencies and fixture requests
+propagate rendering to their test modules, including autouse fixtures.
+Every renderer is included, even one that asserts directly on its project
+rather than starting pytest there. Unresolved render bindings fail with their
+file and line. Missing modules, stale paths, duplicate entries and a derivation
+over zero modules fail. Comments and quoted calls do not count. A generated project has no template-renderer set;
+its config twin declares `[]`, and `test-ship` refuses an empty selection
+instead of running the whole suite by default.
+
+The reason is the cost of discovering a generated-project failure only in the
+coordinator's full gate: about 1 h 50 min per rerun, as when four generated-project suites failed
+in one lane. The ship target puts
+that feedback inside each round, including rounds that change only prose.
+
 Run the *smallest sufficient* target often (a focused `pytest -m unit -k name`),
 and the full `make verify` before declaring a task complete. A loop that advances
 on the model's claim of success rather than a real exit code is unsafe — gate on
 the exit code, always (see the deterministic-checks catalogue:
 [deterministic-checks.md](deterministic-checks.md)).
+
+`make verify` runs `make preflight` before its gates. A missing Python requirement,
+scanner record, frontend dependency, journey browser or applicable shell tool
+refuses before the tests start. The message names the missing install and its
+existing install target, or reuses the Python check's pip advice or the shell
+check's tool advice when no target exists. `make preflight` runs no gate and installs nothing. A backend-only
+project needs neither npm nor a journey browser. The browser check reads the
+installed runner's cache path; it does not launch a browser or judge system libraries.
+
+### Which tier to run when
+
+The tiers below are the Makefile targets, smallest first. The tiers do not
+nest: `make verify` is the only tier that runs every other tier's targets, and
+it alone is the judge of "done".
+
+| Tier | Run | What it covers | When |
+|---|---|---|---|
+| Inner loop | `make check`, then `pytest <file> -k <name>` or `make unit` | structure and frontmatter; the one test you are driving, or every `unit`-marked test | after each edit in a TDD pass |
+| Before a commit | `make lint`, `make typecheck`, `make check-all` | ruff and the format check; mypy strict over the `pyproject.toml` `[tool.mypy]` roots; every deterministic check | before each commit |
+| Every fix or review round | `make test-ship` | every configured renderer module and its generated-project assertions | before full verify, including a doc-only round |
+| Before a merge | `make integration`, `make e2e` | the tests that start child processes, render projects and drive transports | when a change reaches what those tests drive |
+| Full gate | `make verify` | `preflight`, `check-all`, `secret-scan`, `lint`, `typecheck`, `test`, `trace`, `eval`, `test-fe` and `test-sh`, with the evidence record | before you call a slice done |
+
+The `integration` tier holds most of the suite's time, so the inner loop leaves it
+out. The full gate never does: a slice is done only when `make verify` exits 0.
 
 On a host other people share, start the full gate through the launcher:
 `python3 scripts/launch.py -- make verify`. It prints one line saying where the
@@ -90,6 +235,32 @@ Why slice this way:
 Slicing by layer or dimension is the right move for a **read-only review or
 research sweep** (each worker is a lens, not a deliverable) — but not for
 building functionality.
+
+### From an ask to a slice
+
+An ask becomes work in four steps. Each step leaves a row in a plan doc, so a
+fresh session, another account or another machine resumes from the repository
+rather than from a hand-off note.
+
+1. **Queue it.** When the maintainer asks for work, or agrees that a gap should
+   close, the gap gets a backlog id that matches `config/project.json`
+   `work_naming.backlog_id`, such as `SPEED-1`. It also gets a row in the plan
+   doc's queue table: its position, its id, the gap it closes and its status.
+   Write the row in its own `docs(plan)` commit before the work starts. A
+   hand-off note or an agent's memory may point at a row, but it is never the
+   only copy.
+2. **Order it.** The position is the order the work is taken in. A ruling that
+   moves a row is written beside the table, saying who ruled and when.
+3. **Name it.** An approved campaign gets a `CMP-<n>` heading that states its
+   cap and its stop point, above its slice table (§20). A queue row the
+   campaign takes leaves the queue and becomes a slice id. A small item is
+   built without a campaign, and its commit names it by its `Backlog:` trailer.
+4. **Close it.** The commit that delivers the work carries its `Slice:` or
+   `Backlog:` trailer. The same commit sets the row's status to done and names
+   the gate run that passed it.
+
+`check_Z` and `tests/integration/test_work_trailers.py` hold the names and the
+trailers. No check proves that an ask reached the queue, so review holds step 1.
 
 ### Naming the slice you are on
 
@@ -176,7 +347,10 @@ Why these guardrails:
   last so a `[write]` recipe's `$(WRITE_GUARD)` refuses, and fails a green run
   that changed what git sees. `make verify` is `[local]`, so it is a legal gate;
   `make fmt` is `[tree]`, so it is refused before it can rewrite the code the
-  pass is about to commit (CONVENTIONS §7).
+  pass is about to commit (CONVENTIONS §7). make gets `--timeout` seconds, else
+  `make_targets.gate_timeout_seconds` (`14400`); on that timeout or an
+  interrupt the runner ends every process in make's session, so no test server
+  or copier run outlives the pass.
 
 When you want this loop to run unattended (a program, not you, driving it), encode
 it as a durable `Plan` and let a `Runtime` checkpoint and resume it — see
@@ -243,9 +417,12 @@ own browser cache, at `PLAYWRIGHT_BROWSERS_PATH` when that is set, which
 config/project.json `child_env.names` passes to each `make verify` goal). No
 browser is downloaded under the gate: `make fe-browsers` downloads it, through
 each app's npm script `test:e2e:browsers`. Neither suite skips. With a frontend
-app present, a missing `npm` or an app without `node_modules` ends the suite
-with exit 2, naming the app and `make fe-install`, because a suite that ran
-nothing must not pass; only a project with no frontend app runs them silently.
+app present, a missing `npm` or `node`, or an app without
+`node_modules/.package-lock.json`, ends the suite with exit 2, naming the app
+and `make fe-install`, because a suite that ran nothing must not pass. npm
+writes that marker when installation finishes; a non-empty directory without
+it is incomplete. `make preflight` and `make fe-browsers` share the suites'
+guard. Only a project with no frontend app runs them silently.
 CI runs `make fe-install`, `make fe-browsers` and then `make test-fe`.
 `tests/integration/test_gate_scope.py` holds every app to both scripts, both
 configs and a file in each suite. These suites are not for the backend: its

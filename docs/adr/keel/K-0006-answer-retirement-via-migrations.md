@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: "ADR-K-0006: Retire declined answers with `_migrations`, accepting the `--trust` requirement, amending ADR-K-0004"
 kind: adr
 layer: n/a
@@ -8,7 +9,7 @@ tags: [adr, template, copier, migrations, update, trust]
 summary: "`_exclude` prunes at generation but can never delete on update, so re-answering a question left the declined tree on disk and reddened the project's own gate; keel mirrors every answer-driven prune with a `_migrations` entry and accepts that `copier update` now requires `--trust`."
 id: docs-adr-0006-answer-retirement-via-migrations
 created: 2026-08-05
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---

@@ -2,9 +2,11 @@
 title: Unit — check_structure check_V (a writer declares how it behaves on a second run)
 kind: tests
 layer: n/a
-summary: A module that writes to the filesystem must say so in its gated header (`effect:`) and say what a second run does (`rerun:`), and a `rerun: fixed-point` claim must name a proof that resolves. Pins the detector against the false positive that makes this checkable at all — `text.replace(...)` is not `os.replace(...)` — and against the silent-green case a naive version would ship: an undeclared write is an ERROR naming the line, while a declaration with no write it can see is a WARN saying unverified, never a pass.
+summary: A module that writes to the filesystem must say so in its gated header (`effect:`) and say what a second run does (`rerun:`), and a `rerun: fixed-point` claim must name a proof that resolves. Pins the detector against the false positive that makes this checkable at all — `text.replace(...)` is not `os.replace(...)` — and against the silent-green case a naive version would ship: an undeclared write is an ERROR naming the line, while a declaration with no write it can see is a WARN saying unverified, never a pass. A shell script outside tests/ (scripts/shell_gate.py `kind`) declares the same fields in the comment block that opens it and must state `effect:`, because no detector reads shell; it is held to the same vocabularies and proof grammar, is never warned unverified, and a shell test, a file with no header and a `shell.excluded_paths` path are not judged.
 """
 
+import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -14,12 +16,33 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure as cs  # noqa: E402
+import config_loader  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
+_OWNER = "config/module_header/module-header.schema.json"
+_POLICY = cs._module_header_policy(
+    config_loader.read(str(_ROOT), "config/project.json")
+)[0]
+
+
+def _manifest(extra=None):
+    """A manifest naming the module header owner file, plus the blocks given."""
+    body = {"module_header": {"schema": _OWNER}}
+    body.update(extra or {})
+    return json.dumps(body)
+
+
+def _install_owner(root):
+    """The shipped owner file and a manifest naming it, in the tree at *root*."""
+    (root / "config" / "module_header").mkdir(parents=True)
+    shutil.copy(_ROOT / _OWNER, root / _OWNER)
+    (root / "config" / "project.json").write_text(_manifest(), encoding="utf-8")
+
+
 _S = "§"  # spelled as an escape: check_Q reads this file's source too
 
-_LETTERS = {"O", "V"}
+_IDS = {"CHECK-O", "CHECK-V"}
 _TREE = {"tests/integration/test_idempotence.py", "docs/guides/idempotency.md"}
 _TARGETS = {"verify", "site-data"}
 
@@ -101,7 +124,7 @@ def test_line_numbers_are_reported_so_the_fix_is_findable():
 def _find(modules):
     """modules: {relpath: source} -> (errors, warnings)."""
     return cs._effect_declaration_findings(
-        modules, _LETTERS, _TREE, _TARGETS, lambda p: None
+        modules, _IDS, _TREE, _TARGETS, lambda p: None, _POLICY
     )
 
 
@@ -176,6 +199,29 @@ def test_a_proof_outside_the_mechanism_grammar_errors():
     assert len(errs) == 1 and "grammar" in errs[0], errs
 
 
+@pytest.mark.parametrize("shell", [False, True])
+@pytest.mark.parametrize("section", ["x", "0_3", "٣", "12345", "2@private"])
+def test_a_bad_doc_proof_section_is_one_failure_finding(shell, section):
+    keys = {
+        "effect": "writes",
+        "rerun": "fixed-point",
+        "rerun_proof": "doc:docs/guides/idempotency.md " + _S + section,
+    }
+    source = _sh(**keys) if shell else _header(**keys) + "open(p, 'w')\n"
+    find = cs._shell_effect_findings if shell else cs._effect_declaration_findings
+    errs, warns = find(
+        {"scripts/w.sh" if shell else "scripts/w.py": source},
+        _IDS,
+        _TREE,
+        _TARGETS,
+        lambda _: {3},
+        _POLICY,
+    )
+    assert warns == [] and len(errs) == 1, (errs, warns)
+    assert "rerun_proof" in errs[0] and "section" in errs[0], errs
+    assert "private" not in errs[0], errs
+
+
 def test_the_other_rerun_values_need_no_proof():
     """`append-only` and `unsafe` are admissions, not claims: there is nothing to
     prove, and requiring a proof would push an honest author toward the
@@ -233,7 +279,7 @@ def test_findings_are_sorted_by_path():
     "proof",
     [
         "test:tests/integration/test_idempotence.py",
-        "check:V",
+        "check:CHECK-V",
         "make:site-data",
         "doc:docs/guides/idempotency.md",
     ],
@@ -254,7 +300,11 @@ def gate(tmp_path, monkeypatch):
     monkeypatch.setattr(cs, "WRITER_ROOTS", ["scripts"])
     monkeypatch.setattr(cs, "errors", [])
     monkeypatch.setattr(cs, "warnings", [])
+    # The config read is memoised per run; each test is a run of its own.
+    monkeypatch.setattr(cs, "_CONFIG_READ", {})
+    monkeypatch.setattr(cs, "_READ_REPORTED", set())
     (tmp_path / "scripts").mkdir()
+    _install_owner(tmp_path)
     return tmp_path
 
 
@@ -263,7 +313,7 @@ def test_check_v_reports_through_the_gate(gate):
         _header() + "import os\nos.remove(p)\n", encoding="utf-8"
     )
     (gate / "scripts" / "good.py").write_text(
-        _header(effect="writes", rerun="fixed-point", rerun_proof="check:V")
+        _header(effect="writes", rerun="fixed-point", rerun_proof="check:CHECK-V")
         + "import os\nos.remove(p)\n",
         encoding="utf-8",
     )
@@ -282,3 +332,120 @@ def test_check_v_does_not_read_the_test_suite(gate, monkeypatch):
     )
     cs.check_V()
     assert cs.errors == [], cs.errors
+
+
+# --- a shell script's declaration (KEEL-SHELL-1 slice 2) -----------------------
+#
+# The same fields, read from the comment block that opens the file (check_O's
+# header). No detector reads shell, so a shell script outside tests/ states its
+# effect every time: silence would be a pass over a write nobody can see.
+
+
+def _sh_find(scripts):
+    """scripts: {relpath: shell source} -> (errors, warnings)."""
+    return cs._shell_effect_findings(
+        scripts, _IDS, _TREE, _TARGETS, lambda p: None, _POLICY
+    )
+
+
+def _sh(**keys):
+    """A shell script whose header carries title, summary and the given keys."""
+    body = "".join("# %s: %s\n" % (k, v) for k, v in keys.items())
+    return "#!/bin/sh\n# title: T\n# summary: S\n%sset -eu\n" % body
+
+
+def test_a_shell_script_that_states_its_effect_passes():
+    assert _sh_find({"scripts/r.sh": _sh(effect="read-only")}) == ([], [])
+    src = _sh(effect="writes", rerun="fixed-point", rerun_proof=_PROOF)
+    assert _sh_find({"scripts/w.sh": src}) == ([], [])
+
+
+def test_a_shell_script_that_states_no_effect_errors_naming_it():
+    errs, warns = _sh_find({"scripts/s.sh": _sh()})
+    assert warns == [], warns
+    assert len(errs) == 1, errs
+    assert errs[0].startswith("scripts/s.sh: ") and "effect:" in errs[0], errs
+
+
+def test_a_shell_effect_outside_the_closed_set_errors():
+    errs, _warns = _sh_find({"scripts/s.sh": _sh(effect="mutates")})
+    assert len(errs) == 1 and "mutates" in errs[0], errs
+
+
+def test_a_shell_writer_with_no_rerun_errors():
+    errs, _warns = _sh_find({"scripts/s.sh": _sh(effect="writes")})
+    assert len(errs) == 1 and "rerun:" in errs[0], errs
+
+
+def test_a_shell_fixed_point_claim_needs_a_proof_that_resolves():
+    errs, _warns = _sh_find({"scripts/s.sh": _sh(effect="writes", rerun="fixed-point")})
+    assert len(errs) == 1 and "rerun_proof:" in errs[0], errs
+    src = _sh(effect="writes", rerun="fixed-point", rerun_proof="test:tests/nope.py")
+    errs, _warns = _sh_find({"scripts/s.sh": src})
+    assert len(errs) == 1 and "tests/nope.py" in errs[0], errs
+
+
+def test_a_shell_rerun_without_a_writes_effect_errors():
+    src = _sh(effect="read-only", rerun="unsafe")
+    errs, _warns = _sh_find({"scripts/s.sh": src})
+    assert len(errs) == 1 and "effect: writes" in errs[0], errs
+
+
+def test_a_shell_writer_is_never_warned_unverified():
+    """Nothing could be verified in a language no detector reads, so the
+    Python warning would fire on every honest shell writer and teach authors
+    to ignore it."""
+    src = _sh(effect="writes", rerun="append-only")
+    assert _sh_find({"scripts/s.sh": src}) == ([], [])
+
+
+def test_a_shell_file_with_no_header_is_left_to_check_O():
+    assert _sh_find({"scripts/s.sh": "#!/bin/sh\nset -eu\n"}) == ([], [])
+
+
+def test_check_v_reads_shell_scripts_through_the_gate(gate):
+    (gate / "scripts" / "bad.sh").write_text(_sh(), encoding="utf-8")
+    (gate / "scripts" / "good.sh").write_text(_sh(effect="read-only"), encoding="utf-8")
+    (gate / "scripts" / "t.bats").write_text(
+        "#!/usr/bin/env bats\n# title: T\n# summary: S\n", encoding="utf-8"
+    )
+    cs.check_V()
+    assert [e.split(":", 1)[0] for e in cs.errors] == ["scripts/bad.sh"], cs.errors
+
+
+def test_check_v_does_not_read_a_shell_script_under_tests(gate):
+    (gate / "tests").mkdir()
+    (gate / "tests" / "helper.sh").write_text(_sh(), encoding="utf-8")
+    cs.check_V()
+    assert cs.errors == [], cs.errors
+
+
+def test_check_v_skips_a_shell_script_in_excluded_paths(gate):
+    (gate / "config" / "project.json").write_text(
+        _manifest({"shell": {"excluded_paths": {"scripts/vendor.sh": "vendored"}}}),
+        encoding="utf-8",
+    )
+    (gate / "scripts" / "vendor.sh").write_text(_sh(), encoding="utf-8")
+    cs.check_V()
+    assert cs.errors == [], cs.errors
+
+
+def test_a_valid_check_id_resolves_as_a_proof(gate):
+    src = _header(effect="writes", rerun="fixed-point", rerun_proof="check:CHECK-V")
+    (gate / "scripts/w.py").write_text(src + "open(p, 'w')\n", encoding="utf-8")
+    cs.check_V()
+    assert cs.errors == [], cs.errors
+
+
+def test_an_unknown_proof_check_id_names_the_reference_and_registry():
+    src = _header(effect="writes", rerun="fixed-point", rerun_proof="check:CHECK-Z")
+    errs, _warns = _find({"scripts/w.py": src + "open(p, 'w')\n"})
+    assert len(errs) == 1, errs
+    assert "check:CHECK-Z" in errs[0] and "scripts/checks_data.py" in errs[0], errs
+
+
+def test_a_bare_proof_check_letter_names_the_id_spelling():
+    src = _header(effect="writes", rerun="fixed-point", rerun_proof="check:V")
+    errs, _warns = _find({"scripts/w.py": src + "open(p, 'w')\n"})
+    assert len(errs) == 1, errs
+    assert "check:V" in errs[0] and "write check:CHECK-V" in errs[0], errs

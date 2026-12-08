@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Shared (the FE<->BE contract)
 kind: package
 layer: shared
@@ -9,7 +10,7 @@ tags: []
 summary: The data contract both frontend and backend agree on.
 id: src-shared-readme
 created: 2026-06-17
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---

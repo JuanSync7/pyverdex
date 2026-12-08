@@ -1,6 +1,7 @@
 __pycache__
 *.py[cod]
-.pytest_cache
+# tests.cache_dir: checkout-local state for test-changed, never the gate
+/.pytest_cache/
 .mypy_cache
 .ruff_cache
 .venv
@@ -41,6 +42,15 @@ coverage.xml
 # the launcher's recorded durations (config/project.json launcher.durations_file):
 # one person's run history on one host, rewritten on every launch, never committed
 .launch
+# the release canary's rendered projects and logs (config/project.json
+# canary.scratch_root): rewritten on every run, never committed
+.canary
+# the secret scanner's path, rev and digest on this machine (config/project.json
+# secrets.scanner.record_file): written by `make secrets-install`, never committed
+.secret-scan
+# a person's scratch at the root (handoff notes, probes): one person's work in
+# progress, never committed
+/tmp/
 # local config / secrets; config/own-hosts.local.json (launcher.own_hosts_file)
 # lists the hosts that are one person's own, and host names are never committed
 config/*.local.*

@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Example feature — requirements
 kind: spec
 layer: backend
@@ -7,7 +8,7 @@ owner: TBD
 summary: The requirements of src/backend/example_feature, written the way `make trace` reads them. Replace it with your own first spec. Deleting it instead takes the three follow-up edits docs/specs/README.md lists (the tests that name its ids, the link to it, and a `traceability.no_requirements` reason).
 id: docs-specs-example-feature
 created: 2026-10-11
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---

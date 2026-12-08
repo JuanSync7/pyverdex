@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: "ADR-K-0017: make verify writes a derived, typed evidence record through a driver in its recipe"
 kind: adr
 layer: n/a
@@ -8,7 +9,7 @@ tags: [adr, gate, evidence, verify, idempotency]
 summary: "make verify runs its goals through scripts/gate_evidence.py on its one recipe line, and the driver writes one canonical JSON record per gate to config/project.json evidence.dir. The record follows a JSON Schema that alone owns the version. The Makefile owns the list of goals. Test counts come from pytest's own junit report, and check findings from check_structure.run_checks in process. The record keeps no history, is not signed, and the goals run in sequence."
 id: docs-adr-0017-gate-evidence-record
 created: 2026-10-10
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---

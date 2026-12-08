@@ -2,12 +2,19 @@
 title: Unit — exit_code_table (the generated exit-code table and the reader of what a script exits with)
 kind: tests
 layer: n/a
-summary: read_members reads the enum from the helper's syntax tree in value order and refuses a missing class, a member that is not three literals, a shared value and a text that cannot be a table cell. read_script follows an entry function to the members it returns, counts a `fail` call anywhere in the module, marks a passed-through status read from a tool, refuses a `passthrough` of the entry function's result, a literal, a member or a module function returning only those, also signed, combined by arithmetic or `or`, or through a builtin such as `int`, while a child's status through the same forms reads, refuses `finish(passthrough(...))` on the entry line, and reports a bare integer, an unknown member and a function that can reach its end without returning as findings, never as codes. split_region refuses a marker that is missing, repeated or out of order. render and exit_cell are pure and sorted. load_policy names the config key it cannot read. main writes the region, leaves every byte outside it alone, keeps a CRLF guide CRLF, reaches a fixed point on the second run, exits 1 from --check on a stale table and 2 when it refuses, and refuses a guide reached through a symlink without writing through it.
+summary: read_members reads the enum from the helper's syntax tree in value order and refuses a missing class, a member that is not three literals, a shared value and a text that cannot be a table cell. read_script follows an entry function to the members it returns, retains codes from results the entry block discards even beside `finish` (assignment of the result of a status-returning function to a name `finish` is never handed, including annotated, unpacked and chained targets), leaves used values and no-value setup calls clean, counts a `fail` call anywhere in the module, marks a passed-through status read from a tool, refuses a `passthrough` of the entry function's result, a literal, a member or a module function returning only those, also signed, combined by arithmetic or `or`, or through a builtin such as `int`, while a child's status through the same forms reads, refuses `finish(passthrough(...))` on the entry line, and reports a bare integer, an unknown member and a function that can reach its end without returning as findings, never as codes. split_region refuses a marker that is missing, repeated or out of order. render and exit_cell are pure and sorted. load_policy names the config key it cannot read. main writes the region, leaves every byte outside it alone, keeps a CRLF guide CRLF, reaches a fixed point on the second run, exits 1 from --check on a stale table, CONFIG when config/project.json `doc_drift` cannot be used, with the loader's line for each key before the one refusal, and 2 when it refuses anything else, and refuses a guide reached through a symlink without writing through it.
 """
 
+import ast
+import contextlib
 import json
 import os
+import re
+import signal
+import subprocess
 import sys
+import time
+import traceback
 from pathlib import Path
 
 import pytest
@@ -17,6 +24,8 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 
 import exit_code_table as et  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
+
+import process_state  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -63,6 +72,24 @@ def _project(tmp_path, helper=_HELPER_SOURCE, tool=_TOOL, newline="\n"):
 
 def _bytes(root):
     return (root / _GUIDE).read_bytes()
+
+
+def test_a_conflict_hunk_exits_2(tmp_path, capsys):
+    root = _project(tmp_path)
+    (root / et.MANIFEST).write_text(
+        "{\n"
+        + "<" * 7
+        + ' before\n"a": 1\n'
+        + "=" * 7
+        + '\n"a": 2\n'
+        + ">" * 7
+        + " after\n}\n",
+        encoding="utf-8",
+    )
+    assert et.main([], root=str(root)) == ExitCode.USAGE
+    lines = capsys.readouterr().err.splitlines()
+    assert len(lines) == 1 and "config/project.json" in lines[0]
+    assert "Traceback" not in lines[0]
 
 
 # --- the enum ------------------------------------------------------------------
@@ -131,6 +158,195 @@ def _reading(tmp_path, body):
     root = _project(tmp_path, tool=_PRELUDE + body + _ENTRY)
     members = et.read_members(str(root))
     return et.read_script(str(root / "scripts" / "tool.py"), "scripts/tool.py", members)
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "    main(); finish(ExitCode.SUCCESS)\n",
+        "    status = main()\n    finish(ExitCode.SUCCESS)\n",
+        "    status: ExitCode = main()\n    finish(ExitCode.SUCCESS)\n",
+        "    status = main()\n    print(status)\n    finish(ExitCode.SUCCESS)\n",
+        "    status: ExitCode = main()\n    print(status)\n    finish(ExitCode.SUCCESS)\n",
+        "    a = b = main()\n    finish(ExitCode.SUCCESS)\n",
+        "    a, b = main()\n    finish(ExitCode.SUCCESS)\n",
+        "    [a, *b] = main()\n    finish(ExitCode.SUCCESS)\n",
+        "    a = (b, c) = main()\n    finish(ExitCode.SUCCESS)\n",
+    ],
+    ids=[
+        "expression",
+        "unused-name",
+        "unused-annotated-name",
+        "bound-printed",
+        "annotated-bound-printed",
+        "chained",
+        "tuple",
+        "list-starred",
+        "mixed-chained",
+    ],
+)
+def test_read_tree_keeps_codes_from_a_dropped_result_beside_finish(entry):
+    tree = ast.parse(
+        _PRELUDE + "def main():\n"
+        "    return report(ExitCode.USAGE, 'bad', 'input', 'fix it')\n"
+        "if __name__ == '__main__':\n" + entry
+    )
+    reading = et.read_tree(tree, "tool.py", frozenset({"SUCCESS"}))
+    assert reading.names == {"SUCCESS", "USAGE"}, reading
+    assert not reading.passes, reading
+    assert reading.findings == [], reading
+    assert [(node.lineno, name) for node, name in et.dropped_results(tree)] == [
+        (6, "main")
+    ]
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "    finish(main())\n",
+        "    setup()\n    finish(main())\n",
+        "    status = main()\n    finish(status)\n",
+        "    status: ExitCode = main()\n    finish(status)\n",
+        "    a = b = main()\n    finish(a)\n",
+        "    a = b = main()\n    finish(b)\n",
+        "    print(main())\n    finish(ExitCode.SUCCESS)\n",
+        "    if main():\n        print('used')\n    finish(ExitCode.SUCCESS)\n",
+    ],
+    ids=[
+        "forwarded",
+        "setup",
+        "bound",
+        "annotated-bound",
+        "chained-first",
+        "chained-last",
+        "printed",
+        "condition",
+    ],
+)
+def test_dropped_results_leaves_used_values_and_no_value_calls_alone(entry):
+    tree = ast.parse(
+        _PRELUDE + "def setup():\n    return None\n"
+        "def main():\n    return ExitCode.SUCCESS\n"
+        "if __name__ == '__main__':\n" + entry
+    )
+    assert et.dropped_results(tree) == []
+    reading = et.read_tree(tree, "tool.py", frozenset({"SUCCESS"}))
+    assert reading == et.Reading(frozenset({"SUCCESS"}), passes=False, findings=[])
+
+
+@pytest.mark.parametrize(
+    ("setup", "entry", "drops"),
+    [
+        (
+            "import argparse\ndef build_parser():\n    return argparse.ArgumentParser()\n",
+            "    parser = build_parser()\n    args = parser.parse_args()\n"
+            "    finish(main(args))\n",
+            [],
+        ),
+        (
+            "import os\ndef find_root():\n    return '/project'\n",
+            "    root = find_root()\n    os.chdir(root)\n    finish(main())\n",
+            [],
+        ),
+        (
+            "def warm_cache():\n    return {}\n",
+            "    warm_cache()\n    finish(main())\n",
+            ["warm_cache"],
+        ),
+    ],
+    ids=["parser", "root", "bare-ordinary-result"],
+)
+def test_read_script_leaves_ordinary_results_out_of_exit_codes(
+    tmp_path, setup, entry, drops
+):
+    source = (
+        _PRELUDE + setup + "def main(*args):\n    return ExitCode.SUCCESS\n"
+        "if __name__ == '__main__':\n" + entry
+    )
+    root = _project(tmp_path, tool=source)
+    reading = et.read_script(
+        str(root / "scripts/tool.py"), "scripts/tool.py", et.read_members(str(root))
+    )
+    assert reading == et.Reading(frozenset({"SUCCESS"}), passes=False, findings=[])
+    assert [name for _node, name in et.dropped_results(ast.parse(source))] == drops
+
+
+@pytest.mark.parametrize(
+    "binding",
+    [
+        "value = helper()",
+        "value: str = helper()",
+        "a = value = helper()",
+        "value, other = helper()",
+        "[value, *other] = helper()",
+    ],
+)
+def test_binding_an_ordinary_result_counts_as_using_it(binding):
+    tree = ast.parse(
+        _PRELUDE + "def helper():\n    return ('text', 'other')\n"
+        "def main():\n    return ExitCode.SUCCESS\n"
+        "if __name__ == '__main__':\n    "
+        + binding
+        + "\n    print(value)\n    finish(main())\n"
+    )
+    assert et.dropped_results(tree) == []
+    assert et.read_tree(tree, "tool.py", frozenset({"SUCCESS"})).findings == []
+
+
+@pytest.mark.parametrize(
+    ("body", "drops"),
+    [
+        ("    return ExitCode.SUCCESS\n", ["helper"]),
+        ("    return ExitCode.USAGE\n", ["helper"]),
+        ("    return report(ExitCode.USAGE, 'bad', 'input', 'fix')\n", ["helper"]),
+        ("    return passthrough(child())\n", ["helper"]),
+        ("    status = leaf()\n    return status\n", ["helper"]),
+        ("    return leaf() if ready else ExitCode.SUCCESS\n", ["helper"]),
+        ("    def inner():\n        return leaf()\n    return inner()\n", ["helper"]),
+        ("    if ready:\n        return leaf()\n    return {}\n", []),
+        ("    return leaf() if ready else {}\n", []),
+        ("    return 3\n", []),
+        ("    status = leaf()\n    status += 1\n    return status\n", []),
+        ("    return helper()\n", []),
+        ("    status = status\n    return status\n", []),
+    ],
+    ids=[
+        "member",
+        "failure-member",
+        "report",
+        "passthrough",
+        "assigned-call",
+        "conditional",
+        "nested-call",
+        "mixed-returns",
+        "mixed-conditional",
+        "integer",
+        "opaque-name",
+        "recursive-call",
+        "cyclic-name",
+    ],
+)
+def test_only_status_returning_helpers_can_drop_a_bound_result(body, drops):
+    tree = ast.parse(
+        _PRELUDE + "def leaf():\n    return ExitCode.SUCCESS\n"
+        "def helper():\n" + body + "def main():\n    return ExitCode.SUCCESS\n"
+        "if __name__ == '__main__':\n"
+        "    status = helper()\n    print(status)\n    finish(main())\n"
+    )
+    assert [name for _node, name in et.dropped_results(tree)] == drops
+
+
+def test_an_entry_function_is_a_status_even_when_its_return_is_invalid():
+    tree = ast.parse(
+        _PRELUDE + "def run():\n    return 3\n"
+        "if __name__ == '__main__':\n"
+        "    status = run()\n    print(status)\n    finish(run())\n"
+    )
+    assert [name for _node, name in et.dropped_results(tree)] == ["run"]
+    assert (
+        "not an exit code"
+        in et.read_tree(tree, "tool.py", frozenset({"SUCCESS"})).findings[0]
+    )
 
 
 @pytest.mark.parametrize(
@@ -418,9 +634,9 @@ def test_split_region_returns_the_three_parts_and_loses_no_byte():
 
 
 def test_exit_cell_sorts_the_values_and_names_a_passed_through_status():
-    assert et.exit_cell({130, 2, 0}, False) == "0, 2, 130"
-    assert et.exit_cell({0}, True) == "0, " + et.PASSES_THROUGH
-    assert et.exit_cell(set(), True) == et.PASSES_THROUGH
+    assert et.exit_cell({130, 2, 0}, passes=False) == "0, 2, 130"
+    assert et.exit_cell({0}, passes=True) == "0, " + et.PASSES_THROUGH
+    assert et.exit_cell(set(), passes=True) == et.PASSES_THROUGH
 
 
 def test_render_is_sorted_and_does_not_depend_on_the_order_it_is_given():
@@ -523,7 +739,6 @@ def test_main_refuses_a_guide_reached_through_a_symlink_and_writes_nothing(
             lambda root: (root / _GUIDE).write_text("no markers\n", encoding="utf-8"),
             "does not hold exactly one",
         ),
-        (lambda root: os.remove(str(root / et.MANIFEST)), "cannot read the manifest"),
         (lambda root: os.remove(str(root / "scripts" / "tool.py")), "does not exist"),
         (
             lambda root: (root / "scripts" / "tool.py").write_text(
@@ -550,5 +765,379 @@ def test_main_refuses_what_it_cannot_tabulate_in_both_modes(
     assert et.table_findings(str(root)) != []
 
 
+@pytest.mark.parametrize(
+    ("manifest", "said"),
+    [
+        (None, "config/project.json does not exist"),
+        ("{", "config/project.json cannot be read as JSON"),
+        ("{}", "[not set] doc_drift.gate_target"),
+        (
+            json.dumps({et.BLOCK: {et.GUIDE_KEY: "/abs.md", et.TARGET_KEY: "v"}}),
+            "doc_drift.limits_guide is string",
+        ),
+    ],
+    ids=["absent", "not-json", "empty", "absolute-guide"],
+)
+def test_main_refuses_a_config_fault_with_the_config_exit_in_both_modes(
+    tmp_path, capsys, manifest, said
+):
+    """The doc_drift block is read through scripts/config_loader.py: a fault in
+    it exits CONFIG, and the loader's lines come before the one refusal."""
+    root = _project(tmp_path)
+    if manifest is None:
+        os.remove(str(root / et.MANIFEST))
+    else:
+        (root / et.MANIFEST).write_text(manifest, encoding="utf-8")
+    before = _bytes(root)
+    for argv in ([], ["--check"]):
+        assert et.main(argv, root=str(root)) == ExitCode.CONFIG
+        err = capsys.readouterr().err
+        assert said in err, err
+        assert err.splitlines()[-1].startswith("exit_code_table: "), err
+    assert _bytes(root) == before
+
+
+def test_an_empty_block_lists_both_keys_sorted_before_the_refusal(tmp_path, capsys):
+    root = _project(tmp_path)
+    (root / et.MANIFEST).write_text("{}", encoding="utf-8")
+    assert et.main([], root=str(root)) == ExitCode.CONFIG
+    lines = capsys.readouterr().err.splitlines()
+    assert [ln.split("  ")[0] for ln in lines[:2]] == [
+        "[not set] doc_drift.gate_target",
+        "[not set] doc_drift.limits_guide",
+    ], lines
+    assert len(lines) == 3 and lines[2].startswith("exit_code_table: "), lines
+
+
 def test_the_shipped_table_is_current():
     assert et.table_findings(str(_ROOT)) == []
+
+
+# --- the shell helper --------------------------------------------------------------
+
+
+def _shell_project(tmp_path, *, enabled=True):
+    root = _project(tmp_path)
+    manifest = json.loads((root / et.MANIFEST).read_text(encoding="utf-8"))
+    manifest["shell"] = {"enabled": enabled}
+    (root / et.MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
+    return root
+
+
+def _helper_sh(root):
+    return root / et.HELPER_SH
+
+
+def test_render_shell_names_every_member_in_value_order_with_its_meaning(tmp_path):
+    text = et.render_shell(et.read_members(str(_project(tmp_path))))
+    assert text.startswith("#!/bin/sh\n# title: ")
+    assignments = [ln for ln in text.splitlines() if ln.startswith("EXIT_")]
+    assert assignments == ["EXIT_SUCCESS=0", "EXIT_USAGE=2", "EXIT_LATE=7"]
+    assert "# it was late -- start earlier\nEXIT_LATE=7\n" in text
+    assert "exit_fail() {" in text and "exit_passthrough() {" in text
+    assert "\r" not in text and text.endswith("}\n")
+
+
+@pytest.mark.parametrize("missing", ["SUCCESS", "USAGE"])
+def test_render_shell_refuses_an_enum_without_a_member_the_helper_uses(
+    tmp_path, missing
+):
+    members = [m for m in et.read_members(str(_project(tmp_path))) if m.name != missing]
+    with pytest.raises(et.TableError) as caught:
+        et.render_shell(members)
+    assert missing in caught.value.on and caught.value.next_step
+
+
+def test_main_shell_writes_the_helper_and_a_second_run_changes_nothing(
+    tmp_path, capsys
+):
+    root = _shell_project(tmp_path)
+    guide = _bytes(root)
+    assert et.main(["--shell", "--check"], root=str(root)) == ExitCode.FAILURE
+    assert not _helper_sh(root).exists(), "--check wrote"
+    err = capsys.readouterr().err
+    assert et.HELPER_SH in err and "make exit-codes-sh" in err
+
+    assert et.main(["--shell"], root=str(root)) is ExitCode.SUCCESS
+    first = _helper_sh(root).read_bytes()
+    assert first == et.render_shell(et.read_members(str(root))).encode("utf-8")
+    assert "wrote" in capsys.readouterr().out
+
+    assert et.main(["--shell"], root=str(root)) is ExitCode.SUCCESS
+    assert _helper_sh(root).read_bytes() == first
+    assert "unchanged" in capsys.readouterr().out
+    assert et.main(["--shell", "--check"], root=str(root)) is ExitCode.SUCCESS
+    assert "up to date" in capsys.readouterr().out
+    assert not os.path.exists(str(_helper_sh(root)) + ".tmp")
+    assert _bytes(root) == guide, "--shell touched the guide"
+
+
+def test_main_shell_check_fails_a_helper_the_enum_has_moved_past(tmp_path, capsys):
+    root = _shell_project(tmp_path)
+    assert et.main(["--shell"], root=str(root)) is ExitCode.SUCCESS
+    (root / et.HELPER).write_text(
+        _HELPER_SOURCE.replace("(7,", "(8,"), encoding="utf-8"
+    )
+    before = _helper_sh(root).read_bytes()
+    capsys.readouterr()
+    assert et.main(["--shell", "--check"], root=str(root)) == ExitCode.FAILURE
+    assert "is stale" in capsys.readouterr().err
+    assert _helper_sh(root).read_bytes() == before
+
+
+def test_main_shell_writes_and_judges_the_helper_with_shell_off(tmp_path, capsys):
+    """`shell.enabled` switches the shell tools only: the helper ships and is
+    judged whatever it says, so turning shell on later is that one key."""
+    root = _shell_project(tmp_path, enabled=False)
+    assert et.main(["--shell", "--check"], root=str(root)) == ExitCode.FAILURE
+    assert "absent" in capsys.readouterr().err
+    assert et.main(["--shell"], root=str(root)) is ExitCode.SUCCESS
+    assert _helper_sh(root).is_file()
+    assert et.main(["--shell", "--check"], root=str(root)) is ExitCode.SUCCESS
+    assert "up to date" in capsys.readouterr().out
+
+
+def test_main_shell_refuses_a_helper_reached_through_a_symlink(tmp_path, capsys):
+    root = _shell_project(tmp_path)
+    outside = tmp_path / "outside.sh"
+    outside.write_text("old\n", encoding="utf-8")
+    os.symlink(str(outside), str(_helper_sh(root)))
+    assert et.main(["--shell"], root=str(root)) == ExitCode.USAGE
+    assert outside.read_text(encoding="utf-8") == "old\n"
+    assert "symlink" in capsys.readouterr().err
+
+
+def test_the_shipped_shell_helper_is_current(capsys):
+    assert et.main(["--shell", "--check"], root=str(_ROOT)) is ExitCode.SUCCESS
+    assert "up to date" in capsys.readouterr().out
+
+
+def test_check_exit_codes_judges_the_shell_helper_and_exit_codes_sh_writes_it():
+    import check_structure as cs
+
+    text = (_ROOT / "Makefile").read_text(encoding="utf-8")
+    recipes = {r.target: r.recipe for r in cs.make_target_rules(text)}
+    assert (
+        "$(PY) scripts/exit_code_table.py --shell --check"
+        in recipes["check-exit-codes"]
+    )
+    assert recipes["exit-codes-sh"] == ["$(PY) scripts/exit_code_table.py --shell"]
+
+
+def test_the_helper_meets_the_shell_header_and_effect_rules(tmp_path):
+    import check_structure as cs
+    import config_loader
+
+    policy, errs = cs._module_header_policy(
+        config_loader.read(str(_ROOT), "config/project.json")
+    )
+    assert errs == [], errs
+    text = et.render_shell(et.read_members(str(_ROOT)))
+    assert cs._shell_header_findings({et.HELPER_SH: text}, policy) == []
+    assert cs._shell_effect_findings(
+        {et.HELPER_SH: text}, set(), set(), set(), lambda p: None, policy
+    ) == ([], [])
+
+
+# The shell constructs dash and busybox sh do not read, each with a line that
+# uses it. No POSIX shell or shellcheck runs here, so the helper is checked
+# against this list, never proven under dash. `$((` is POSIX arithmetic, so
+# only a `((` with no `$` before it is bash's.
+_SH_BASH_ONLY = (
+    ("[[", r"\[\[", '[[ "$#" -ne 4 ]] && exit 2'),
+    ("local", r"\blocal\b", "local part"),
+    ("function", r"\bfunction\b", "function f { :; }"),
+    ("an array", r"\b\w+=\(|\$\{#?\w+\[|\b\w+\[[^]\s]*\]=", 'set -- "${parts[0]}"'),
+    ("== in a test", r"==", '[ "$1" == x ]'),
+    ("$'", r"\$'", "printf $'%s\\n' x"),
+    ("process substitution", r"[<>]\(", "cat <(true)"),
+    ("source", r"\bsource\b", "source ./x.sh"),
+    ("declare", r"\bdeclare\b", "declare part=1"),
+    ("let", r"\blet\b", "let part=1"),
+    ("((", r"(?<!\$)\(\(", "(( part++ ))"),
+    ("<<<", r"<<<", "cat <<< x"),
+    ("&>", r"&>", "true &>/dev/null"),
+    ("a replacement", r"\$\{#?\w+/", 'echo "${part//a/b}"'),
+    ("a substring", r"\$\{\w+:(?![-=?+])", 'echo "${part:0:1}"'),
+)
+
+
+def _bash_only(text):
+    """The names of the `_SH_BASH_ONLY` constructs *text* uses outside its
+    comment lines, each once, in list order."""
+    code = "\n".join(
+        line for line in text.splitlines() if not line.lstrip().startswith("#")
+    )
+    return [name for name, pattern, _ in _SH_BASH_ONLY if re.search(pattern, code)]
+
+
+def test_the_helper_uses_no_construct_a_posix_shell_does_not_read():
+    text = et.render_shell(et.read_members(str(_ROOT)))
+    assert _bash_only(text) == []
+
+
+@pytest.mark.parametrize(
+    "name, line",
+    [(n, u) for n, _, u in _SH_BASH_ONLY],
+    ids=[n for n, _, _ in _SH_BASH_ONLY],
+)
+def test_each_bash_only_construct_in_the_helper_is_found(name, line):
+    text = et.render_shell(et.read_members(str(_ROOT)))
+    assert _bash_only(text + line + "\n") == [name]
+    assert _bash_only(text + "# " + line + "\n") == []
+
+
+# POSIX lines that look like a bash-only construct of the list and are not.
+_SH_POSIX_LOOKALIKES = (
+    'echo "${part:-/tmp}" "${part:=1}" "${part:?no}" "${part:+y}"',
+    'echo "${part#a}" "${part%/*}" "${#part}"',
+    "echo x >&2 2>&1 <&0",
+    "cat <<EOF",
+)
+
+
+@pytest.mark.parametrize("line", _SH_POSIX_LOOKALIKES)
+def test_a_posix_line_like_a_bash_only_construct_is_not_found(line):
+    assert _bash_only(line + "\n") == []
+
+
+# The shells the helper is run under: /bin/sh as a script's `#!` line names
+# it, and bash in both of its modes. Here /bin/sh is bash, so these runs
+# prove the helper under bash only, and a bash-only construct passes all
+# three: `_SH_BASH_ONLY` above is what keeps one out.
+_SHELLS = (("/bin/sh",), ("bash",), ("bash", "--posix"))
+# A run takes about 0.1 s here, rendering included; the bound only fires on a
+# hung shell.
+_SH_TIMEOUT_SECONDS = 30
+
+
+# How long a killed process may take to be gone; SIGKILL lands in
+# milliseconds here, and the bound only fires when it was never sent.
+_GONE_SECONDS = 5
+
+
+def test_a_hung_shell_is_stopped_at_the_bound_with_every_child(tmp_path, monkeypatch):
+    """_run_sh never waits on a shell longer than _SH_TIMEOUT_SECONDS, and
+    stops the shell's whole process group, so a child it started is gone
+    too rather than left running under PID 1. The child holds the shell's
+    pipes, so a runner that killed the shell alone and read them to their
+    end would wait out the child; its read after the kill is bounded, and
+    the child is still alive when it gives up."""
+    # The bound must outlast the shell reaching its echo: 1 s did not under a
+    # loaded full verify, which killed the shell before it wrote the pid file.
+    monkeypatch.setattr(sys.modules[__name__], "_SH_TIMEOUT_SECONDS", 5)
+    pidfile = tmp_path / "child.pid"
+    body = "sleep 30 &\necho $! > '%s'\nwait" % pidfile
+    with pytest.raises(subprocess.TimeoutExpired):
+        _run_sh(tmp_path, body, _SHELLS[0])
+    pid = int(pidfile.read_text(encoding="utf-8"))
+    try:
+        deadline = time.monotonic() + _GONE_SECONDS
+        while process_state.alive(pid) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert not process_state.alive(pid), "the shell's child %d outlived it" % pid
+    finally:
+        with contextlib.suppress(ProcessLookupError):  # noqa: DROP002 -- teardown: a process already gone is the end state it wants
+            os.kill(pid, signal.SIGKILL)
+
+
+def _run_sh(tmp_path, body, shell):
+    """(status, stderr) of *shell* (argv words) sourcing the helper the
+    shipped enum renders, then *body*. Rendered, not the shipped file, so a project with shell off,
+    which has none, still proves the helper it would get."""
+    from child_env import build_child_env
+
+    helper = tmp_path / "exit_codes.sh"
+    helper.write_text(et.render_shell(et.read_members(str(_ROOT))), encoding="utf-8")
+    script = tmp_path / "use.sh"
+    script.write_text(". '%s'\n%s\nexit 99\n" % (helper, body), encoding="utf-8")
+    # A session of its own makes the shell a process group leader, so the
+    # bound stops the group and no child the shell started outlives it.
+    with subprocess.Popen(
+        [*shell, str(script)],
+        env=build_child_env(),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    ) as proc:
+        try:
+            _out, err = proc.communicate(timeout=_SH_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            # Bounded too: a child the kill missed holds the pipes open, and
+            # an unbounded read would wait for that child to exit.
+            proc.communicate(timeout=_GONE_SECONDS)
+            raise
+    return proc.returncode, err
+
+
+@pytest.mark.parametrize(
+    ("body", "status", "said"),
+    [
+        (
+            'exit_fail "$EXIT_CONFIG" "x: bad" "a.json" "fix it"',
+            14,
+            "x: bad: a.json; fix it\n",
+        ),
+        ('exit_fail "$EXIT_FAILURE" one two three', 1, "one: two; three\n"),
+        ('exit_fail "$EXIT_SUCCESS" a b c', 2, "not a failure"),
+        ("exit_fail 7 a b c", 2, "not a failure"),
+        ('exit_fail "$EXIT_USAGE" a b', 2, "four"),
+        ('exit_fail "$EXIT_USAGE" a "  " c', 2, "blank"),
+        ("exit_passthrough 0", 0, ""),
+        ("exit_passthrough 5", 5, ""),
+        ("exit_passthrough 255", 255, ""),
+        ("exit_passthrough 256", 2, "0 to 255"),
+        # Past the shell's integer range `[` errors and its test is false.
+        ("exit_passthrough 99999999999999999999", 2, "0 to 255"),
+        ("exit_passthrough x", 2, "0 to 255"),
+        ('exit_passthrough ""', 2, "0 to 255"),
+        ("exit_passthrough", 2, "one"),
+        ('exit "$EXIT_NOTHING_JUDGED"', 13, ""),
+    ],
+)
+@pytest.mark.parametrize("shell", _SHELLS, ids=[" ".join(s) for s in _SHELLS])
+def test_the_helper_ends_a_shell_script_as_the_python_helper_does(
+    tmp_path, body, status, said, shell
+):
+    got, err = _run_sh(tmp_path, body, shell)
+    assert got == status, err
+    assert said in err
+    if not said:
+        assert err == "", err
+
+
+@pytest.mark.parametrize("mode", ["read", "write"])
+@pytest.mark.parametrize(
+    "number, reason",
+    [
+        (2, "No such file or directory"),
+        (13, "Permission denied"),
+        (21, "Is a directory"),
+    ],
+)
+def test_guide_os_errors_keep_the_reason_and_hide_the_path(
+    monkeypatch, capsys, mode, number, reason
+):
+    guide = "docs/GUIDE_SENTINEL@host.md"
+
+    def broken(*args, **kwargs):
+        raise OSError(number, reason, guide)
+
+    if mode == "read":
+        monkeypatch.setattr(et, "load_policy", lambda _root: (guide, "verify"))
+        monkeypatch.setattr(et.git_tree, "through_symlink", lambda *_args: [])
+        monkeypatch.setattr("builtins.open", broken)
+        with pytest.raises(et.TableError) as refused:
+            et.wanted_text(str(_ROOT))
+        printed = "".join(traceback.format_exception(refused.value))
+        assert refused.value.__suppress_context__
+    else:
+        monkeypatch.setattr(et, "wanted_text", lambda _root: (guide, "old", "new"))
+        monkeypatch.setattr(et, "_write", broken)
+        assert et.main([], root=str(_ROOT)) is ExitCode.USAGE
+        printed = capsys.readouterr().err
+    assert reason in printed
+    assert "<hidden: it holds an @>" in printed
+    assert "GUIDE_SENTINEL" not in printed

@@ -3,7 +3,7 @@
 title: Build corpus job
 kind: script
 layer: n/a
-summary: Deterministic: walk the repo into wiki/corpus.json (the one-brain index).
+summary: Deterministic: walk the repo into wiki/corpus.json (the one-brain index), published atomically through a sibling temporary file so readers see only complete JSON. An explicit absolute output file authorizes its parent directory; relative outputs stay under the project root. Escapes exit USAGE before writing. Internal links are allowed; checks judge paths at call time.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-corpus
@@ -31,19 +31,33 @@ if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 from urllib.parse import unquote  # noqa: E402
 
+import config_loader  # noqa: E402
+from atomic_write import write_if_changed  # noqa: E402
 from check_structure import (  # noqa: E402
-    _INLINE_CODE,
     _MD_LINK,
     _SECTION_CITE,
     _URL_SCHEME,
     CODE_ROOTS,
-    IGNORE_DIRS,
     _heading_slug,
     _prose_lines,
     _resolve_link,
     _unfenced_lines,
+    code_spans,
+    kept_markdown,
+    markdown_paragraphs,
+    served_chain,
+    sorted_walk,
+    walked_paths,
+)
+from corpus_level import (  # noqa: E402
+    UNREADABLE_README,
+    docstring_meta,
+    read_readme,
+    readmes_upward,
+    split_frontmatter,
 )
 from exit_codes import ExitCode, finish, report  # noqa: E402
+from git_tree import PathEscape, confined_path  # noqa: E402
 
 # A backticked span that is a repository path, not a phrase: slashes or a code
 # or doc suffix, no spaces. `docs/guides/x.md`, `scripts/`, `src/thing.py`.
@@ -117,19 +131,92 @@ def _rel(path: str, root: str) -> str:
     return os.path.relpath(path, root)
 
 
-def _walk(root: str):
-    for dirpath, dirnames, filenames in os.walk(root):
-        # Sort dirnames so traversal order (hence cross-dir symlink dedup) is
-        # deterministic across hosts/filesystems, not os.walk-entry-order.
-        dirnames[:] = sorted(d for d in dirnames if d not in IGNORE_DIRS)
-        yield dirpath, dirnames, filenames
-
-
 def _real_owner(value):
-    """A frontmatter/marker owner counts only if present and not the TBD placeholder."""
-    if value and value != "TBD":
-        return value
-    return None
+    """A frontmatter/marker owner counts only if it is one token of
+    config_loader.OWNER_GRAMMAR and neither the TBD placeholder, in any letter
+    case, nor a null spelling: check_F's reading of a tool or agent owner."""
+    if (
+        config_loader.is_null_spelling(value)
+        or not config_loader.is_owner_token(value)
+        or config_loader.is_unowned(value)
+    ):
+        return None
+    return value
+
+
+# A node's resolved owner: (owner, owner_source, owner_origin).
+_UNOWNED = ("", "none", None)
+# The owner of a node below a README.md that cannot be read: unknown, not
+# `none`, because that README may name a real owner; scripts/
+# accountability_report.py counts it in its unknown bucket.
+_UNKNOWN_OWNER = (None, None, None)
+
+_DEFAULT_OWNER_KEY = ("accountability", "default_owner")
+
+
+def _says_tbd(value):
+    return bool(value) and config_loader.is_unowned(value)
+
+
+def _resolve_owner(own, own_source, own_where, parent, default):
+    """(owner, owner_source, owner_origin) for a node whose own declaration is
+    *own* (frontmatter or marker, written at *own_where*) under *parent*'s
+    resolution. Finest-wins, then inherit (CONVENTIONS §12): a real owner of
+    its own, then a real owner above it. The default fills only what would
+    otherwise be `none` and only because a TBD says so: the node's own TBD
+    (origin: where it stands), else a parent that took the default (its origin).
+    With no real owner of its own, a node under an unknown owner is unknown."""
+    real = _real_owner(own)
+    if real:
+        return real, own_source, own_where
+    p_owner, p_source, p_origin = parent
+    if p_source is None:
+        # Under an unknown owner a node's own TBD cannot take the default: the
+        # real owner the unreadable README may name would beat it.
+        return _UNKNOWN_OWNER
+    if p_source not in ("none", "default"):
+        return p_owner, "inherited", p_origin
+    if default and _says_tbd(own):
+        return default, "default", own_where
+    if p_source == "default":
+        return p_owner, "default", p_origin
+    return _UNOWNED
+
+
+def _default_owner(root):
+    """config/project.json `accountability.default_owner` of *root*, through
+    scripts/config_loader.py; None when it is null, absent, or there is no
+    config file. Raises config_loader.ConfigError for an unreadable file or a
+    refused value."""
+    try:
+        loaded = config_loader.read(root)
+    except config_loader.ConfigAbsent:  # noqa: DROP001 -- a tree with no config has no default owner, so every TBD stays none
+        # A tree with no config (a fixture, a bare checkout) has no default
+        # owner, so every TBD stays `none`: the outcome that claims nothing.
+        loaded = {}
+    values = config_loader.resolve(
+        loaded, config_loader.rows(_DEFAULT_OWNER_KEY), config_loader.CONFIG_FILE
+    )
+    return values[_DEFAULT_OWNER_KEY]
+
+
+def config_fault(exc: config_loader.ConfigError, who: str, again: str) -> tuple:
+    """(what failed, on which input, what to do next) for `report`, when
+    *who* could not use config/project.json. resolve has already written a
+    refused value's own line, so that line is not repeated; a file that
+    cannot be read is named with the reason, since nothing was written."""
+    if isinstance(exc, config_loader.ConfigUnreadable):
+        return (
+            "%s: config/project.json cannot be used" % who,
+            "; ".join(exc.lines),
+            "repair the file the line names, then %s" % again,
+        )
+    return (
+        "%s: the default owner a TBD node answers to is refused" % who,
+        "accountability.default_owner in %s, as the line above says"
+        % (exc.path or config_loader.CONFIG_FILE),
+        "set it to one owner token or null, then %s" % again,
+    )
 
 
 def _keywords(*texts: str) -> list:
@@ -152,26 +239,6 @@ def _keywords(*texts: str) -> list:
     return out[:12]
 
 
-def _parse_frontmatter(text: str):
-    """Return (frontmatter dict or None, body string after the closing ---)."""
-    if not text.startswith("---"):
-        return None, text
-    lines = text.splitlines()
-    data = {}
-    body_start = len(lines)
-    for i in range(1, len(lines)):
-        if lines[i].strip() == "---":
-            body_start = i + 1
-            break
-        line = lines[i]
-        if line[:1] in (" ", "\t"):
-            continue
-        if ":" in line:
-            k, _, v = line.partition(":")
-            data[k.strip()] = v.strip()
-    return data, "\n".join(lines[body_start:])
-
-
 def _parse_tags(raw) -> list:
     if not raw:
         return []
@@ -187,29 +254,6 @@ def _first_sentence(text: str) -> str:
         return ""
     m = re.search(r"(.+?[.!?])(\s|$)", text)
     return (m.group(1) if m else text)[:240]
-
-
-def _docstring_meta(doc: str):
-    """Module docstrings in this repo carry title:/summary:/owner: lines."""
-    meta = {}
-    first = ""
-    for line in doc.splitlines():
-        s = line.strip()
-        if not s:
-            continue
-        if ":" in s and s.split(":", 1)[0] in (
-            "title",
-            "summary",
-            "layer",
-            "public_api",
-            "owner",
-            "visibility",
-        ):
-            k, _, v = s.partition(":")
-            meta[k.strip()] = v.strip()
-        elif not first:
-            first = s
-    return meta, first
 
 
 # --------------------------------------------------------------------------- #
@@ -244,11 +288,15 @@ def _raw_references(text: str, rel: str) -> list:
         )
         for m in _SECTION_CITE.finditer(text)
     )
-    for line in _unfenced_lines(text):
-        for m in _INLINE_CODE.finditer(line):
-            span = m.group(2).strip()
+    # A span may wrap onto the next line, so spans are read on the joined
+    # paragraph by the rule the drift scans use (check_structure.code_spans);
+    # a line break inside a span is not a path character.
+    numbered = [(rel, i, line) for i, line in enumerate(_unfenced_lines(text), 1)]
+    for _rel, _first, paragraph, _starts in markdown_paragraphs(numbered):
+        for start, end, width in code_spans(paragraph):
+            span = paragraph[start + width : end - width].strip(" ")
             looks_like_path = "/" in span or span.endswith((".py", ".md"))
-            if looks_like_path and _MENTION_RE.match(span):
+            if looks_like_path and _MENTION_RE.fullmatch(span):
                 refs.append(("mention", span, span.rstrip("/")))
     return refs
 
@@ -312,23 +360,27 @@ def _attach_reference_edges(nodes: list, refs: list) -> None:
         ]
 
 
-def _doc_and_sections(path: str, root: str, nodes: list, refs: list):
+def _doc_and_sections(
+    path: str, root: str, walked: dict, nodes: list, refs: list, default
+):
     rel = _rel(path, root)
     try:
         # utf-8-sig, like every .py read here: read as plain utf-8 a BOM'd file
-        # keeps its U+FEFF, so _parse_frontmatter never sees a leading `---` and
+        # keeps its U+FEFF, so split_frontmatter never sees a leading `---` and
         # the doc drops out of the corpus silently — the ADR-K-0008 drop class,
         # for the node kind that dominates the graph. Byte-identical otherwise.
         with open(path, encoding="utf-8-sig") as fh:
             text = fh.read()
-    except (OSError, ValueError):  # ValueError covers UnicodeDecodeError
+    except (OSError, ValueError):  # noqa: DROP001 -- a file that does not decode is not a corpus doc (ValueError covers UnicodeDecodeError)
         return  # not decodable -> not a corpus doc
-    fm, body = _parse_frontmatter(text)
+    fm, body = split_frontmatter(text)
     if fm is None:
         return  # only frontmatter-bearing markdown is a corpus doc
     doc_id = fm.get("id") or _path_id(rel)
-    doc_owner = _real_owner(fm.get("owner"))
-    visibility = fm.get("visibility") or "internal"
+    doc_res = _resolve_owner(fm.get("owner"), "frontmatter", rel, _UNOWNED, default)
+    visibility = _chain_visibility(
+        fm.get("visibility"), _visibility_readmes(path, root, walked)
+    )
     title = fm.get("title") or rel
     summary = fm.get("summary") or ""
     tags = _parse_tags(fm.get("tags")) + _keywords(title, summary)
@@ -343,9 +395,9 @@ def _doc_and_sections(path: str, root: str, nodes: list, refs: list):
             "summary": summary,
             "summary_source": "authored" if summary else "",
             "text_excerpt": " ".join(body.split())[:400],
-            "owner": doc_owner or "",
-            "owner_source": "frontmatter" if doc_owner else "none",
-            "owner_origin": rel if doc_owner else None,
+            "owner": doc_res[0],
+            "owner_source": doc_res[1],
+            "owner_origin": doc_res[2],
             "tags": sorted(set(tags)),
             "visibility": visibility,
             "updated": fm.get("updated") or "",
@@ -354,16 +406,16 @@ def _doc_and_sections(path: str, root: str, nodes: list, refs: list):
             "links": [],
         }
     )
-    _sections(body, doc_id, rel, doc_owner, visibility, nodes, refs)
+    _sections(body, doc_id, rel, doc_res, visibility, nodes, refs, default)
 
 
-def _sections(body, doc_id, rel, doc_owner, doc_visibility, nodes, refs):
+def _sections(body, doc_id, rel, doc_res, doc_visibility, nodes, refs, default):
     lines = body.splitlines()
     blocks = []
     cur = None
     preamble = []  # the doc's own prose before its first section
     for i, line in enumerate(lines):
-        m = _HEADING_RE.match(line)
+        m = _HEADING_RE.fullmatch(line)
         if m:
             if cur:
                 blocks.append(cur)
@@ -393,13 +445,13 @@ def _sections(body, doc_id, rel, doc_owner, doc_visibility, nodes, refs):
         sec_id = "%s#%s" % (doc_id, anchor)
         btext = "\n".join(b["body"])
         marker = _SECTION_OWNER_RE.search("\n".join(b["body"][:3]))
-        marker_owner = _real_owner(marker.group(1)) if marker else None
-        if marker_owner:
-            owner, osrc, oorigin = marker_owner, "marker", "%s#%s" % (rel, anchor)
-        elif doc_owner:
-            owner, osrc, oorigin = doc_owner, "inherited", rel
-        else:
-            owner, osrc, oorigin = "", "none", None
+        owner, osrc, oorigin = _resolve_owner(
+            marker.group(1) if marker else None,
+            "marker",
+            "%s#%s" % (rel, anchor),
+            doc_res,
+            default,
+        )
         parent = doc_id if b["level"] == 2 else (last_h2 or doc_id)
         if b["level"] == 2:
             last_h2 = sec_id
@@ -430,34 +482,72 @@ def _sections(body, doc_id, rel, doc_owner, doc_visibility, nodes, refs):
         )
 
 
-def _nearest_readme(dirpath: str, root: str):
-    """Walk up to the repo root for a README.md; return (owner, origin, visibility)."""
-    d = dirpath
-    while True:
-        readme = os.path.join(d, "README.md")
-        if os.path.isfile(readme):
-            try:
-                with open(readme, encoding="utf-8-sig") as fh:
-                    fm, _ = _parse_frontmatter(fh.read())
-            except Exception:  # noqa: BLE001 — degrades into a VISIBLE signal
-                # An unreadable README just means no owner is discoverable here,
-                # which surfaces as owner_source == "none" for every node below
-                # it — exactly what scripts/accountability_report.py reports on.
-                # The walk must continue to the parent either way.
-                fm = None
-            fm = fm or {}
-            owner = _real_owner(fm.get("owner"))
-            if owner or fm.get("visibility"):
-                return owner, _rel(readme, root), fm.get("visibility")
-        if os.path.abspath(d) == os.path.abspath(root):
-            return None, None, None
-        parent = os.path.dirname(d)
-        if parent == d:
-            return None, None, None
-        d = parent
+def _readme_pairs(readmes, root):
+    """(path relative to *root*, frontmatter dict) for each README.md in
+    *readmes*, in order, read by scripts/corpus_level.py read_readme, the
+    reader check_A judges a README.md by, skipping one that is not there."""
+    for readme in readmes:
+        fm, _ = read_readme(readme)
+        if fm is not None:
+            # An unreadable README may state any level and name any owner.
+            # It passes on a visibility no level ranks above, so check_corpus
+            # refuses each node below it rather than serve it at a looser
+            # level, and _nearest_readme stops the owner walk at it, so each
+            # node below it has an unknown owner.
+            yield _rel(readme, root), fm
 
 
-def _module_and_symbols(path: str, root: str, nodes: list):
+def _readmes_upward(dirpath: str, root: str):
+    """Yield (path relative to *root*, frontmatter dict) for each README.md
+    from *dirpath* up to *root*, nearest first."""
+    return _readme_pairs(readmes_upward(dirpath, root), root)
+
+
+def _visibility_readmes(path, root, walked):
+    """The (rel path, frontmatter) pairs of scripts/check_structure.py
+    served_chain for a node at *path*, every path in *walked* to the same
+    real file included: the chain check_A judges the same file by."""
+    return list(_readme_pairs(served_chain(path, root, walked), root))
+
+
+def _chain_visibility(own, readmes):
+    """The visibility a node takes: the most restrictive of its *own* stated
+    visibility and every README's in *readmes* (rel path, frontmatter) pairs,
+    else `internal`. Fails closed: a README that states none passes on what is
+    stated above it, and a child stating a looser level than an ancestor
+    still comes out at the ancestor's, so confidentiality cannot leak through
+    a child; to publish a child, lower the README above it."""
+    # The rule is scripts/config_loader.py chain_level, which a reader that
+    # re-reads a file's level on disk (scripts/corpus_level.py stated_now)
+    # ranks by too, so the build and that reader cannot disagree.
+    return config_loader.chain_level(
+        [own] + [fm.get("visibility") for _, fm in readmes]
+    )
+
+
+def _nearest_readme(readmes, default):
+    """The owner resolution a module inherits from *readmes*, its package
+    READMEs as (rel path, frontmatter) pairs, nearest first: the nearest
+    README's real owner. The walk goes past a README that names none (TBD,
+    absent, malformed), and only with no real owner up to the root does the
+    nearest TBD README hand on *default*. A README that cannot be read stops
+    the walk at an unknown owner: it may name the real owner that beats what
+    lies above it and the default."""
+    nearest_tbd = None
+    for where, fm in readmes:
+        if fm is UNREADABLE_README:
+            return _UNKNOWN_OWNER
+        owner = _real_owner(fm.get("owner"))
+        if owner:
+            return owner, "frontmatter", where
+        if nearest_tbd is None and _says_tbd(fm.get("owner")):
+            nearest_tbd = where
+    if default and nearest_tbd:
+        return default, "default", nearest_tbd
+    return _UNOWNED
+
+
+def _module_and_symbols(path: str, root: str, walked: dict, nodes: list, default):
     rel = _rel(path, root)
     try:
         # utf-8-sig: keep BOM'd (valid, importable) modules indexable — the
@@ -465,26 +555,23 @@ def _module_and_symbols(path: str, root: str, nodes: list):
         with open(path, encoding="utf-8-sig") as fh:
             src = fh.read()
         tree = ast.parse(src, filename=path)
-    except (OSError, ValueError, SyntaxError):  # unreadable / NUL byte / bad syntax
+    except (OSError, ValueError, SyntaxError):  # noqa: DROP001 -- a module that does not parse is not a corpus module; ruff reports it (unreadable / NUL byte / bad syntax)
         return  # not parseable -> not a corpus module
     doc = ast.get_docstring(tree)
     if not doc:
         return  # only documented modules are corpus nodes
-    meta, first = _docstring_meta(doc)
+    meta, first = docstring_meta(doc)
     mod_id = _path_id(rel)
     title = meta.get("title") or rel
     summary = meta.get("summary") or first
     # owner + visibility: own docstring owner is the module's "frontmatter"; else
     # inherit the nearest package README (owner_source 'inherited').
-    nr_owner, nr_origin, nr_vis = _nearest_readme(os.path.dirname(path), root)
-    mod_owner = _real_owner(meta.get("owner"))
-    if mod_owner:
-        osrc, oorigin = "frontmatter", rel
-    elif nr_owner:
-        mod_owner, osrc, oorigin = nr_owner, "inherited", nr_origin
-    else:
-        osrc, oorigin = "none", None
-    visibility = meta.get("visibility") or nr_vis or "internal"
+    readmes = list(_readmes_upward(os.path.dirname(path), root))
+    readme_res = _nearest_readme(readmes, default)
+    mod_res = _resolve_owner(meta.get("owner"), "frontmatter", rel, readme_res, default)
+    visibility = _chain_visibility(
+        meta.get("visibility"), _visibility_readmes(path, root, walked)
+    )
     nodes.append(
         {
             "node_id": mod_id,
@@ -496,9 +583,9 @@ def _module_and_symbols(path: str, root: str, nodes: list):
             "summary": summary,
             "summary_source": "authored" if summary else "",
             "text_excerpt": " ".join(doc.split())[:400],
-            "owner": mod_owner or "",
-            "owner_source": osrc,
-            "owner_origin": oorigin,
+            "owner": mod_res[0],
+            "owner_source": mod_res[1],
+            "owner_origin": mod_res[2],
             "tags": sorted(set(_keywords(title, summary))),
             "visibility": visibility,
             "updated": "",
@@ -519,13 +606,13 @@ def _module_and_symbols(path: str, root: str, nodes: list):
             continue  # re-exported from elsewhere; indexed where it is defined
         sdoc = ast.get_docstring(nd) or ""
         marker = _SYMBOL_OWNER_RE.search(sdoc)
-        marker_owner = _real_owner(marker.group(1)) if marker else None
-        if marker_owner:
-            owner, so, oo = marker_owner, "marker", "%s::%s" % (rel, name)
-        elif mod_owner:
-            owner, so, oo = mod_owner, "inherited", oorigin
-        else:
-            owner, so, oo = "", "none", None
+        owner, so, oo = _resolve_owner(
+            marker.group(1) if marker else None,
+            "marker",
+            "%s::%s" % (rel, name),
+            mod_res,
+            default,
+        )
         summ = _first_sentence(sdoc)
         nodes.append(
             {
@@ -594,22 +681,23 @@ def build_corpus(root: str) -> dict:
     """
     nodes = []
     refs = []  # (writing node, kind, via, spec) — resolved once every node exists
-    seen_real = set()
-    for dirpath, _, filenames in _walk(root):
+    default = _default_owner(root)
+    walked = walked_paths(root)
+    kept = kept_markdown(walked)
+    for dirpath, _, filenames in sorted_walk(root):
         top = _rel(dirpath, root).split(os.sep)[0]
-        for f in sorted(filenames):
+        for f in filenames:
             full = os.path.join(dirpath, f)
-            real = os.path.realpath(full)
             if f.endswith(".md"):
                 # Any frontmatter-bearing markdown is a corpus doc (the "one
-                # brain" ingests every labeled doc, not just README/AGENT). The
-                # realpath dedup collapses the CLAUDE.md -> AGENT.md symlink.
-                if real in seen_real:
+                # brain" ingests every labeled doc, not just README/AGENT). One
+                # file reached by several paths (CLAUDE.md -> AGENT.md) is one
+                # doc, under the path kept_markdown keeps, which check_A judges.
+                if kept[os.path.realpath(full)] != full:
                     continue
-                seen_real.add(real)
-                _doc_and_sections(full, root, nodes, refs)
+                _doc_and_sections(full, root, walked, nodes, refs, default)
             elif f.endswith(".py") and top in CODE_ROOTS:
-                _module_and_symbols(full, root, nodes)
+                _module_and_symbols(full, root, walked, nodes, default)
 
     # denormalize children from parent edges
     by_id = {n["node_id"]: n for n in nodes}
@@ -645,7 +733,26 @@ def main(argv=None) -> int:
         help="output path (default: wiki/corpus.json)",
     )
     args = ap.parse_args(argv)
-    corpus = build_corpus(args.root)
+    args.root = os.path.abspath(args.root)
+    if not os.path.isdir(args.root):
+        return report(
+            ExitCode.USAGE,
+            "build_corpus: the root is not an existing directory",
+            config_loader.checkout_name(args.root),
+            "pass --root a checkout directory that exists, then rerun",
+        )
+    try:
+        corpus = build_corpus(args.root)
+    except config_loader.ConfigError as exc:
+        what, where, then = config_fault(
+            exc, "build_corpus", "build again; nothing was written"
+        )
+        return report(
+            ExitCode.USAGE if config_loader.is_conflict(exc) else ExitCode.CONFIG,
+            what,
+            where,
+            then,
+        )
     dups = _duplicate_ids(corpus["nodes"])
     if dups:  # node_id is the corpus primary key — fail loudly, never silently collapse
         return report(
@@ -655,15 +762,26 @@ def main(argv=None) -> int:
             "give each its own id, then build again; nothing was written",
         )
     out = args.out if os.path.isabs(args.out) else os.path.join(args.root, args.out)
+    try:
+        boundary = os.path.dirname(out) if os.path.isabs(args.out) else args.root
+        out = confined_path(boundary, out)
+    except PathEscape as exc:
+        return report(
+            ExitCode.USAGE,
+            "build_corpus: output escapes its root",
+            config_loader.shown(str(exc), bare=True),
+            "keep relative --out inside --root or choose an explicit absolute output",
+        )
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    with open(out, "w", encoding="utf-8") as fh:
-        json.dump(corpus, fh, indent=2, sort_keys=True)
-        fh.write("\n")
+    write_if_changed(
+        out, (json.dumps(corpus, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    )
     gaps = sum(1 for n in corpus["nodes"] if not n["summary_source"])
     unowned = sum(1 for n in corpus["nodes"] if n["owner_source"] == "none")
+    defaulted = sum(1 for n in corpus["nodes"] if n["owner_source"] == "default")
     print(
-        "wrote %s: %d nodes (%d summary gaps, %d unowned)"
-        % (_rel(out, args.root), len(corpus["nodes"]), gaps, unowned)
+        "wrote %s: %d nodes (%d summary gaps, %d unowned, %d on the default owner)"
+        % (_rel(out, args.root), len(corpus["nodes"]), gaps, unowned, defaulted)
     )
     return ExitCode.SUCCESS
 

@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Coverage register
 kind: test-doc
 layer: n/a
@@ -7,7 +8,7 @@ owner: TBD
 summary: Living map: acceptance criterion -> scenario -> status.
 id: test-docs-coverage-register
 created: 2026-06-17
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---

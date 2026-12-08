@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import traceback
 from pathlib import Path
 
 import pytest
@@ -47,6 +48,19 @@ _PASSING = """<?xml version="1.0" encoding="utf-8"?>
 
 def _counts(passed=0, failed=0, skipped=0, errors=0):
     return {"passed": passed, "failed": failed, "skipped": skipped, "errors": errors}
+
+
+def test_a_schema_that_is_not_utf8_is_config(repo, capsys):
+    (repo / _SCHEMA_REL).write_bytes(b"\xff\xfe")
+    runner = _Runner()
+    assert (
+        ge.main(["--gate", "verify", "--", "make", "test"], runner)
+        is ge.ExitCode.CONFIG
+    )
+    lines = capsys.readouterr().err.splitlines()
+    assert len(lines) == 1 and _SCHEMA_REL in lines[0]
+    assert "Traceback" not in lines[0]
+    assert not runner.calls
 
 
 def _target(name, result="pass", returncode=0, tests=None):
@@ -146,7 +160,7 @@ def test_a_missing_or_unparseable_report_is_null_not_zero(tmp_path):
     cut = tmp_path / "cut.xml"
     cut.write_text(_JUNIT[: len(_JUNIT) // 2], encoding="utf-8")
     assert ge.junit_counts(str(cut)) is None
-    assert ge.overall([_target("test")], None, False, True) == (
+    assert ge.overall([_target("test")], None, tree_changed=False, checks_ok=True) == (
         "fail",
         ["no-test-report"],
     )
@@ -154,21 +168,38 @@ def test_a_missing_or_unparseable_report_is_null_not_zero(tmp_path):
 
 def test_zero_tests_is_red_and_all_skipped_is_zero_tests():
     ok = [_target("test")]
-    assert ge.overall(ok, _counts(), False, True) == ("fail", ["zero-tests"])
-    assert ge.overall(ok, _counts(skipped=4), False, True) == ("fail", ["zero-tests"])
-    assert ge.overall(ok, _counts(passed=1, skipped=4), False, True) == ("pass", [])
+    assert ge.overall(ok, _counts(), tree_changed=False, checks_ok=True) == (
+        "fail",
+        ["zero-tests"],
+    )
+    assert ge.overall(ok, _counts(skipped=4), tree_changed=False, checks_ok=True) == (
+        "fail",
+        ["zero-tests"],
+    )
+    assert ge.overall(
+        ok, _counts(passed=1, skipped=4), tree_changed=False, checks_ok=True
+    ) == ("pass", [])
 
 
 def test_overall_names_every_red_condition_sorted():
     """Each condition alone is red with its own reason; together they are all
     named, sorted; an unknown tree (None, no git) is not a change."""
     ok, tests = [_target("test")], _counts(passed=1)
-    assert ge.overall(ok, tests, None, True) == ("pass", [])
-    assert ge.overall(ok, tests, True, True) == ("fail", ["tree-changed"])
-    assert ge.overall(ok, tests, False, False) == ("fail", ["checks-unavailable"])
-    assert ge.overall([], tests, False, True) == ("fail", ["zero-targets"])
+    assert ge.overall(ok, tests, None, checks_ok=True) == ("pass", [])
+    assert ge.overall(ok, tests, tree_changed=True, checks_ok=True) == (
+        "fail",
+        ["tree-changed"],
+    )
+    assert ge.overall(ok, tests, tree_changed=False, checks_ok=False) == (
+        "fail",
+        ["checks-unavailable"],
+    )
+    assert ge.overall([], tests, tree_changed=False, checks_ok=True) == (
+        "fail",
+        ["zero-targets"],
+    )
     bad = [_target("a", "fail", 2), _target("b", "not-run", None)]
-    assert ge.overall(bad, None, True, False) == (
+    assert ge.overall(bad, None, tree_changed=True, checks_ok=False) == (
         "fail",
         ["checks-unavailable", "no-test-report", "target-failed", "tree-changed"],
     )
@@ -179,17 +210,26 @@ def test_a_failed_or_errored_test_is_red_even_when_every_goal_passed():
     `-`-prefixed or `|| true` test recipe). The record judges the counts it
     holds, so it never says pass beside a failure or an error."""
     ok = [_target("test")]
-    assert ge.overall(ok, _counts(passed=1, failed=1), False, True) == (
+    assert ge.overall(
+        ok, _counts(passed=1, failed=1), tree_changed=False, checks_ok=True
+    ) == (
         "fail",
         ["tests-failed"],
     )
-    assert ge.overall(ok, _counts(passed=1, errors=1), False, True) == (
+    assert ge.overall(
+        ok, _counts(passed=1, errors=1), tree_changed=False, checks_ok=True
+    ) == (
         "fail",
         ["tests-failed"],
     )
-    assert ge.overall(ok, _counts(failed=2), False, True) == ("fail", ["tests-failed"])
+    assert ge.overall(ok, _counts(failed=2), tree_changed=False, checks_ok=True) == (
+        "fail",
+        ["tests-failed"],
+    )
     bad = [_target("test", "fail", 1)]
-    assert ge.overall(bad, _counts(passed=1, failed=1), False, True) == (
+    assert ge.overall(
+        bad, _counts(passed=1, failed=1), tree_changed=False, checks_ok=True
+    ) == (
         "fail",
         ["target-failed", "tests-failed"],
     )
@@ -256,7 +296,13 @@ def test_run_goals_stops_at_the_first_failure_and_marks_the_rest_not_run(
     monkeypatch.setattr(ge.child_env, "build_child_env", fake_env)
     runner = _Runner(codes={"b": 2}, reports=())
     targets = ge.run_goals(
-        "make", ["a", "b", "c"], str(tmp_path), ".evidence/junit", False, [], runner
+        "make",
+        ["a", "b", "c"],
+        str(tmp_path),
+        ".evidence/junit",
+        keep_going=False,
+        forward=[],
+        runner=runner,
     )
     assert targets == [
         _target("a", "pass", 0),
@@ -276,7 +322,13 @@ def test_run_goals_stops_at_the_first_failure_and_marks_the_rest_not_run(
 def test_run_goals_forwards_make_args_before_the_goal_and_junit_last(tmp_path):
     runner = _Runner(reports=())
     ge.run_goals(
-        "make", ["a"], str(tmp_path), "e/junit", False, ["-k", "JUNIT_XML=x"], runner
+        "make",
+        ["a"],
+        str(tmp_path),
+        "e/junit",
+        keep_going=False,
+        forward=["-k", "JUNIT_XML=x"],
+        runner=runner,
     )
     assert runner.calls[0]["argv"] == [
         "make",
@@ -291,7 +343,15 @@ def test_run_goals_deletes_a_stale_report_before_its_goal(tmp_path):
     stale = tmp_path / "e" / "junit" / "a.xml"
     stale.parent.mkdir(parents=True)
     stale.write_text(_PASSING, encoding="utf-8")
-    ge.run_goals("make", ["a"], str(tmp_path), "e/junit", False, [], _Runner({}, ()))
+    ge.run_goals(
+        "make",
+        ["a"],
+        str(tmp_path),
+        "e/junit",
+        keep_going=False,
+        forward=[],
+        runner=_Runner({}, ()),
+    )
     assert not stale.exists()
 
 
@@ -309,6 +369,35 @@ def test_keep_going_runs_every_goal(repo, monkeypatch):
 
 
 # --- main ---------------------------------------------------------------------
+
+
+def test_a_clean_committed_tree_records_dirty_false(repo):
+    assert ge.main(["--gate", "verify", "--", "make", "test"], _Runner()) == 0
+    source = _record(repo)["source"]
+    assert source["commit"] == ge.git_tree.head_commit(str(repo))
+    assert source["dirty"] is False
+    assert source["tree_changed"] is False
+
+
+def test_a_head_move_during_a_goal_records_a_tree_change(repo, tmp_path):
+    git_env = hermetic_git.git_env(tmp_path / "work")
+    runner = _Runner()
+    before = ge.git_tree.head_commit(str(repo))
+
+    def move_head(argv, cwd=None, env=None):
+        result = runner(argv, cwd=cwd, env=env)
+        _git(repo, git_env, "commit", "--allow-empty", "-qm", "move HEAD")
+        return result
+
+    assert (
+        ge.main(["--gate", "verify", "--", "make", "test"], move_head)
+        is ge.ExitCode.RED_RECORD
+    )
+    rec = _record(repo)
+    assert rec["source"]["commit"] == before
+    assert rec["source"]["dirty"] is False
+    assert rec["source"]["tree_changed"] is True
+    assert rec["reasons"] == ["tree-changed"]
 
 
 def test_a_green_run_writes_a_complete_record(repo):
@@ -513,19 +602,34 @@ def test_a_goal_that_changes_what_git_lists_is_red(repo):
     assert rec["source"]["tree_changed"] is True
 
 
+# A missing schema or version is USAGE; malformed schema bytes are CONFIG,
+# as are refused manifest values.
 @pytest.mark.parametrize(
-    "block, names",
+    "block, names, code",
     [
-        (None, "evidence"),
-        (_evidence_block(dir="/abs/evidence"), "evidence.dir"),
-        (_evidence_block(dir="a/../../up"), "evidence.dir"),
-        (_evidence_block(dir=3), "evidence.dir"),
-        (_evidence_block(schema="config/evidence/absent.json"), "evidence.schema"),
-        ("no-const", "schema_version"),
+        (None, "[not set] evidence.dir", ge.ExitCode.CONFIG),
+        (_evidence_block(dir="/abs/evidence"), "evidence.dir", ge.ExitCode.CONFIG),
+        (_evidence_block(dir="a/../../up"), "evidence.dir", ge.ExitCode.CONFIG),
+        (_evidence_block(dir=3), "evidence.dir", ge.ExitCode.CONFIG),
+        ([], "evidence is array", ge.ExitCode.CONFIG),
+        (
+            _evidence_block(schema="config/evidence/absent.json"),
+            "evidence.schema",
+            ge.ExitCode.USAGE,
+        ),
+        ("no-const", "schema_version", ge.ExitCode.USAGE),
     ],
-    ids=["missing", "absolute", "dotdot", "not-a-string", "schema-absent", "no-const"],
+    ids=[
+        "missing",
+        "absolute",
+        "dotdot",
+        "not-a-string",
+        "not-an-object",
+        "schema-absent",
+        "no-const",
+    ],
 )
-def test_a_bad_evidence_block_is_refused(repo, capsys, block, names):
+def test_a_bad_evidence_block_is_refused(repo, capsys, block, names, code):
     if block == "no-const":
         schema = json.loads((repo / _SCHEMA_REL).read_text("utf-8"))
         del schema["properties"]["schema_version"]["const"]
@@ -533,22 +637,38 @@ def test_a_bad_evidence_block_is_refused(repo, capsys, block, names):
     else:
         _write_manifest(repo, block)
     runner = _Runner()
-    assert ge.main(["--gate", "verify", "--", "make", "test"], runner) == 2
+    assert ge.main(["--gate", "verify", "--", "make", "test"], runner) is code
     assert names in capsys.readouterr().err
     assert runner.calls == []
     assert not (repo / ".evidence").exists()
 
 
-@pytest.mark.parametrize("gate", ["Verify", "../x", "a/b", "", "-v"])
+def test_a_missing_block_names_every_key_it_lacks_before_one_refusal(repo, capsys):
+    """The evidence block is read through scripts/config_loader.py: every
+    required key it lacks is its own `[not set]` line, sorted, and then the
+    helper's one refusal line, so one run names the whole fix."""
+    _write_manifest(repo, None)
+    assert ge.main(["--gate", "verify", "--", "make", "test"], _Runner()) == 14
+    lines = capsys.readouterr().err.strip().splitlines()
+    assert [ln.split("  ")[0] for ln in lines[:2]] == [
+        "[not set] evidence.dir",
+        "[not set] evidence.schema",
+    ], lines
+    assert len(lines) == 3, lines
+    assert lines[2].startswith("gate_evidence: refused before any goal ran: "), lines
+
+
+@pytest.mark.parametrize("gate", ["Verify", "../x", "a/b", "", "-v", "verify\n"])
 def test_a_malformed_gate_token_is_refused(repo, gate):
     runner = _Runner()
     assert ge.main(["--gate", gate, "--", "make", "test"], runner) == 2
     assert runner.calls == [] and not (repo / ".evidence").exists()
 
 
-def test_a_malformed_goal_is_refused(repo):
+@pytest.mark.parametrize("goal", ["../x", "test\n"])
+def test_a_malformed_goal_is_refused(repo, goal):
     runner = _Runner()
-    assert ge.main(["--gate", "verify", "--", "make", "../x"], runner) == 2
+    assert ge.main(["--gate", "verify", "--", "make", goal], runner) == 2
     assert runner.calls == [] and not (repo / ".evidence").exists()
 
 
@@ -880,7 +1000,8 @@ def test_a_supplied_date_the_run_could_not_have_is_refused_before_any_goal(
 def test_a_bad_run_date_block_is_refused(repo, capsys, block, names, key):
     _with_run_date(repo, block, names)
     runner = _Runner()
-    assert ge.main(["--gate", "verify", "--", "make", "test"], runner) == 2
+    code = ge.main(["--gate", "verify", "--", "make", "test"], runner)
+    assert code is ge.ExitCode.CONFIG
     assert key in capsys.readouterr().err
     assert runner.calls == []
     assert not (repo / ".evidence").exists()
@@ -906,7 +1027,46 @@ def test_the_writer_is_3_6_safe():
     sys.path.insert(0, str(_ROOT / "tests" / "integration"))
     import test_gate_scope as scope
 
-    for name in ("gate_evidence.py", "git_tree.py", "run_date.py"):
+    for name in ("gate_evidence.py", "git_tree.py", "run_date.py", "config_loader.py"):
         path = _ROOT / "scripts" / name
         assert scope._too_new_syntax(path) == [], name
         assert scope._old_python_safe(path), name
+
+
+@pytest.mark.parametrize(
+    "number, reason",
+    [
+        (2, "No such file or directory"),
+        (13, "Permission denied"),
+        (21, "Is a directory"),
+    ],
+)
+def test_schema_os_errors_keep_the_reason_and_hide_the_path(
+    monkeypatch, number, reason
+):
+    rel = "config/EVIDENCE_SENTINEL@host.json"
+    manifest = {"evidence": {"schema": rel, "dir": ".evidence", "junit_dir": ".junit"}}
+    real_open = open
+
+    def opened(path, *args, **kwargs):
+        if str(path).endswith(rel):
+            raise OSError(number, reason, path)
+        return real_open(path, *args, **kwargs)
+
+    real_read = ge.config_loader.read
+    monkeypatch.setattr(
+        ge.config_loader,
+        "read",
+        lambda root, relpath=ge.config_loader.CONFIG_FILE: (
+            manifest
+            if relpath == ge.config_loader.CONFIG_FILE
+            else real_read(root, relpath)
+        ),
+    )
+    monkeypatch.setattr("builtins.open", opened)
+    with pytest.raises((ge.EvidenceConfigError, ge.EvidenceSchemaError)) as refused:
+        ge.load_policy(str(_ROOT))
+    printed = "".join(traceback.format_exception(refused.value))
+    assert ("does not exist" if number == 2 else reason) in printed
+    assert "<hidden: it holds an @>" in printed
+    assert "EVIDENCE_SENTINEL" not in printed

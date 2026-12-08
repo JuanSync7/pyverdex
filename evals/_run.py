@@ -2,23 +2,29 @@
 title: Eval runs — replay recorded responses, or a capped live run through the model registry
 layer: n/a
 public_api: no
-summary: replay drives every case's real doer against a backend that answers with the case's recorded response, so the prompt the code sends today is hashed and compared with the recording (a mismatch is stale, never scored) and no model is called. run_live checks the null model and the call cap before it constructs a backend, builds the one config/project.json `evals.live` names through models.get_model, counts every call and stops at the cap, marks the rest of the run not-run once the backend is absent, records any other exception as that case's error, and returns a candidate case line for each answer; it never edits a dataset. An option the adapter refuses (a ValueError, such as a credential variable config/project.json `models.credential_env` does not declare) is a config refusal before any call, and the value of each variable declared there for the model is replaced by `<hidden>` in every live case detail, since a backend's exception text may echo it.
+summary: replay drives every case's real doer against a backend that answers with the case's recorded response, so the prompt the code sends today is hashed and compared with the recording (a mismatch is stale, never scored) and no model is called. A scorer's ScoringRefused is recorded through _error as that case's error in replay and run_live, and run_live still returns that case's candidate line; any other exception a scorer raises propagates out of replay and run_live, so a live run that hits one returns no candidates. run_live checks the null model and the call cap before it constructs a backend, builds the one config/project.json `evals.live` names through models.get_model, counts every call and stops at the cap (a models.CountedModel subclass), marks the rest of the run not-run once the backend is absent, lets a scripts/config_loader.py ConfigError raised by the backend (such as a models.timeout_seconds entry read at the call) stop the run, since it would fail every case alike, records any remaining exception from the doer call or the prompt-count check as that case's error, and returns a candidate case line for each answer, recording the model's reply (which replay hands back to the doer) rather than the doer's output; it never edits a dataset. An option the adapter refuses (a ValueError, such as a credential variable config/project.json `models.credential_env` does not declare) is a config refusal before any call, naming the model through scripts/config_loader.py `quoted` (hidden when it holds an `@`), and the value of each variable declared there for the model is replaced by `<hidden>` in every live case detail, since a backend's exception text may echo it.
 """
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
-from models import ModelBackend, ModelUnavailable, get_model
+from models import (
+    CallCapReached,
+    CountedModel,
+    ModelBackend,
+    ModelUnavailable,
+    get_model,
+)
+from scripts import config_loader
 from scripts.child_env import load_policy
 
 from ._config import ConfigError, EvalConfig
 from ._dataset import Case, Suite
 from ._doers import DOERS, Doer, sha256_text
 from ._report import Outcome, SuiteResult, verdict
-from ._scorers import SCORERS
+from ._scorers import SCORERS, ScoringRefused
 
 __all__ = ["LiveRun", "SpendCapExceeded", "replay", "run_live"]
 
@@ -31,18 +37,18 @@ _HIDDEN = "<hidden>"
 BackendFactory = Callable[..., ModelBackend]
 
 
-class SpendCapExceeded(Exception):
+class SpendCapExceeded(CallCapReached):
     """A live run would make, or tried to make, more model calls than
     config/project.json `evals.live.max_calls` allows."""
 
     def __init__(self, cases: int, cap: int, calls: int) -> None:
         super().__init__(
+            cap,
+            calls,
             "%d case(s) against evals.live.max_calls = %d (%d call(s) made)"
-            % (cases, cap, calls)
+            % (cases, cap, calls),
         )
         self.cases = cases
-        self.cap = cap
-        self.calls = calls
 
 
 @dataclass(frozen=True)
@@ -72,24 +78,26 @@ class _Recording(ModelBackend):
         return self.response
 
 
-class _Counting(ModelBackend):
-    """Wraps the live backend: counts every call against the cap and keeps
-    the prompts sent for the current case."""
+class _Counting(CountedModel):
+    """The live backend held to the cap (models.CountedModel), keeping the
+    prompts sent, and the replies received, for the current case."""
 
     def __init__(self, inner: ModelBackend, cases: int, cap: int) -> None:
-        self.inner = inner
-        self.name = inner.name
+        super().__init__(inner, cap)
         self.cases = cases
-        self.cap = cap
-        self.calls = 0
         self.prompts: list[str] = []
+        self.replies: list[str] = []
+
+    def refusal(self) -> SpendCapExceeded:
+        return SpendCapExceeded(self.cases, self.cap, self.calls)
 
     def run(self, prompt: str, **opts: object) -> str:
-        if self.calls >= self.cap:
-            raise SpendCapExceeded(self.cases, self.cap, self.calls)
-        self.calls += 1
+        reply = super().run(prompt, **opts)
+        # Kept after the call: a call that raised is that case's error, and
+        # its prompt is never read.
         self.prompts.append(prompt)
-        return self.inner.run(prompt, **opts)
+        self.replies.append(reply)
+        return reply
 
 
 def _error(case: Case, exc: BaseException, secrets: Sequence[str] = ()) -> Outcome:
@@ -108,9 +116,10 @@ def _detail(exc: BaseException, secrets: Sequence[str]) -> str:
 
 def _declared_secrets(model: str) -> tuple[str, ...]:
     """The values this process holds for the credential variables
-    config/project.json `models.credential_env` declares for *model*."""
+    config/project.json `models.credential_env` declares for *model*, each
+    read through scripts/config_loader.py `env`."""
     names = load_policy().credentials.get(model, ())
-    return tuple(v for v in (os.environ.get(n) for n in names) if v)
+    return tuple(v for v in (config_loader.env(n) for n in names) if v)
 
 
 def _scored(case: Case, response: str) -> Outcome:
@@ -166,7 +175,10 @@ def _replay_case(case: Case, doers: Mapping[str, Doer]) -> Outcome:
             % (sent, case.prompt_sha256),
             None,
         )
-    return _scored(case, response)
+    try:
+        return _scored(case, response)
+    except ScoringRefused as exc:
+        return _error(case, exc)
 
 
 def replay(
@@ -202,17 +214,20 @@ def _backend(cfg: EvalConfig, model: str, factory: BackendFactory) -> ModelBacke
     try:
         return factory(model, **cfg.live_model_options)
     except KeyError as exc:
+        # `from None`: the cause's message holds the configured text this
+        # line hides.
         raise ConfigError(
-            "config/project.json: `evals.live.model` %r is not a registered model (%s)"
-            % (model, exc)
-        ) from exc
+            "config/project.json: `evals.live.model` %s is not a registered model (%s)"
+            % (config_loader.quoted(model), config_loader.shown(str(exc), bare=True))
+        ) from None
     except (TypeError, ValueError) as exc:
         # TypeError: an option the adapter does not take. ValueError: one it
         # takes and refuses, such as an undeclared credential variable.
+        # `from None` for the reason above.
         raise ConfigError(
-            "config/project.json: `evals.live.model_options` do not fit %r (%s)"
-            % (model, exc)
-        ) from exc
+            "config/project.json: `evals.live.model_options` do not fit %s (%s)"
+            % (config_loader.quoted(model), config_loader.shown(str(exc), bare=True))
+        ) from None
 
 
 def run_live(
@@ -261,10 +276,14 @@ def run_live(
                 )
                 continue
             counting.prompts = []
+            counting.replies = []
             try:
                 response = doers[case.doer](case.text, counting)
                 prompt = _one_prompt(counting.prompts)
-            except SpendCapExceeded:
+            except (SpendCapExceeded, config_loader.ConfigError):
+                # The run's fault, not this case's: a refused setting (such as
+                # a models.timeout_seconds entry read at the call) would fail
+                # every case the same way, so it stops the run.
                 raise
             except ModelUnavailable as exc:
                 absent = True
@@ -281,8 +300,16 @@ def run_live(
             except Exception as exc:  # noqa: BLE001 — any other failure is this case's error
                 outcomes.append(_error(case, exc, secrets))
                 continue
-            outcomes.append(_scored(case, response))
-            lines.append(_candidate(case, response, prompt, model, cfg.schema_version))
+            try:
+                outcomes.append(_scored(case, response))
+            except ScoringRefused as exc:
+                outcomes.append(_error(case, exc, secrets))
+            # The candidate records the model's reply, not the doer's output:
+            # replay hands recorded.response to the doer as that reply, and a
+            # doer that parses or strips it would otherwise record its own.
+            # A ScoringRefused case must still keep the reply the run paid for.
+            (reply,) = counting.replies
+            lines.append(_candidate(case, reply, prompt, model, cfg.schema_version))
         results.append(_suite_result(suite, outcomes, cfg.threshold))
         if lines:
             candidates.append((suite.name, lines))

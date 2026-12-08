@@ -10,7 +10,9 @@ from __future__ import annotations
 import ast
 import json
 import os
+import select
 import shutil
+import signal
 import subprocess
 import sys
 import types
@@ -24,9 +26,14 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure as cs  # noqa: E402
+import config_loader  # noqa: E402
+from child_env import build_child_env  # noqa: E402
 
 # This file, as a `rerun_proof:` names it.
 _THIS_PROOF = "test:tests/integration/test_idempotence.py"
+_HEADER = cs._module_header_policy(
+    config_loader.read(str(_ROOT), "config/project.json")
+)[0]
 
 
 # --- the worklist, derived from the declarations --------------------------------
@@ -39,16 +46,23 @@ def _modules_proved_here() -> set[str]:
         base = _ROOT / wroot
         if not base.is_dir():
             continue
-        for path in base.rglob("*.py"):
-            if any(p in cs.IGNORE_DIRS for p in path.parts):
-                continue
+        # The gate's own walk: the fixed IGNORE_DIRS names by relative path (a
+        # checkout under a directory named `venv` or `build` hides no writer)
+        # and the trees the checkout declares left out.
+        paths = [
+            Path(dirpath) / name
+            for dirpath, _dirnames, filenames in cs.walk(str(base))
+            for name in filenames
+            if name.endswith(".py")
+        ]
+        for path in paths:
             try:
                 doc = ast.get_docstring(ast.parse(path.read_text(encoding="utf-8-sig")))
-            except (OSError, SyntaxError, ValueError):
+            except (OSError, SyntaxError, ValueError):  # noqa: DROP001 -- a file that does not read or parse has no header to judge
                 continue
             if not doc:
                 continue
-            meta = cs._module_meta(doc)
+            meta = cs._module_meta(doc, _HEADER)
             if meta.get("rerun_proof") == _THIS_PROOF:
                 claimed.add(path.relative_to(_ROOT).as_posix())
     return claimed
@@ -262,32 +276,262 @@ def test_restamp_docs_is_a_fixed_point(tmp_path):
     assert stamped, "the first run restamped nothing -- the case proves nothing"
 
 
-def test_apply_refactor_leaves_the_tree_alone_on_a_second_apply(tmp_path):
+def test_stamp_docs_is_a_fixed_point(tmp_path):
+    """@covers scripts/jobs/stamp_docs.py
+
+    Over a copy of this repo's real documents, with no git. The copy's stamp lines
+    are removed first, so the first run has stamps to write whether or not the
+    repo's own documents carry them yet; the second run must find none.
+    """
+    _require("scripts/jobs/stamp_docs.py")
+    out = tmp_path / "project"
+    shutil.copytree(str(_ROOT / "docs"), str(out / "docs"), symlinks=True)
+    line = "schema: keel-doc/1\n"
+    for page in (out / "docs").rglob("*.md"):
+        if page.is_symlink():
+            continue
+        text = page.read_text(encoding="utf-8")
+        page.write_text(text.replace("---\n" + line, "---\n", 1), encoding="utf-8")
+    _assert_second_run_changes_nothing(
+        out, lambda: _run("scripts/jobs/stamp_docs.py", "--root", str(out), "--quiet")
+    )
+    stamped = [p for p in (out / "docs").rglob("*.md") if line in p.read_text("utf-8")]
+    assert stamped, "the first run stamped nothing -- the case proves nothing"
+
+
+def test_apply_refactor_leaves_the_tree_alone_on_a_second_apply(tmp_path, monkeypatch):
     """@covers scripts/apply_refactor.py
 
     The doer applies a proposal by unique search/replace, so the anchor is gone
     once the edit lands. A second identical apply must therefore REFUSE — before
     writing — rather than find some other occurrence and edit it. Re-running is
     safe here because the refusal is loud, not because the edit is repeatable.
+    The scratch root is a git work tree tracking mod.py, under the hermetic git
+    config, because the doer edits only a file git tracks.
     """
     _require("scripts/apply_refactor.py")
     import apply_refactor
 
-    target = tmp_path / "mod.py"
+    sys.path.insert(0, str(_ROOT / "tests"))
+    import hermetic_git
+
+    work = tmp_path / "git-home"
+    work.mkdir()
+    for key, value in hermetic_git.git_env_vars(work).items():
+        monkeypatch.setenv(key, value)
+    root = tmp_path / "repo"
+    root.mkdir()
+
+    # The edit policy the doer refuses to plan without: keel's own `agents`
+    # block. config/project.json is protected; mod.py is not.
+    keel = json.loads((_ROOT / "config" / "project.json").read_text("utf-8"))
+    policy = root / "config" / "project.json"
+    policy.parent.mkdir()
+    policy.write_text(
+        json.dumps(
+            {
+                "agents": keel["agents"],
+                "refactor": {"journal_path": ".evidence/refactor-journal.json"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (root / ".gitignore").write_text(".evidence/\n")
+    target = root / "mod.py"
     target.write_text("x = old_name(1)\n", encoding="utf-8")
+    for argv in (["init", "-q"], ["add", "--", "mod.py"]):
+        subprocess.run(["git", *argv], cwd=str(root), check=True, env=os.environ)
     spec = {
         "practice": "t",
-        "gate": "none",
         "edits": [{"file": "mod.py", "find": "old_name", "replace": "new_name"}],
     }
 
-    first = apply_refactor.apply_and_gate(spec, str(tmp_path), gate="none")
+    class Crash(BaseException):
+        pass
+
+    def cut(name):
+        if name == "target:0":
+            raise Crash
+
+    monkeypatch.setattr(apply_refactor, "_checkpoint", cut, raising=False)
+    with pytest.raises(Crash):
+        apply_refactor.apply_and_gate(spec, str(root), gate="none")
+    monkeypatch.setattr(apply_refactor, "_checkpoint", lambda name: None)
+    first = apply_refactor.apply_and_gate(spec, str(root), gate="none")
+    assert first["recovered"] == ["mod.py"]
     assert first["applied"], first
     after_first = target.read_bytes()
+    repeated = apply_refactor.apply_and_gate(
+        {"edits": [{"file": "mod.py", "content": after_first.decode("utf-8")}]},
+        str(root),
+        gate="none",
+    )
+    assert repeated["recovered"] == []
+    assert target.read_bytes() == after_first
 
-    with pytest.raises(apply_refactor.RefactorError):
-        apply_refactor.apply_and_gate(spec, str(tmp_path), gate="none")
+    # Refused because the anchor is gone, not for any other reason.
+    with pytest.raises(apply_refactor.RefactorError, match="find text not present"):
+        apply_refactor.apply_and_gate(spec, str(root), gate="none")
     assert target.read_bytes() == after_first, "the refused second apply still wrote"
+
+
+@pytest.mark.parametrize(
+    "seam",
+    [
+        "before_prepared",
+        "prepared",
+        "target:0",
+        "target:1",
+        "targets",
+        "gate",
+        "during_gate",
+        "green",
+        "committed",
+    ],
+)
+def test_apply_refactor_kill_matrix(tmp_path, monkeypatch, seam):
+    """SIGKILL at every transaction cut, then recover twice without closing stdin."""
+    sys.path.insert(0, str(_ROOT / "tests"))
+    import hermetic_git
+
+    assert tmp_path.is_relative_to(Path("/dev/shm")), "kill scratch must be in memory"
+    work = tmp_path / "git-home"
+    work.mkdir()
+    for key, value in hermetic_git.git_env_vars(work).items():
+        monkeypatch.setenv(key, value)
+    env = build_child_env(root=str(_ROOT))
+    timeout = config_loader.resolve(
+        config_loader.read(str(_ROOT)),
+        config_loader.rows(("tests", "child_timeout_seconds")),
+        config_loader.CONFIG_FILE,
+    )[("tests", "child_timeout_seconds")]
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "config").mkdir()
+    keel = json.loads((_ROOT / "config/project.json").read_bytes())
+    (root / "config/project.json").write_text(
+        json.dumps(
+            {
+                "agents": keel["agents"],
+                "refactor": {"journal_path": ".evidence/refactor-journal.json"},
+            }
+        )
+    )
+    (root / ".gitignore").write_text(".evidence/\n")
+    targets = [root / "a.py", root / "b.py"]
+    originals = [b"a = 1\r\n", b"b = 1\n"]
+    intended = [b"a = 2\r\n", b"b = 2\n"]
+    for target, raw in zip(targets, originals, strict=True):
+        target.write_bytes(raw)
+        target.chmod(0o751)
+    for argv in (["init", "-q"], ["add", "a.py", "b.py"]):
+        subprocess.run(
+            ["git", *argv],
+            cwd=root,
+            env=env,
+            check=True,
+            capture_output=True,
+            timeout=timeout,
+        )
+    spec = root / "spec.json"
+    spec.write_text(
+        json.dumps(
+            {
+                "edits": [
+                    {"file": target.name, "find": "= 1", "replace": "= 2"}
+                    for target in targets
+                ]
+            }
+        )
+    )
+    driver = """
+import signal, sys
+sys.path.insert(0, sys.argv[1])
+import apply_refactor as ar
+def checkpoint(name):
+    if name == sys.argv[2]:
+        print(name, flush=True)
+        signal.pause()
+def gate(*args):
+    checkpoint('during_gate')
+    return True, 'green'
+ar._checkpoint = checkpoint
+ar._read_only_gate = gate
+ar.finish(ar.main(sys.argv[3:]))
+"""
+    with subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            driver,
+            str(_ROOT / "scripts"),
+            seam,
+            "--root",
+            str(root),
+            "--spec",
+            str(spec),
+            "--gate",
+            "test",
+            "--json",
+        ],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ) as child:
+        try:
+            assert select.select([child.stdout], [], [], timeout)[0], "cut not reached"
+            assert child.stdout.readline().decode().strip() == seam
+            child.kill()
+            assert child.wait(timeout=timeout) == -signal.SIGKILL
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=timeout)
+    journal = root / ".evidence/refactor-journal.json"
+    expected = intended if seam == "committed" else originals
+    snapshots = []
+    for attempt in range(2):
+        # Keeping the pipe open proves --recover needs neither a spec nor EOF.
+        with subprocess.Popen(
+            [
+                sys.executable,
+                str(_ROOT / "scripts/apply_refactor.py"),
+                "--root",
+                str(root),
+                "--recover",
+                "--json",
+            ],
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        ) as recovery:
+            try:
+                code = recovery.wait(timeout=timeout)
+                output, error = recovery.communicate(timeout=timeout)
+            except BaseException:
+                recovery.kill()
+                recovery.wait(timeout=timeout)
+                raise
+        assert code == 0, error.decode()
+        result = json.loads(output)
+        restored = [target.name for target in targets]
+        assert result["recovered"] == (
+            restored
+            if attempt == 0 and seam not in ("before_prepared", "committed")
+            else []
+        )
+        assert [target.read_bytes() for target in targets] == expected
+        assert all(target.stat().st_mode & 0o7777 == 0o751 for target in targets)
+        assert not journal.exists()
+        assert not list(root.rglob(".refactor-tmp-*"))
+        snapshots.append(
+            [
+                (target.read_bytes(), target.stat().st_mode & 0o7777)
+                for target in targets
+            ]
+        )
+    assert snapshots[0] == snapshots[1], "second recovery changed targets"
 
 
 def test_launch_records_a_fixed_point(tmp_path, monkeypatch):
@@ -396,7 +640,7 @@ def test_the_declared_vocabulary_is_the_one_the_guide_documents():
     """One vocabulary, two places it is written down: the check and the guide an
     agent is sent to. Drift here is how a rule stops being followable."""
     guide = (_ROOT / "docs" / "guides" / "idempotency.md").read_text(encoding="utf-8")
-    for value in cs._RERUNS:
+    for value in _HEADER.reruns:
         assert "`%s`" % value in guide, value
-    for value in cs._EFFECTS:
+    for value in _HEADER.effects:
         assert "`%s`" % value in guide, value

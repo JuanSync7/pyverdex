@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: "ADR-K-0020: one launcher decides where a long script runs, and an unknown host counts as shared"
 kind: adr
 layer: n/a
@@ -8,7 +9,7 @@ tags: [adr, launcher, shared-compute, farm, child-env, security]
 summary: "A long script such as make verify ran wherever it was called and took CPU other people were using on a shared host. One neutral launcher, scripts/launch.py, now decides where a script runs from three facts and prints the decision and its reasons in one line. The facts are the host kind, the script length and the farm. A host is one person's own only when a pattern in a git-ignored local file matches it; an absent, unreadable or unmatched file means shared. A script is long when config lists it or its last recorded run took longer than a threshold, and a script with no record counts as long. The farm is an adapter chosen in config: none ships as the default and Slurm is one interchangeable option, written as an argv list. A local-only script never goes to the farm, and a farm job receives a credential only when config names it for that script. Each run's outcome and whole seconds are recorded, and a read-only search proposes the scripts to list as long. The launcher is defence in depth for shared compute, not a scheduler."
 id: docs-adr-0020-shared-compute-launcher
 created: 2026-10-13
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---

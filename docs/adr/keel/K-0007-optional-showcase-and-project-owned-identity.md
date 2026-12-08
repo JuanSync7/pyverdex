@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: "ADR-K-0007: Make the bundled showcase optional, and derive the project's identity from its manifest, amending ADR-K-0004"
 kind: adr
 layer: n/a
@@ -8,7 +9,7 @@ tags: [adr, template, copier, showcase, branding, identity, manifest]
 summary: "The showcase demo was 84% of a generated project's Python with no way to decline it, and the running app served the template's own name; keel adds a `showcase` answer that prunes and retires the whole demo surface, and reads its display title from config/project.json instead of hardcoding it."
 id: docs-adr-0007-optional-showcase-and-project-owned-identity
 created: 2026-08-06
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---

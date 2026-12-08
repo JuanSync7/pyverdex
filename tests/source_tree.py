@@ -2,22 +2,28 @@
 title: Test helper — the one reader of the Python tree the gate tests judge
 kind: tests
 layer: n/a
-summary: The walk, the parse and the token readers every tree-wide gate test shares, so no two gates own a different idea of which files are the project's or of what an import points at. `python_files` lists every `*.py` that scripts/check_structure.py `walk` reaches (its IGNORE_DIRS keep vendored and installed code out); `parse` reads one into a syntax tree and raises SourceTreeError naming the file it cannot; `import_edges` resolves every `import` and `from ... import` to the project file it loads, through an ordered list of search roots, skipping a name the standard library owns; `comment_starts` lists the comments that open a thought, read through tokenize so a `#` inside a string is never one; `noqa_reasons` reads each `# noqa: CODE <sep> reason` suppression, taking the codes separated by commas or spaces as ruff does. It cannot see an import made through importlib, `__import__` or a `sys.path` entry no search root names: such a name does not resolve and is treated as external.
+summary: The walk, the parse and the token readers every tree-wide gate test shares, so no two gates own a different idea of which files are the project's or of what an import points at. `glob_outside_left_out` lists the paths under a base that match a glob, less the trees the checkout declares left out, so a test-side listing of tests/, docs/ or a code home never reads the key itself; `python_files` lists every `*.py` that scripts/check_structure.py `walk` reaches (its IGNORE_DIRS keep vendored and installed code out); `recorded_copies` lists the ones the playbook lock records and `judged_python_files` is `python_files` less those, which the exit-code and import-layer gates walk (a copy is the vault's authoring pattern, skipped by the lock's record and never by a folder name); `record_copies` writes a lock for a test tree; `parse` reads one into a syntax tree and raises SourceTreeError naming the file it cannot; `import_edges` resolves every `import` and `from ... import` to the project file it loads, through an ordered list of search roots, skipping a name the standard library owns; `unresolved_imports` lists each import of the project (an absolute name whose first segment a search root holds as a module, regular package or directory containing project Python files, or any relative name) that loads no file, so a caller can fail loudly instead of reading it as external; `scope_nodes` walks one lexical scope without entering nested definitions, `shadowed_calls` names the calls in it through a name a comprehension binds, and `bindings` resolves that scope's imported names and dotted modules to project files; `comment_starts` lists the comments that open a thought, read through tokenize so a `#` inside a string is never one; `noqa_reasons` reads each `# noqa: CODE <sep> reason` suppression, taking the codes separated by commas or spaces as ruff does. It cannot see an import made through importlib, `__import__` or a `sys.path` entry no search root names: such a name does not resolve and is treated as external.
 """
 
 import ast
+import hashlib
 import io
 import json
 import os
 import sys
 import tokenize
+from pathlib import Path
+from typing import Dict, FrozenSet, Iterator, List, Optional, Tuple
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _SCRIPTS = os.path.join(_ROOT, "scripts")
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
+import changed_cache  # noqa: E402
 import check_structure as cs  # noqa: E402
+import config_loader  # noqa: E402
+import playbook_lock  # noqa: E402
 
 _PY = ".py"
 _INIT = "__init__.py"
@@ -43,6 +49,93 @@ def python_files(root):
                 full = os.path.join(dirpath, name)
                 found.append(os.path.relpath(full, str(root)).replace(os.sep, "/"))
     return sorted(found)
+
+
+def left_out_dirs(root):
+    """The absolute directories the checkout *root* declares left out: the one
+    answer of changed_cache.left_out_trees, for a caller that lists several
+    things of one checkout and hands it to `outside_left_out` each time."""
+    return changed_cache.left_out_trees(str(root)).dirs
+
+
+def outside_left_out(root, paths, left_out=None):
+    """*paths* less each one at or under a tree the checkout *root* declares left
+    out (config/project.json structure.excluded_trees), in their order. It asks
+    changed_cache.left_out_trees once per call, or takes *left_out* from a caller
+    that lists several things of one checkout: a test-side listing of a code
+    home hands its whole listing here and never reads the key itself."""
+    if left_out is None:
+        left_out = left_out_dirs(root)
+    return [
+        p
+        for p in paths
+        if not any(
+            os.path.realpath(str(p)) == d
+            or os.path.realpath(str(p)).startswith(d + os.sep)
+            for d in left_out
+        )
+    ]
+
+
+def glob_outside_left_out(root, base, pattern, left_out=None):
+    """The paths under *base* that match the `Path.glob` *pattern*, less each one
+    at or under a tree the checkout *root* declares left out, sorted. `*` lists
+    the entries of one directory (what `iterdir` does) and `**/<name>` every
+    match below it (what `rglob` does). It is `outside_left_out` over a glob and
+    nothing else: the one lister every test-side listing of a checkout's own
+    tests/, docs/ or code home calls, so none reads the key itself. A *base*
+    that is not a directory lists nothing, as a glob of it does."""
+    return sorted(outside_left_out(root, Path(base).glob(pattern), left_out))
+
+
+def recorded_copies(root):
+    """The Python files under *root* the playbook lock records, as sorted
+    relative posix paths. A gate that judges the project's own authoring
+    pattern skips exactly these: the key is the lock's record, never a folder
+    name, so the same file left out of the lock is judged. Raises
+    config_loader.ConfigError or playbook_lock.LockUnreadable for a manifest or
+    lock it cannot trust, rather than judging a tree it cannot place."""
+    return sorted(
+        path for path in playbook_lock.recorded_paths(str(root)) if path.endswith(_PY)
+    )
+
+
+def judged_python_files(root):
+    """`python_files` less `recorded_copies`: the files the authoring-pattern
+    gates judge. An empty walk is returned empty, before the lock is read, so a
+    caller can still refuse a tree with no Python file."""
+    files = python_files(root)
+    if not files:
+        return files
+    skipped = set(recorded_copies(root))
+    return [path for path in files if path not in skipped]
+
+
+def record_copies(root, relpaths, playbook="demo"):
+    """Write the playbook lock at its default path under *root* recording
+    *relpaths* (root-relative, inside the default copies directory), each at the
+    sha256 of the file when it exists. A fixture for the tests of what a lock
+    makes a gate skip; the real lock is written only by
+    scripts/playbook_copies.py."""
+    files = {}
+    for relpath in relpaths:
+        path = os.path.join(str(root), relpath)
+        data = b""
+        if os.path.isfile(path):
+            with open(path, "rb") as fh:
+                data = fh.read()
+        files[relpath] = hashlib.sha256(data).hexdigest()
+    lock = os.path.join(str(root), "playbooks", "playbooks.lock.json")
+    os.makedirs(os.path.dirname(lock), exist_ok=True)
+    text = json.dumps(
+        {
+            "schema": "keel-playbook-copies/1",
+            "playbooks": {playbook: {"digest": "a" * 64, "files": files}},
+        },
+        sort_keys=True,
+    )
+    with open(lock, "w", encoding="utf-8") as fh:
+        fh.write(text)
 
 
 def read(root, relpath):
@@ -74,12 +167,16 @@ def import_layers(root):
     {search_roots, order, may_end_the_process}. Raises SourceTreeError naming
     what is malformed, because a gate that cannot read its policy must not
     pass."""
-    path = os.path.join(str(root), CONFIG)
     try:
-        with open(path, encoding="utf-8") as fh:
-            block = json.load(fh).get(LAYERS_BLOCK)
-    except (OSError, ValueError) as exc:
-        raise SourceTreeError("%s: cannot be read (%s)" % (CONFIG, exc)) from exc
+        got = config_loader.resolve(
+            config_loader.read(str(root)),
+            config_loader.rows((LAYERS_BLOCK,), (LAYERS_BLOCK, "may_end_the_process")),
+            CONFIG,
+            environ={},
+        )
+    except config_loader.ConfigError as exc:
+        raise SourceTreeError("; ".join(exc.lines)) from exc
+    block = got[(LAYERS_BLOCK,)]
     if not isinstance(block, dict):
         raise SourceTreeError("%s: no `%s` block" % (CONFIG, LAYERS_BLOCK))
     roots = block.get("search_roots")
@@ -103,7 +200,7 @@ def import_layers(root):
             "%s: %s.order is not a non-empty list of non-empty lists of distinct "
             "path prefixes" % (CONFIG, LAYERS_BLOCK)
         )
-    enders = block.get("may_end_the_process", {})
+    enders = got[(LAYERS_BLOCK, "may_end_the_process")]
     if not isinstance(enders, dict) or not all(
         isinstance(k, str) and isinstance(v, str) and not blank(v)
         for k, v in enders.items()
@@ -138,10 +235,44 @@ def _package_parts(importer):
     return importer.split("/")[:-1]
 
 
+def _is_project_head(root, search_roots, head):
+    """True when a search root holds *head* as a module, regular package or
+    directory containing project Python files. Refuse unreadable evidence."""
+
+    def unreadable(exc):
+        raise SourceTreeError(
+            "%s: cannot classify import head %s (%s)" % (exc.filename, head, exc)
+        ) from exc
+
+    for search_root in search_roots:
+        base = os.path.join(str(root), search_root + head)
+        if os.path.isfile(base + _PY) or os.path.isfile(os.path.join(base, _INIT)):
+            return True
+        if os.path.isdir(base) and head not in cs.IGNORE_DIRS:
+            # Namespace directories lack initializers; use the same exclusions
+            # as python_files so vendored code cannot establish ownership: the
+            # fixed names, and the trees the checkout declares left out.
+            left_out = changed_cache.left_out_trees(str(root)).dirs
+            if os.path.realpath(base) in left_out:
+                continue
+            for dirpath, dirnames, filenames in os.walk(base, onerror=unreadable):
+                dirnames[:] = [
+                    d
+                    for d in dirnames
+                    if d not in cs.IGNORE_DIRS
+                    and os.path.realpath(os.path.join(dirpath, d)) not in left_out
+                ]
+                if any(name.endswith(_PY) for name in filenames):
+                    return True
+    return False
+
+
 def _targets(node, importer, root, search_roots):
-    """The project files one import statement loads, each resolved through
-    the search roots or, for a relative import, from the importer's package."""
-    out = []
+    """`(found, missing)` for one import statement: the project files it loads,
+    each resolved through the search roots or, for a relative import, from the
+    importer's package; and the dotted names it imports from the project that
+    resolve to no file."""
+    out, missing = [], []
     if isinstance(node, ast.Import):
         for alias in node.names:
             parts = alias.name.split(".")
@@ -154,24 +285,16 @@ def _targets(node, importer, root, search_roots):
                 if found:
                     out.append(found)
                     break
-        return out
+            else:
+                if _is_project_head(root, search_roots, parts[0]):
+                    missing.append(alias.name)
+        return out, missing
     if not isinstance(node, ast.ImportFrom):
-        return out
-    module_parts = node.module.split(".") if node.module else []
-    if node.level == 0:
-        if not module_parts or module_parts[0] in sys.stdlib_module_names:
-            return out
-        roots = search_roots
-    else:
-        package = _package_parts(importer)
-        if node.level - 1 > len(package):
-            return out
-        package = package[: len(package) - (node.level - 1)]
-        # A relative import is anchored at the repository root, never searched.
-        roots = [("/".join(package) + "/") if package else ""]
-        module_parts = []  # the package path already sits in the anchor
-        if node.module:
-            module_parts = node.module.split(".")
+        return out, missing
+    anchored = _from_roots(node, importer, search_roots)
+    if anchored is None:
+        return out, missing
+    roots, module_parts = anchored
     for alias in node.names:
         found = None
         if alias.name != "*":
@@ -182,6 +305,177 @@ def _targets(node, importer, root, search_roots):
                 found = _resolve_package(root, roots[0])
         if found:
             out.append(found)
+        elif node.level or _is_project_head(root, roots, module_parts[0]):
+            missing.append("." * node.level + ".".join(module_parts + [alias.name]))
+    return out, missing
+
+
+def _from_roots(node, importer, search_roots):
+    """`(roots, module parts)` a `from ... import` statement resolves its
+    names against, or None for one the project cannot hold: a standard
+    library module, or a relative import that climbs above the root."""
+    module_parts = node.module.split(".") if node.module else []
+    if node.level == 0:
+        if not module_parts or module_parts[0] in sys.stdlib_module_names:
+            return None
+        return search_roots, module_parts
+    package = _package_parts(importer)
+    if node.level - 1 > len(package):
+        return None
+    package = package[: len(package) - (node.level - 1)]
+    # A relative import is anchored at the repository root, never searched;
+    # the package path already sits in the anchor.
+    return [("/".join(package) + "/") if package else ""], module_parts
+
+
+def scope_nodes(
+    tree: ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef,
+) -> Iterator[ast.AST]:
+    """Nodes in one lexical scope, including its definitions but never their
+    bodies, decorators or defaults. Compound statements stay in that scope.
+    A comprehension's expressions are walked with it, since their calls run
+    when it does and a walrus in them binds here, but never the names its
+    targets bind, which belong to the comprehension alone."""
+    for node, _ in _scoped(tree):
+        yield node
+
+
+def shadowed_calls(
+    tree: ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef,
+) -> FrozenSet[ast.Call]:
+    """The calls `scope_nodes` yields whose callee is rooted in a name an
+    enclosing comprehension's targets bind, so it cannot be a binding of this
+    scope. Every target of a comprehension is its own everywhere in it, even
+    before the generator that binds it, except in its first iterable, which
+    runs outside it; a nested comprehension's first iterable runs in the outer
+    one, so the outer targets are in force there."""
+    return frozenset(
+        node
+        for node, local in _scoped(tree)
+        if isinstance(node, ast.Call) and _root_name(node.func) in local
+    )
+
+
+def _scoped(
+    tree: ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef,
+) -> Iterator[Tuple[ast.AST, FrozenSet[str]]]:
+    """Each node of `scope_nodes` with the comprehension-bound names in force
+    where it runs."""
+
+    def walk(
+        node: ast.AST, local: FrozenSet[str]
+    ) -> Iterator[Tuple[ast.AST, FrozenSet[str]]]:
+        yield node, local
+        if isinstance(
+            node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+        ):
+            return
+        if isinstance(
+            node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+        ):
+            # Every target is local to the whole comprehension, so a name a
+            # later generator binds is already its own in an earlier condition.
+            inner = local.union(*(_target_names(g.target) for g in node.generators))
+            for index, generator in enumerate(node.generators):
+                yield from walk(generator.iter, local if index == 0 else inner)
+                yield from walk_target(generator.target, inner)
+                for condition in generator.ifs:
+                    yield from walk(condition, inner)
+            elements = (
+                [node.key, node.value] if isinstance(node, ast.DictComp) else [node.elt]
+            )
+            for element in elements:
+                yield from walk(element, inner)
+            return
+        for child in ast.iter_child_nodes(node):
+            yield from walk(child, local)
+
+    def walk_target(
+        target: ast.expr, local: FrozenSet[str]
+    ) -> Iterator[Tuple[ast.AST, FrozenSet[str]]]:
+        # A name reached through tuples, lists and starred parts is bound by
+        # the comprehension; a subscript or attribute target runs its parts.
+        if isinstance(target, ast.Name):
+            return
+        if isinstance(target, ast.Starred):
+            yield from walk_target(target.value, local)
+        elif isinstance(target, (ast.Tuple, ast.List)):
+            for element in target.elts:
+                yield from walk_target(element, local)
+        else:
+            yield from walk(target, local)
+
+    for statement in tree.body:
+        yield from walk(statement, frozenset())
+
+
+def _target_names(target: ast.expr) -> FrozenSet[str]:
+    """The names a comprehension target binds: bare names, through tuples,
+    lists and starred parts, never inside a subscript or an attribute."""
+    if isinstance(target, ast.Name):
+        return frozenset({target.id})
+    if isinstance(target, ast.Starred):
+        return _target_names(target.value)
+    if isinstance(target, (ast.Tuple, ast.List)):
+        return frozenset().union(*(_target_names(e) for e in target.elts))
+    return frozenset()
+
+
+def _root_name(node: ast.expr) -> Optional[str]:
+    """`a` for a callee `a`, `a.b` or `a.b.c`, else None."""
+    while isinstance(node, ast.Attribute):
+        node = node.value
+    return node.id if isinstance(node, ast.Name) else None
+
+
+def bindings(
+    root: str,
+    importer: str,
+    tree: ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef,
+    search_roots: List[str],
+) -> Dict[str, Tuple[str, Optional[str]]]:
+    """{name: (file, attribute)} for each name an import in *tree*, the
+    syntax tree of *importer*, binds to a project file. `import a.b as m` and
+    `from pkg import mod` bind a module, whose attribute is None; `from mod
+    import f as g` binds `g` to `(mod's file, "f")`. `import a.b` binds `a`,
+    to `a`'s own file when it has one, and also records `a.b` for dotted
+    resolution. Only imports in this scope are read; nested function and class
+    bodies own separate bindings. A standard library name, and a name no
+    search root holds, bind nothing."""
+    out: Dict[str, Tuple[str, Optional[str]]] = {}
+    for node in scope_nodes(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                parts = alias.name.split(".")
+                if parts[0] in sys.stdlib_module_names:
+                    continue
+                bound = parts if alias.asname else parts[:1]
+                found = _resolve(root, search_roots, bound)
+                if found:
+                    out[alias.asname or parts[0]] = (found, None)
+                if not alias.asname:
+                    for size in range(2, len(parts) + 1):
+                        found = _resolve(root, search_roots, parts[:size])
+                        if found:
+                            out[".".join(parts[:size])] = (found, None)
+            continue
+        if not isinstance(node, ast.ImportFrom):
+            continue
+        anchored = _from_roots(node, importer, search_roots)
+        if anchored is None:
+            continue
+        roots, module_parts = anchored
+        for alias in node.names:
+            if alias.name == "*":
+                continue
+            local = alias.asname or alias.name
+            module = _resolve(root, roots, module_parts + [alias.name])
+            if module:
+                out[local] = (module, None)
+                continue
+            found = _resolve(root, roots, module_parts)
+            if found:
+                out[local] = (found, alias.name)
     return out
 
 
@@ -204,10 +498,25 @@ def import_edges(root, files, search_roots):
     for importer in files:
         tree = parse(root, importer)
         for node in ast.walk(tree):
-            for imported in _targets(node, importer, root, search_roots):
+            for imported in _targets(node, importer, root, search_roots)[0]:
                 if imported != importer:
                     edges.add((importer, node.lineno, imported))
     return sorted(edges)
+
+
+def unresolved_imports(root, files, search_roots):
+    """Every import in *files* that names the project yet loads no file, as a
+    sorted list of `(importer, lineno, dotted name)`. An absolute import names
+    the project when a search root holds its first segment as a module, regular
+    package or directory containing project Python files; a relative import
+    always does. Unreadable directory evidence raises SourceTreeError."""
+    misses = set()
+    for importer in files:
+        tree = parse(root, importer)
+        for node in ast.walk(tree):
+            for name in _targets(node, importer, root, search_roots)[1]:
+                misses.add((importer, node.lineno, name))
+    return sorted(misses)
 
 
 # --- comments ----------------------------------------------------------------------
@@ -329,3 +638,431 @@ def noqa_reasons(root, relpath):
 def blank(reason):
     """True when *reason* holds no letter or digit: punctuation is no reason."""
     return not any(ch.isalnum() for ch in reason)
+
+
+# --- environment reads -------------------------------------------------------------
+
+_ENVIRON = "environ"
+# The environ methods that read a variable by name.
+_ENV_CALLS = ("get", "pop", "setdefault")
+_GETENV = "getenv"
+
+
+def module_strings(tree):
+    """{NAME: value} for every module-level `NAME = "literal"`."""
+    out = {}
+    for node in tree.body:
+        if (
+            isinstance(node, ast.Assign)
+            and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, str)
+        ):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    out[target.id] = node.value.value
+    return out
+
+
+def is_environ(node):
+    """True for `environ` or `<anything>.environ`."""
+    return (isinstance(node, ast.Attribute) and node.attr == _ENVIRON) or (
+        isinstance(node, ast.Name) and node.id == _ENVIRON
+    )
+
+
+def string_of(node, constants):
+    """The string *node* spells: a literal, or a name in *constants*; else None."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.Name):
+        return constants.get(node.id)
+    return None
+
+
+def env_reads(tree):
+    """`(lineno, name)` for every environment variable *tree* reads by a name
+    it spells, sorted: through `environ[...]`, `environ.get/pop/setdefault(...)`,
+    `... in environ` or `getenv(...)`, the name a literal or a module-level
+    string constant. A name held in any other variable is not seen."""
+    constants = module_strings(tree)
+    found = set()
+    for node in ast.walk(tree):
+        name = None
+        if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load):
+            if is_environ(node.value):
+                name = string_of(node.slice, constants)
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.args
+        ):
+            func = node.func
+            if (
+                func.attr in _ENV_CALLS and is_environ(func.value)
+            ) or func.attr == _GETENV:
+                name = string_of(node.args[0], constants)
+        elif (
+            isinstance(node, ast.Compare)
+            and len(node.ops) == 1
+            and isinstance(node.ops[0], ast.In)
+            and is_environ(node.comparators[0])
+        ):
+            name = string_of(node.left, constants)
+        if name:
+            found.add((node.lineno, name))
+    return sorted(found)
+
+
+def python_env_reads(path):
+    """The names of every environment variable the file at *path* reads by a
+    name it spells (env_reads)."""
+    tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
+    return {name for _lineno, name in env_reads(tree)}
+
+
+# --- config-file reads -------------------------------------------------------------
+
+# The callables that build a path from segments: os.path/posixpath/ntpath
+# `join` and the pathlib constructors. `str.join` matches too, harmlessly: its
+# one argument is an iterable, never a constant segment.
+_JOINERS = ("join", "Path", "PurePath", "PosixPath", "PurePosixPath")
+_JOINPATH = "joinpath"
+_OPEN = "open"
+_SPLIT = "split"
+# Methods of a path object that read the file it names.
+_PATH_READERS = ("read_text", "read_bytes", "open")
+
+
+def _split(text):
+    """The segments of a path string, either separator, `.` and empty dropped."""
+    return [p for p in text.replace("\\", "/").split("/") if p not in ("", ".")]
+
+
+def _callee(func):
+    if isinstance(func, ast.Name):
+        return func.id
+    if isinstance(func, ast.Attribute):
+        return func.attr
+    return None
+
+
+def _segments(node, scope):
+    """The path segments *node* spells, None standing for one it cannot read;
+    None overall when *node* is no path expression. *scope* is
+    {"paths": {name: segments}, "parts": {name: [str]}}: names bound to a path
+    expression, and names bound to a tuple of string constants (read only
+    through `*name`); "modules" is {name: {NAME: segments}}, the module-level
+    path constants (module_paths) of the project module each imported name
+    binds."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return _split(node.value)
+    if isinstance(node, ast.Name):
+        return scope["paths"].get(node.id)
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+        found = scope["modules"].get(node.value.id, {}).get(node.attr)
+        return None if found is None else list(found)
+    if isinstance(node, ast.Call):
+        name = _callee(node.func)
+        head = []
+        if name == _JOINPATH and isinstance(node.func, ast.Attribute):
+            head = _segments(node.func.value, scope) or [None]
+        elif name not in _JOINERS:
+            return None
+        out = list(head)
+        for arg in node.args:
+            if isinstance(arg, ast.Starred):
+                parts = _parts(arg.value, scope)
+                out.extend(parts if parts is not None else [None])
+            else:
+                seg = _segments(arg, scope)
+                out.extend(seg if seg is not None else [None])
+        return out
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        left = _segments(node.left, scope)
+        right = _segments(node.right, scope)
+        if left is None and right is None:
+            return None
+        return (left or [None]) + (right or [None])
+    return None
+
+
+def _parts(node, scope):
+    """The segments of a tuple of string constants, literal or bound to a
+    name; None for anything else."""
+    if isinstance(node, ast.Name):
+        return scope["parts"].get(node.id)
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == _SPLIT
+    ):
+        # `*TEXT.split("/")`: the segments of the text, which _split takes
+        # apart on either separator already.
+        seg = _segments(node.func.value, scope)
+        return seg if seg is not None and None not in seg else None
+    if isinstance(node, (ast.Tuple, ast.List)) and all(
+        isinstance(e, ast.Constant) and isinstance(e.value, str) for e in node.elts
+    ):
+        return [p for e in node.elts for p in _split(e.value)]
+    return None
+
+
+def _declared(segments, declared):
+    """The declared path whose segments end *segments*, else None."""
+    if not segments:
+        return None
+    for path, parts in declared:
+        n = len(parts)
+        if len(segments) >= n and segments[-n:] == parts:
+            return path
+    return None
+
+
+def _read_paths(call):
+    """The expressions a call reads a file from: the argument of `open`,
+    `io.open` and the like, and the object of `.read_text()`, `.read_bytes()`
+    and `.open()`."""
+    func = call.func
+    out = []
+    first = call.args[0] if call.args else None
+    if first is None:
+        first = next((k.value for k in call.keywords if k.arg == "file"), None)
+    if isinstance(func, ast.Name) and func.id == _OPEN and first is not None:
+        out.append(first)
+    elif isinstance(func, ast.Attribute):
+        if func.attr in _PATH_READERS:
+            out.append(func.value)
+        if func.attr == _OPEN and first is not None:
+            out.append(first)
+    return out
+
+
+def _bind(scope, target, value):
+    """Record or forget *target* in *scope* by what *value* is."""
+    if not isinstance(target, ast.Name):
+        return
+    name = target.id
+    scope["paths"].pop(name, None)
+    scope["parts"].pop(name, None)
+    parts = _parts(value, scope)
+    if parts is not None and not isinstance(value, ast.Name):
+        scope["parts"][name] = parts
+        return
+    seg = _segments(value, scope)
+    if seg is not None:
+        scope["paths"][name] = seg
+
+
+def _assigns(body):
+    """The `name = value` pairs a body binds, in source order, not entering a
+    nested function or class."""
+    out = []
+    stack = list(body)
+    while stack:
+        node = stack.pop(0)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        if isinstance(node, ast.Assign):
+            out.extend((node.lineno, target, node.value) for target in node.targets)
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            out.append((node.lineno, node.target, node.value))
+        stack.extend(ast.iter_child_nodes(node))
+    return sorted(out, key=lambda item: item[0])
+
+
+def _scope_at(base, assigns, lineno):
+    """*base* updated by the *assigns* made before *lineno*."""
+    scope = dict(base, paths=dict(base["paths"]), parts=dict(base["parts"]))
+    for line, target, value in assigns:
+        if line < lineno:
+            _bind(scope, target, value)
+    return scope
+
+
+def _mentions(node, names):
+    return any(isinstance(n, ast.Name) and n.id in names for n in ast.walk(node))
+
+
+def _param_names(func):
+    args = func.args
+    return [a.arg for a in getattr(args, "posonlyargs", []) + args.args]
+
+
+def _opening_params(functions):
+    """{function name: {parameter index}} for each module-level function that
+    opens what a parameter names, directly or through another such function,
+    to a fixed point."""
+    opens = {name: set() for name in functions}
+    changed = True
+    while changed:
+        changed = False
+        for name, func in functions.items():
+            params = _param_names(func)
+            # A local name built from a parameter carries it.
+            carriers = {p: {p} for p in params}
+            for _line, target, value in _assigns(func.body):
+                if isinstance(target, ast.Name):
+                    for p in params:
+                        if _mentions(value, carriers[p]):
+                            carriers[p].add(target.id)
+            for node in ast.walk(func):
+                if not isinstance(node, ast.Call):
+                    continue
+                handed = list(_read_paths(node))
+                callee = _callee(node.func)
+                if isinstance(node.func, ast.Name) and callee in opens:
+                    handed += _handed(node, functions[callee], opens[callee])
+                for index, p in enumerate(params):
+                    if index in opens[name]:
+                        continue
+                    if any(_mentions(expr, carriers[p]) for expr in handed):
+                        opens[name].add(index)
+                        changed = True
+    return opens
+
+
+def _handed(call, func, indexes):
+    """The arguments *call* passes at the parameter *indexes* of *func*."""
+    params = _param_names(func)
+    out = []
+    for index in sorted(indexes):
+        if index < len(call.args) and not isinstance(call.args[index], ast.Starred):
+            out.append(call.args[index])
+        out.extend(
+            keyword.value
+            for keyword in call.keywords
+            if index < len(params) and keyword.arg == params[index]
+        )
+    return out
+
+
+def _calls_by_scope(tree):
+    """`(call, function or None)` for every call, with the innermost
+    function that holds it."""
+    out = []
+
+    def visit(node, func):
+        for child in ast.iter_child_nodes(node):
+            inner = func
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                inner = child
+            if isinstance(child, ast.Call):
+                out.append((child, inner))
+            visit(child, inner)
+
+    visit(tree, None)
+    return out
+
+
+def module_paths(tree):
+    """{NAME: segments} for every module-level name *tree* binds to a path
+    expression (a string constant, or a join or pathlib construction of
+    constants and of names bound so before it), None standing for a segment
+    it cannot read, as _segments spells it."""
+    scope = {"paths": {}, "parts": {}, "modules": {}}
+    for _line, target, value in _assigns(tree.body):
+        _bind(scope, target, value)
+    return scope["paths"]
+
+
+def _import_pairs(node):
+    """`(bound name, dotted parts, imported name or None)` for each name a
+    module-level absolute import statement binds: `import a.b as n` binds
+    the module a.b; `from a import b` binds b, which is either the module
+    a.b or the name b of module a, so the imported name rides along."""
+    if isinstance(node, ast.Import):
+        # `import a.b` binds `a`, not `a.b`, so only an aliased dotted
+        # import names the module itself.
+        return [
+            (alias.asname or alias.name, alias.name.split("."), None)
+            for alias in node.names
+            if alias.asname or "." not in alias.name
+        ]
+    if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+        return [
+            (
+                alias.asname or alias.name,
+                node.module.split(".") + [alias.name],
+                alias.name,
+            )
+            for alias in node.names
+            if alias.name != "*"
+        ]
+    return []
+
+
+def imported_paths(root, tree, search_roots):
+    """{"modules": {name: {NAME: segments}}, "names": {name: segments}} for
+    the module-level absolute imports in *tree* that reach a project module
+    through *search_roots*: "modules" for a name bound to a module (its
+    module_paths), "names" for a name bound to one of a module's path
+    constants (`from a import NAME [as n]`)."""
+    modules = {}
+    names = {}
+    for node in tree.body:
+        for bound, parts, imported in _import_pairs(node):
+            if parts[0] in sys.stdlib_module_names:
+                continue
+            found = _resolve(root, search_roots, parts)
+            if found is not None:
+                modules[bound] = module_paths(parse(root, found))
+                continue
+            if imported is None:
+                continue
+            owner = _resolve(root, search_roots, parts[:-1])
+            if owner is not None:
+                segments = module_paths(parse(root, owner)).get(imported)
+                if segments is not None:
+                    names[bound] = segments
+    return {"modules": modules, "names": names}
+
+
+def config_path_reads(tree, declared, imported=None):
+    """`(lineno, path)` for every read in *tree* of a file in *declared*
+    (repo-relative posix paths), sorted. A read is an `open`/`io.open`/`.open`
+    call, or `.read_text`/`.read_bytes`/`.open` on a path object, whose path
+    is a string constant naming the file, a join or pathlib construction of
+    constants whose last segments are its parts (a `*NAME` of a tuple of
+    constants, or `*TEXT.split(...)` of such a string, included), a name bound
+    to one at module level or earlier in the same function, a path constant
+    of another project module bound by name (`from mod import NAME`), or
+    `mod.NAME` of such a constant (*imported* is imported_paths); or a call
+    to a module-level function of *tree* that opens the parameter the path is
+    handed to. A path handed in from outside, opened by a function of
+    another module, or built from a value that is not a constant is not seen;
+    neither is a probe such as getmtime or exists, which reads no content."""
+    wanted = [(p, _split(p)) for p in sorted(declared)]
+    if not wanted:
+        raise SourceTreeError("no declared config file to look for -- zero items")
+    imported = imported or {}
+    module = {
+        "paths": dict(imported.get("names", {})),
+        "parts": {},
+        "modules": dict(imported.get("modules", {})),
+    }
+    for _line, target, value in _assigns(tree.body):
+        _bind(module, target, value)
+    functions = {
+        node.name: node
+        for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    opens = _opening_params(functions)
+    assigns = {}
+    found = set()
+    for call, func in _calls_by_scope(tree):
+        if func is None:
+            scope = module
+        else:
+            if func not in assigns:
+                assigns[func] = _assigns(func.body)
+            scope = _scope_at(module, assigns[func], call.lineno)
+        exprs = list(_read_paths(call))
+        callee = _callee(call.func)
+        if isinstance(call.func, ast.Name) and opens.get(callee):
+            exprs += _handed(call, functions[callee], opens[callee])
+        for expr in exprs:
+            path = _declared(_segments(expr, scope), wanted)
+            if path is not None:
+                found.add((call.lineno, path))
+    return sorted(found)

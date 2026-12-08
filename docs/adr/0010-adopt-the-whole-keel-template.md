@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: "ADR-0010: Adopt the whole Project Keel template, with pyverdex as its test subject"
 kind: adr
 layer: n/a
@@ -7,7 +8,7 @@ owner: Juan.Kok
 summary: pyverdex takes the full Keel template through copier instead of a hand-copied subset, reports what breaks to Keel, and does not work around Keel's gaps locally.
 id: adr-0010
 created: 2026-11-26
-updated: 2026-12-01
+updated: 2026-12-08
 visibility: public
 canonical: true
 ---

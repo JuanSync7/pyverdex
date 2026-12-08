@@ -2,10 +2,12 @@
 title: Integration — practice_refactor gated KG-walking loop
 kind: tests
 layer: backend
-summary: Dry-run walks the graph + gates the read-only baseline but proposes/writes nothing; execute proposes one bounded edit per chunk and a chunk is `refactored` only when the gated apply_refactor keeps make verify green (else rolled back -> `skipped`); a crash mid-refactor resumes at the cursor without re-applying accepted chunks.
+summary: A relative root reaches the corpus query as one absolute `--root`, with no `--corpus` beside it; a corpus given alone names its checkout, and the CLI hands refactor() that derived root, never its own `--root`; a root beside a corpus, a corpus outside some checkout's wiki/corpus.json, or one named that does not exist, is corpus_level.NotACheckout before any tool runs, and exit USAGE from the CLI. A corpus walk query_corpus refuses raises WalkRefused naming the exit status and the root, dry run and execute alike, before the baseline gate or any model call, and scripts/refactor_practice.py reports it as exit USAGE through the exit helper, the real query_corpus refusing a corpus that is not JSON. Dry-run walks the graph + gates the read-only baseline but proposes/writes nothing; execute proposes one bounded edit per chunk and a chunk is `refactored` only when the gated apply_refactor keeps make verify green (else rolled back -> `skipped`); a crash mid-refactor resumes at the cursor without re-applying accepted chunks. The gate is the run's: a reply that names a gate is declined before any apply, every apply is bound to its chunk's own file with `--allow`, a chunk with no path is declined before the model is called, and a chunk outside config/project.json corpus.served_visibilities is no candidate, nor is one whose file states a level outside it on disk now, or none that can be read, as a document reclassified after the corpus was built does; a saved run's chunk from such a file is declined at propose with no model call. Every tool call hands the refactored root to the runner, so run_tool reads the tool limits, and checks them against the gate keys, of the tree the gate runner reads.
 """
 
 import json
+import os
+import re
 import sys
 from pathlib import Path
 
@@ -14,13 +16,20 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT))
 
-from agents.practice_refactor import refactor  # noqa: E402
+from agents.practice_refactor import WalkRefused, refactor  # noqa: E402
+from models import ModelMeter  # noqa: E402
+from runtimes import FileCheckpointer  # noqa: E402
+from scripts import corpus_level  # noqa: E402
+from scripts.tool_reports import ToolReportUnreadable  # noqa: E402
+
+import reclassify  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
 # Patch the model + CLI-subprocess seams by dotted path (no import of the private
 # module symbols, so the package boundary holds — tests are callers too).
 _BRAIN = "agents.practice_refactor._brain"
+_CODEWORD = "CODEWORD-ZEBRA"
 
 _NODES = [
     {
@@ -28,12 +37,14 @@ _NODES = [
         "path": "src/backend/a.py",
         "tags": ["backend"],
         "text_excerpt": "x1",
+        "visibility": "internal",
     },
     {
         "node_id": "n2",
         "path": "src/backend/b.py",
         "tags": ["backend"],
         "text_excerpt": "x2",
+        "visibility": "internal",
     },
 ]
 
@@ -46,15 +57,21 @@ class _Runner:
     Records the tool of every call so a test can assert what did and didn't run.
     """
 
-    def __init__(self, nodes=_NODES, baseline_ok=True, gate_ok=True):
+    def __init__(self, nodes=_NODES, *, baseline_ok=True, gate_ok=True):
         self.nodes = nodes
         self.baseline_ok = baseline_ok
         self.gate_ok = gate_ok
         self.calls = []
+        self.argvs = {}
+        self.specs = []
         self.applied_files = []
+        self.roots = []
 
-    def __call__(self, args, stdin=None):
+    def __call__(self, args, stdin=None, *, root):
+        self.roots.append(root)
         joined = " ".join(args)
+        tool = next((a for a in args if a.endswith(".py")), "")
+        self.argvs.setdefault(tool.rsplit("/", 1)[-1], []).append(list(args))
         if "query_corpus.py" in joined:
             self.calls.append("query_corpus")
             return 0, json.dumps(self.nodes), ""
@@ -75,6 +92,7 @@ class _Runner:
         if "apply_refactor.py" in joined:
             self.calls.append("apply_refactor")
             spec = json.loads(stdin)
+            self.specs.append(spec)
             files = [e["file"] for e in spec.get("edits", [])]
             if self.gate_ok:
                 self.applied_files.extend(files)
@@ -96,7 +114,19 @@ class _Runner:
         return 0, "", ""
 
 
+_CHUNK_PATH = re.compile(r"^path: (.*)$", re.MULTILINE)
+
+
+def _chunk_edit(prompt):
+    """One bounded edit to the file the prompt's chunk is from: the only file
+    the brain binds apply_refactor to (`--allow <chunk path>`)."""
+    path = _CHUNK_PATH.findall(prompt)[-1]
+    return json.dumps({"edits": [{"file": path, "find": "old", "replace": "new"}]})
+
+
 class _Model:
+    name = "model"
+
     """A model that returns one bounded edit spec per chunk (or a scripted reply)."""
 
     def __init__(self, replies=None):
@@ -107,17 +137,22 @@ class _Model:
         self.n += 1
         if self.replies is not None:
             return self.replies[self.n - 1]
-        return json.dumps(
-            {
-                "edits": [
-                    {
-                        "file": "src/backend/f%d.py" % self.n,
-                        "find": "old",
-                        "replace": "new",
-                    }
-                ]
-            }
-        )
+        return _chunk_edit(prompt)
+
+
+def _files(root):
+    """Write the files _NODES name under *root*, each stating no level, so the
+    level they state on disk now is `internal`, as the corpus says: the walk
+    and propose serve a chunk only on the level its file states now."""
+    (root / "config").mkdir(exist_ok=True)
+    (root / "config" / "project.json").write_text(
+        json.dumps({"corpus": {"served_visibilities": ["public", "internal"]}})
+    )
+    for node in _NODES:
+        f = root / node["path"]
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text('"""\ntitle: %s\nsummary: s.\n"""\n' % node["node_id"])
+    return str(root)
 
 
 def _patch(monkeypatch, runner, model):
@@ -125,11 +160,145 @@ def _patch(monkeypatch, runner, model):
     monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: model)
 
 
-def test_dry_run_walks_and_previews_but_never_proposes_or_writes(monkeypatch):
+def _checkpointer(tmp_path):
+    # The default checkpointer writes under the checkout's wiki/.runtime, and
+    # would resume a snapshot an earlier crashed run left there.
+    return FileCheckpointer(str(tmp_path / "checkpoints"))
+
+
+def _deep_report():
+    """Build the shallowest nesting this parser refuses without changing its limit."""
+    text = "0"
+    while True:
+        text = "[" + text + "]"
+        try:
+            json.loads(text)
+        except RecursionError:
+            return text
+
+
+@pytest.mark.parametrize(
+    "execute,tool",
+    [
+        (False, "query_corpus"),
+        (True, "query_corpus"),
+        (False, "run_make_target"),
+        (True, "run_make_target"),
+        (True, "apply_refactor"),
+    ],
+)
+@pytest.mark.parametrize(
+    "out", ["not JSON", "", " \n", "[1]", '"x"', "deep", "wrong-container"]
+)
+def test_unreadable_report_stops_before_the_next_step(
+    tmp_path, monkeypatch, tool, out, execute
+):
+    if out == "deep":
+        out = _deep_report()
+    if out == "wrong-container":
+        out = "{}" if tool == "query_corpus" else "[]"
+    runner, model = _Runner(), _Model()
+
+    def run(args, stdin=None, *, root):
+        if args[0] == "scripts/%s.py" % tool:
+            runner.calls.append(tool)
+            return 0 if tool == "query_corpus" else 3, out, "tool diagnostic"
+        return runner(args, stdin, root=root)
+
+    _patch(monkeypatch, run, model)
+    with pytest.raises(ToolReportUnreadable) as raised:
+        refactor(
+            "precise-container-types",
+            root=_files(tmp_path),
+            execute=execute,
+            max_model_calls=8,
+            checkpointer=_checkpointer(tmp_path),
+        )
+    what, on, next_step = raised.value.parts
+    path = "scripts/%s.py" % tool
+    assert path in what and path in next_step
+    assert str(tmp_path) in on and "tool diagnostic" in on
+    assert "exited %d" % (0 if tool == "query_corpus" else 3) in on
+    expected = ["query_corpus", "run_make_target", "apply_refactor"]
+    assert runner.calls == expected[: expected.index(tool) + 1]
+    assert model.n == (1 if tool == "apply_refactor" else 0)
+    assert runner.applied_files == []
+
+
+@pytest.mark.parametrize(
+    "execute,tool",
+    [
+        (False, "query_corpus"),
+        (True, "query_corpus"),
+        (False, "run_make_target"),
+        (True, "run_make_target"),
+        (True, "apply_refactor"),
+    ],
+)
+def test_cli_reports_shared_tool_error_as_failure(
+    tmp_path, monkeypatch, capsys, tool, execute
+):
+    from exit_codes import ExitCode
+    from scripts import refactor_practice as cli
+
+    runner, model = _Runner(), _Model()
+
+    def run(args, stdin=None, *, root):
+        if args[0] == "scripts/%s.py" % tool:
+            return 0, "not JSON", "tool diagnostic"
+        return runner(args, stdin, root=root)
+
+    _patch(monkeypatch, run, model)
+    root = _files(tmp_path)
+    (tmp_path / "config/project.json").write_text(
+        json.dumps({"agents": {"max_model_calls": 2}})
+    )
+    args = ["precise-container-types", "--root", root]
+    if execute:
+        args += ["--execute", "--max-nodes", "2"]
+    assert cli.main(args) == ExitCode.FAILURE
+    captured = capsys.readouterr()
+    path = "scripts/%s.py" % tool
+    assert captured.out == ""
+    assert "refactor_practice: " in captured.err and path in captured.err
+    assert root in captured.err and "tool diagnostic" in captured.err
+    assert "exited 0" in captured.err and "then rerun" in captured.err
+
+
+@pytest.mark.parametrize(
+    "baseline_ok,applied", [(False, False), (True, False), (True, True)]
+)
+def test_readable_nonzero_gate_and_apply_keep_their_verdicts(
+    tmp_path, monkeypatch, baseline_ok, applied
+):
+    runner, model = _Runner(baseline_ok=baseline_ok, gate_ok=applied), _Model()
+
+    def run(args, stdin=None, *, root):
+        rc, out, err = runner(args, stdin, root=root)
+        return (5, out, err) if args[0] != "scripts/query_corpus.py" else (rc, out, err)
+
+    _patch(monkeypatch, run, model)
+    report = refactor(
+        "precise-container-types",
+        root=_files(tmp_path),
+        execute=True,
+        max_model_calls=2,
+        checkpointer=_checkpointer(tmp_path),
+    )
+    assert report.baseline_green is baseline_ok
+    assert report.refactored == (
+        tuple(n["path"] for n in _NODES) if baseline_ok and applied else ()
+    )
+    assert report.skipped == (("n1", "n2") if baseline_ok and not applied else ())
+    assert model.n == (2 if baseline_ok else 0)
+
+
+def test_dry_run_walks_and_previews_but_never_proposes_or_writes(tmp_path, monkeypatch):
     runner, model = _Runner(), _Model()
     _patch(monkeypatch, runner, model)
 
-    rep = refactor("precise-container-types")  # execute defaults to False
+    # execute defaults to False
+    rep = refactor("precise-container-types", root=_files(tmp_path))
 
     assert rep.dry_run is True
     assert rep.candidates == ("n1", "n2")  # the graph was walked
@@ -143,11 +312,213 @@ def test_dry_run_walks_and_previews_but_never_proposes_or_writes(monkeypatch):
     assert runner.calls == ["query_corpus", "run_make_target"]
 
 
-def test_red_baseline_attempts_no_refactor(monkeypatch):
+def test_the_walk_drops_a_node_outside_the_served_levels(tmp_path, monkeypatch):
+    """A confidential chunk the walk returns is no candidate: its text reaches
+    neither the dry-run preview nor any proposal prompt."""
+    hidden = {
+        "node_id": "n0",
+        "path": "src/backend/vault.py",
+        "tags": ["backend"],
+        "text_excerpt": "CODEWORD-ZEBRA",
+        "visibility": "confidential",
+    }
+    runner, model = _Runner(nodes=[hidden] + _NODES), _Model()
+    _patch(monkeypatch, runner, model)
+
+    rep = refactor(
+        "precise-container-types",
+        execute=True,
+        max_model_calls=8,
+        root=_files(tmp_path),
+        checkpointer=_checkpointer(tmp_path),
+    )
+
+    assert rep.candidates == ("n1", "n2")
+    assert "CODEWORD-ZEBRA" not in rep.preview
+    assert model.n == 2
+    assert "src/backend/vault.py" not in rep.refactored + rep.skipped
+
+
+def test_foreign_served_levels_reach_the_walk_and_proposal(tmp_path, monkeypatch):
+    root = _files(tmp_path)
+    nodes = [dict(_NODES[0], visibility="confidential")]
+    (tmp_path / nodes[0]["path"]).write_text(
+        '"""\ntitle: Private\nsummary: s.\nvisibility: confidential\n"""\n', "utf-8"
+    )
+    (tmp_path / "config" / "project.json").write_text(
+        json.dumps({"corpus": {"served_visibilities": ["confidential"]}}), "utf-8"
+    )
+    runner, model = _Runner(nodes=nodes), _Model()
+    _patch(monkeypatch, runner, model)
+    rep = refactor(
+        "precise-container-types",
+        root=root,
+        execute=True,
+        max_model_calls=1,
+        checkpointer=_checkpointer(tmp_path),
+    )
+    assert rep.candidates == ("n1",)
+    assert model.n == 1
+    assert rep.refactored == (nodes[0]["path"],)
+
+
+def test_a_relative_root_reaches_the_corpus_query_as_one_absolute_checkout(
+    tmp_path, monkeypatch
+):
+    """query_corpus reads the corpus of the root it is handed, so a relative
+    root is made absolute first, from the caller's directory, and handed
+    alone: a `--corpus` beside it could name another checkout's corpus."""
+    runner, model = _Runner(), _Model()
+    _patch(monkeypatch, runner, model)
+    _files(tmp_path)
+    monkeypatch.chdir(tmp_path.parent)
+    refactor("precise-container-types", root=tmp_path.name)
+    (argv,) = runner.argvs["query_corpus.py"]
+    assert os.path.isabs(_flag(argv, "--root"))
+    assert os.path.realpath(_flag(argv, "--root")) == os.path.realpath(str(tmp_path))
+    assert "--corpus" not in argv
+
+
+def test_a_corpus_names_the_checkout_the_walk_reads(tmp_path, monkeypatch):
+    """A corpus given alone is its checkout's wiki/corpus.json, a relative
+    one from the caller's directory, so the query is handed that checkout."""
+    runner, model = _Runner(), _Model()
+    _patch(monkeypatch, runner, model)
+    _files(tmp_path)
+    (tmp_path / "wiki").mkdir()
+    (tmp_path / "wiki" / "corpus.json").write_text(json.dumps({"nodes": _NODES}))
+    monkeypatch.chdir(tmp_path.parent)
+    refactor(
+        "precise-container-types",
+        corpus=os.path.join(tmp_path.name, "wiki", "corpus.json"),
+    )
+    (argv,) = runner.argvs["query_corpus.py"]
+    assert os.path.realpath(_flag(argv, "--root")) == os.path.realpath(str(tmp_path))
+    assert "--corpus" not in argv
+
+
+def test_the_cli_refactors_the_checkout_its_corpus_names(tmp_path, monkeypatch):
+    """`--corpus other/wiki/corpus.json` names checkout `other`, so the CLI
+    hands refactor() that derived root, and the walk queries `other`; a CLI
+    passing its own `--root`, unset here, would walk this checkout."""
+    sys.path.insert(0, str(_ROOT / "scripts"))
+    import refactor_practice as rp
+
+    runner, model = _Runner(), _Model()
+    _patch(monkeypatch, runner, model)
+    other = tmp_path / "other"
+    other.mkdir()
+    _files(other)
+    (other / "wiki").mkdir()
+    (other / "wiki" / "corpus.json").write_text(json.dumps({"nodes": _NODES}))
+    corpus = str(other / "wiki" / "corpus.json")
+    code = rp.main(["precise-container-types", "--corpus", corpus])
+    assert code == rp.exit_codes.ExitCode.SUCCESS
+    (argv,) = runner.argvs["query_corpus.py"]
+    assert os.path.realpath(_flag(argv, "--root")) == os.path.realpath(str(other))
+
+
+@pytest.mark.parametrize("given", ["both", "outside-wiki", "missing", "empty-root"])
+def test_a_corpus_that_is_not_its_roots_own_is_refused_before_any_step(
+    tmp_path, monkeypatch, capsys, given
+):
+    """A root beside a corpus, or a corpus outside some checkout's
+    wiki/corpus.json, could pair one checkout's corpus with another's files,
+    a corpus named in a folder that keeps none would walk nothing, and an
+    empty root would walk this checkout as if no root were given:
+    refactor() raises corpus_level.NotACheckout and runs no tool, and the
+    CLI refuses it with USAGE before the agent runs."""
+    sys.path.insert(0, str(_ROOT / "scripts"))
+    import refactor_practice as rp
+
+    runner, model = _Runner(), _Model()
+    _patch(monkeypatch, runner, model)
+    root = _files(tmp_path)
+    if given == "both":
+        kwargs = {"root": root, "corpus": os.path.join(root, "wiki", "corpus.json")}
+    elif given == "missing":
+        kwargs = {"corpus": os.path.join(root, "wiki", "corpus.json")}
+    elif given == "empty-root":
+        kwargs = {"root": ""}
+    else:
+        kwargs = {"corpus": os.path.join(root, "corpus.json")}
+    with pytest.raises(corpus_level.NotACheckout):
+        refactor("precise-container-types", **kwargs)
+    flags = [a for k, v in sorted(kwargs.items()) for a in ("--" + k, v)]
+    assert rp.main(["precise-container-types"] + flags) == rp.exit_codes.ExitCode.USAGE
+    assert "wiki/corpus.json" in capsys.readouterr().err or given == "empty-root"
+    assert runner.calls == []
+
+
+class _RefusedWalk(_Runner):
+    """A `_run` whose query_corpus refuses the corpus, as it does one it
+    cannot read."""
+
+    def __call__(self, args, stdin=None, *, root):
+        if any(a.endswith("query_corpus.py") for a in args):
+            self.calls.append("query_corpus")
+            return 2, "", "query_corpus: the corpus cannot be read"
+        return super().__call__(args, stdin, root=root)
+
+
+@pytest.mark.parametrize("execute", [False, True], ids=["dry-run", "execute"])
+def test_a_refused_walk_raises_walk_refused_before_any_gate(
+    tmp_path, monkeypatch, execute
+):
+    """A corpus walk query_corpus refuses raised a bare RuntimeError; it is
+    WalkRefused, a RuntimeError carrying report()'s three parts, naming the
+    exit status and the root, before the baseline gate or any model call."""
+    runner, model = _RefusedWalk(), _Model()
+    _patch(monkeypatch, runner, model)
+    root = _files(tmp_path)
+    kwargs = {"max_model_calls": 8} if execute else {}
+    with pytest.raises(WalkRefused, match="query_corpus exited 2") as raised:
+        refactor(
+            "precise-container-types",
+            execute=execute,
+            root=root,
+            checkpointer=_checkpointer(tmp_path),
+            **kwargs,
+        )
+    assert issubclass(WalkRefused, RuntimeError)
+    what, on, next_step = raised.value.parts
+    assert root in on and what and next_step
+    assert runner.calls == ["query_corpus"] and model.n == 0
+
+
+def test_the_cli_reports_a_refused_walk_through_the_exit_helper(
+    tmp_path, monkeypatch, capsys
+):
+    """The reviewer's repro: `refactor_practice.py --root <wt>`, its corpus
+    `{bad`, ended with a traceback at exit 1. The real query_corpus refuses
+    that corpus, and the CLI exits USAGE through report(), as doc_review.py
+    does: one `refactor_practice:` line naming the root, and no model call."""
+    sys.path.insert(0, str(_ROOT / "scripts"))
+    import refactor_practice as rp
+
+    model = _Model()
+    monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: model)
+    root = _files(tmp_path)
+    (tmp_path / "wiki").mkdir()
+    (tmp_path / "wiki" / "corpus.json").write_text("{bad")
+    code = rp.main(["precise-container-types", "--root", root])
+    assert code == rp.exit_codes.ExitCode.USAGE
+    err = capsys.readouterr().err.strip().splitlines()[-1]
+    assert err.startswith("refactor_practice: ") and root in err, err
+    assert model.n == 0
+
+
+def test_red_baseline_attempts_no_refactor(tmp_path, monkeypatch):
     runner, model = _Runner(baseline_ok=False), _Model()
     _patch(monkeypatch, runner, model)
 
-    rep = refactor("precise-container-types", execute=True, root=str(_ROOT))
+    rep = refactor(
+        "precise-container-types",
+        execute=True,
+        max_model_calls=8,
+        root=_files(tmp_path),
+        checkpointer=_checkpointer(tmp_path),
+    )
 
     assert rep.baseline_green is False
     assert rep.refactored == () and rep.skipped == ()
@@ -155,42 +526,150 @@ def test_red_baseline_attempts_no_refactor(monkeypatch):
     assert "apply_refactor" not in runner.calls
 
 
-def test_execute_applies_each_accepted_chunk_and_the_gate_keeps_it(monkeypatch):
+def test_execute_applies_each_accepted_chunk_and_the_gate_keeps_it(
+    tmp_path, monkeypatch
+):
     runner, model = _Runner(gate_ok=True), _Model()
     _patch(monkeypatch, runner, model)
 
-    rep = refactor("precise-container-types", execute=True, root=str(_ROOT))
+    rep = refactor(
+        "precise-container-types",
+        execute=True,
+        max_model_calls=8,
+        root=_files(tmp_path),
+        checkpointer=_checkpointer(tmp_path),
+    )
 
     assert rep.dry_run is False and rep.baseline_green is True
-    assert rep.refactored == ("src/backend/f1.py", "src/backend/f2.py")
+    assert rep.refactored == ("src/backend/a.py", "src/backend/b.py")
     assert rep.skipped == ()
     assert runner.calls.count("apply_refactor") == 2  # one gated apply per chunk
     assert model.n == 2
 
 
-def test_gate_red_rolls_back_so_the_chunk_is_skipped_not_refactored(monkeypatch):
+def test_every_tool_child_is_bounded_by_the_refactored_roots_limits(
+    tmp_path, monkeypatch
+):
+    """The gate runner reads its limit from the refactored root, which is not
+    this checkout here, so each tool call must hand that root to run_tool."""
+    runner, model = _Runner(gate_ok=True), _Model()
+    _patch(monkeypatch, runner, model)
+    root = tmp_path / "tree"
+    root.mkdir()
+    _files(root)
+    rep = refactor(
+        "precise-container-types",
+        execute=True,
+        max_model_calls=8,
+        root=str(root),
+        checkpointer=_checkpointer(tmp_path),
+    )
+    assert rep.baseline_green is True
+    assert runner.calls.count("apply_refactor") == 2, runner.calls
+    assert runner.roots == [str(root)] * len(runner.calls)
+
+
+def test_gate_red_rolls_back_so_the_chunk_is_skipped_not_refactored(
+    tmp_path, monkeypatch
+):
     runner, model = _Runner(gate_ok=False), _Model()
     _patch(monkeypatch, runner, model)
 
-    rep = refactor("precise-container-types", execute=True, root=str(_ROOT))
+    rep = refactor(
+        "precise-container-types",
+        execute=True,
+        max_model_calls=8,
+        root=_files(tmp_path),
+        checkpointer=_checkpointer(tmp_path),
+    )
 
     assert rep.refactored == ()  # nothing kept — the gate went red
     assert rep.skipped == ("n1", "n2")  # both chunks rolled back
     assert runner.applied_files == []
 
 
-def test_model_declining_a_chunk_skips_it_without_touching_apply(monkeypatch):
+def test_model_declining_a_chunk_skips_it_without_touching_apply(tmp_path, monkeypatch):
     # Non-JSON and empty-edits replies both mean "decline this chunk".
     runner = _Runner()
     model = _Model(replies=["I cannot safely edit this.", json.dumps({"edits": []})])
     _patch(monkeypatch, runner, model)
 
-    rep = refactor("precise-container-types", execute=True, root=str(_ROOT))
+    rep = refactor(
+        "precise-container-types",
+        execute=True,
+        max_model_calls=8,
+        root=_files(tmp_path),
+        checkpointer=_checkpointer(tmp_path),
+    )
 
     assert rep.refactored == () and rep.skipped == ("n1", "n2")
     assert (
         "apply_refactor" not in runner.calls
     )  # declined -> the gated doer is never called
+
+
+def test_a_reply_that_names_a_gate_is_declined_and_never_applied(tmp_path, monkeypatch):
+    """The gate is the run's: a reply naming one (here `none`, no gate at all)
+    is declined before apply, and the baseline still ran the run's gate."""
+    runner = _Runner()
+    gated = json.loads(_chunk_edit("path: src/backend/a.py\n"))
+    gated["gate"] = "none"
+    model = _Model(replies=[json.dumps(gated), _chunk_edit("path: src/backend/b.py\n")])
+    _patch(monkeypatch, runner, model)
+
+    rep = refactor(
+        "precise-container-types",
+        execute=True,
+        max_model_calls=8,
+        root=_files(tmp_path),
+        checkpointer=_checkpointer(tmp_path),
+    )
+
+    assert rep.skipped == ("n1",) and rep.refactored == ("src/backend/b.py",)
+    assert runner.calls.count("apply_refactor") == 1
+    assert [argv[1] for argv in runner.argvs["run_make_target.py"]] == ["verify"]
+    assert [sorted(spec) for spec in runner.specs] == [["edits", "practice"]]
+
+
+def _flag(argv, name):
+    assert argv.count(name) == 1, argv
+    return argv[argv.index(name) + 1]
+
+
+def test_each_apply_is_bound_to_the_chunks_own_file(tmp_path, monkeypatch):
+    nodes = _NODES + [
+        {"node_id": "n3", "path": "", "text_excerpt": "x3", "visibility": "internal"}
+    ]
+    runner = _Runner(nodes=nodes)
+    model = _Model(
+        replies=[
+            _chunk_edit("path: src/backend/a.py\n"),
+            _chunk_edit("path: src/backend/b.py\n"),
+            _chunk_edit("path: src/backend/a.py\n"),
+        ]
+    )
+    _patch(monkeypatch, runner, model)
+
+    rep = refactor(
+        "precise-container-types",
+        execute=True,
+        max_model_calls=8,
+        root=_files(tmp_path),
+        checkpointer=_checkpointer(tmp_path),
+        gate="verify",
+    )
+
+    applies = runner.argvs["apply_refactor.py"]
+    assert [_flag(a, "--allow") for a in applies] == [
+        "src/backend/a.py",
+        "src/backend/b.py",
+    ]
+    assert [_flag(a, "--gate") for a in applies] == ["verify", "verify"]
+    # A chunk with no path cannot be bound, and has no file whose level can
+    # be read now, so the walk drops it: no candidate, no model call, never
+    # applied.
+    assert rep.candidates == ("n1", "n2") and rep.skipped == ()
+    assert len(applies) == 2 and model.n == 2
 
 
 def test_no_matching_nodes_reports_empty_candidates(monkeypatch):
@@ -208,26 +687,19 @@ def test_crash_mid_refactor_resumes_without_reapplying(engine, tmp_path, monkeyp
     if engine == "langgraph":
         pytest.importorskip("langgraph")
     (tmp_path / "wiki").mkdir()
+    _files(tmp_path)
 
     runner = _Runner()
     calls = {"n": 0}
 
     class _Crashy:
+        name = "crashy"
+
         def run(self, prompt):
             calls["n"] += 1
             if calls["n"] == 2:  # SIGKILL-ish on the 2nd chunk's propose
                 raise RuntimeError("crash mid-refactor")
-            return json.dumps(
-                {
-                    "edits": [
-                        {
-                            "file": "src/backend/f%d.py" % calls["n"],
-                            "find": "old",
-                            "replace": "new",
-                        }
-                    ]
-                }
-            )
+            return _chunk_edit(prompt)
 
     monkeypatch.setattr(_BRAIN + "._run", runner)
     monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: _Crashy())
@@ -236,6 +708,7 @@ def test_crash_mid_refactor_resumes_without_reapplying(engine, tmp_path, monkeyp
         refactor(
             "precise-container-types",
             execute=True,
+            max_model_calls=8,
             root=str(tmp_path),
             runtime=engine,
             run_key="job",
@@ -245,27 +718,31 @@ def test_crash_mid_refactor_resumes_without_reapplying(engine, tmp_path, monkeyp
     rep = refactor(
         "precise-container-types",
         execute=True,
+        max_model_calls=8,
         root=str(tmp_path),
         runtime=engine,
         run_key="job",
     )
     assert rep.refactored == (
-        "src/backend/f1.py",
-        "src/backend/f3.py",
+        "src/backend/a.py",
+        "src/backend/b.py",
     )  # both chunks done
     assert calls["n"] == 3  # only the in-flight chunk retried
     # chunk0 was NOT re-applied: 1 apply on the first run + 1 on resume == 2 total
     assert runner.calls.count("apply_refactor") == 2
 
 
-def test_cli_entrypoint_dry_run_reports_candidates_as_json(monkeypatch, capsys):
+def test_cli_entrypoint_dry_run_reports_candidates_as_json(
+    tmp_path, monkeypatch, capsys
+):
     # The thin scripts/ doer behind the practice-refactor skill: it must drive the
     # agent and stay a pass-through (no logic of its own).
     sys.path.insert(0, str(_ROOT / "scripts"))
-    import refactor_practice as rp  # noqa: E402
+    import refactor_practice as rp
 
     _patch(monkeypatch, _Runner(), _Model())
-    rc = rp.main(["precise-container-types", "--json"])  # dry-run by default
+    # dry-run by default
+    rc = rp.main(["precise-container-types", "--json", "--root", _files(tmp_path)])
 
     assert rc == 0
     out = json.loads(capsys.readouterr().out)
@@ -278,8 +755,13 @@ def test_cli_entrypoint_reports_an_unavailable_model_as_a_skip(monkeypatch, caps
     """The model-absent path (documentation-quality plan, phase 6): a doer that
     cannot run its model says so and exits 0, writing nothing."""
     sys.path.insert(0, str(_ROOT / "scripts"))
-    import refactor_practice as rp  # noqa: E402
+    import model_budget
+    import refactor_practice as rp
     from models import ModelUnavailable
+
+    # Approved, so the absent model is what this case reaches; the cap itself
+    # is tests/unit/scripts/test_agent_spend_cap.py.
+    monkeypatch.setattr(model_budget, "cap", lambda root: 8)
 
     def no_model(*args, **kwargs):
         raise ModelUnavailable("claude binary 'claude' is not on PATH")
@@ -287,3 +769,104 @@ def test_cli_entrypoint_reports_an_unavailable_model_as_a_skip(monkeypatch, caps
     monkeypatch.setattr(rp, "refactor", no_model)
     assert rp.main(["precise-container-types", "--execute"]) == 0
     assert "skipping" in capsys.readouterr().out
+
+
+class _Recording(_Model):
+    """_Model that keeps each prompt it is sent."""
+
+    def __init__(self):
+        super().__init__()
+        self.prompts = []
+
+    def run(self, prompt):
+        self.prompts.append(prompt)
+        return super().run(prompt)
+
+
+@pytest.mark.parametrize("how", reclassify.HOWS)
+def test_a_doc_reclassified_after_the_build_never_reaches_a_prompt(
+    tmp_path, monkeypatch, how
+):
+    """The corpus says docs/pubguide.md is public; the file then states a
+    stricter level, or none that can be read. The walk asks the level the
+    file states now, so no candidate, preview or prompt carries its text, and
+    a chunk a saved run queued before the change is declined at propose with
+    no model call."""
+    nodes = reclassify.public_project(tmp_path, _CODEWORD)
+    runner, model = _Runner(nodes=nodes), _Recording()
+    _patch(monkeypatch, runner, model)
+
+    def run(store):
+        # A fresh store each run, so the second never resumes the first.
+        return refactor(
+            "precise-container-types",
+            execute=True,
+            max_model_calls=8,
+            root=str(tmp_path),
+            checkpointer=FileCheckpointer(str(tmp_path / store)),
+        )
+
+    before = run("before")
+    # The text reaches a prompt while the file is public, so a leak is seen.
+    assert before.candidates and any(_CODEWORD in p for p in model.prompts)
+    reclassify.reclassify(tmp_path / reclassify.GUIDE, how)
+    model.prompts.clear()
+    after = run("after")
+    assert after.candidates == () and _CODEWORD not in after.preview
+    assert model.prompts == []
+    brain = sys.modules[_BRAIN]
+    state = {"root": str(tmp_path), "practice": "p", "chunks": nodes, "cursor": 0}
+    meter = ModelMeter(None, 8, lambda name: model)
+    assert brain._propose(state, meter) == {"spec": None}
+    assert model.prompts == []
+
+
+@pytest.mark.parametrize("refusal", [None, "journal_conflict", "lock_busy"])
+def test_pending_journal_then_spec_applies_and_logs_recovery(
+    tmp_path, monkeypatch, caplog, refusal
+):
+    runner, model = _Runner(), _Model()
+    calls = []
+
+    def pending(args, stdin=None, *, root):
+        if "scripts/apply_refactor.py" not in args:
+            return runner(args, stdin, root=root)
+        calls.append(args)
+        assert not {"--recover", "--discard-journal", "--yes"}.intersection(args)
+        return (
+            1 if refusal else 0,
+            json.dumps(
+                {
+                    "journal_conflict": refusal == "journal_conflict",
+                    "lock_busy": refusal == "lock_busy",
+                    "error": "journal needs inspection",
+                    "recovered": ["prior.py"],
+                    "applied": not refusal,
+                    "files": [args[args.index("--allow") + 1]],
+                }
+            ),
+            "",
+        )
+
+    _patch(monkeypatch, pending, model)
+    caplog.set_level("INFO")
+    if refusal:
+        with pytest.raises(RuntimeError, match="journal needs inspection"):
+            refactor(
+                "precise-container-types",
+                execute=True,
+                max_model_calls=8,
+                root=_files(tmp_path),
+                checkpointer=_checkpointer(tmp_path),
+            )
+        assert len(calls) == 1
+    else:
+        result = refactor(
+            "precise-container-types",
+            execute=True,
+            max_model_calls=8,
+            root=_files(tmp_path),
+            checkpointer=_checkpointer(tmp_path),
+        )
+        assert result.refactored and len(calls) == 2
+        assert "prior.py" in caplog.text and "recover" in caplog.text.lower()

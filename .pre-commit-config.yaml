@@ -1,9 +1,19 @@
-# Install once:  pip install pre-commit && pre-commit install
+# Install once:  pip install -e ".[dev]" (it carries pre-commit) && pre-commit install
+# Installs pre-commit checks and the commit-msg subject hook.
+# The secret scanner once per checkout:  make secrets-install (fetches the
+# pinned release once per machine; the commit hook below refuses until then)
 # Each hook below is a thin TRIGGER (an adapter) that fires a doer;
 # the doer's logic lives in scripts/ or the tool, never inline here.
+default_install_hook_types: [pre-commit, commit-msg]
+default_stages: [pre-commit]
 repos:
   - repo: local
     hooks:
+      - id: commit-subject
+        name: commit subject policy
+        entry: python3 scripts/commit_subject.py --message-file
+        language: system
+        stages: [commit-msg]
       - id: structure
         name: structure & frontmatter conventions
         entry: python3 scripts/check_structure.py
@@ -40,6 +50,20 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      # Every commit runs this one over the index git hands the hook: a
+      # credential-shaped value in what the commit adds is refused, printed as
+      # file, line and rule, never the value. A local hook, so pre-commit
+      # builds nothing: it runs the program `make secrets-install` fetched,
+      # checked by sha256 and recorded, which needs no Go toolchain. No
+      # always_run: pre-commit skips it when a commit adds or changes no file.
+      # `pre-commit run --all-files` runs it with nothing staged, and then it
+      # scans every commit instead, so it never passes, or fails, over zero
+      # files.
+      - id: secret-scan
+        name: secret scan (staged, or every commit when nothing is staged)
+        entry: python3 scripts/scan_secrets.py --staged-or-history
+        language: system
+        pass_filenames: false
   - repo: https://github.com/astral-sh/ruff-pre-commit
     # Must equal the `ruff==` pin in pyproject.toml's `dev` extra: a hook that
     # runs a different ruff than the gate reports the gate's output as a defect.

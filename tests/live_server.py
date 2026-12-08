@@ -20,7 +20,11 @@ from contextlib import contextmanager, suppress
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
+_SCRIPTS = os.path.join(_ROOT, "scripts")
+if _SCRIPTS not in sys.path:
+    sys.path.insert(0, _SCRIPTS)
 
+import config_loader  # noqa: E402
 from scripts.child_env import build_child_env  # noqa: E402
 
 __all__ = [
@@ -65,13 +69,14 @@ def _is_number(value):
 
 def load_e2e_config(root):
     """config/project.json's `e2e` block, refused by name when absent."""
-    path = os.path.join(root, _MANIFEST)
     try:
-        with open(path, encoding="utf-8") as fh:
-            manifest = json.load(fh)
-    except (OSError, ValueError) as exc:
-        raise LiveServerError("%s cannot be read: %s" % (path, exc)) from exc
-    block = manifest.get(_BLOCK) if isinstance(manifest, dict) else None
+        manifest = config_loader.read(str(root))
+        got = config_loader.resolve(
+            manifest, config_loader.rows((_BLOCK,)), _MANIFEST, environ={}
+        )
+    except config_loader.ConfigError as exc:
+        raise LiveServerError("; ".join(exc.lines)) from exc
+    block = got[(_BLOCK,)]
     if not isinstance(block, dict):
         raise LiveServerError("%s has no `%s` object" % (_MANIFEST, _BLOCK))
     return block, manifest
@@ -96,7 +101,7 @@ def load_server_config(root):
             )
     try:
         loopback = ipaddress.ip_address(server["host"]).is_loopback
-    except ValueError:
+    except ValueError:  # noqa: DROP001 -- not loopback raises LiveServerError below
         loopback = False
     if not loopback:
         raise LiveServerError(
@@ -131,7 +136,16 @@ def load_mcp_config(root):
 def rest_dir(root):
     """The REST transport's directory, from `transports.available.rest`."""
     _block, manifest = load_e2e_config(root)
-    available = (manifest.get("transports") or {}).get("available") or {}
+    try:
+        got = config_loader.resolve(
+            manifest,
+            config_loader.rows(("transports", "available")),
+            _MANIFEST,
+            environ={},
+        )
+    except config_loader.ConfigError as exc:
+        raise LiveServerError("; ".join(exc.lines)) from exc
+    available = got[("transports", "available")]
     path = available.get(_REST)
     if not isinstance(path, str) or not path:
         raise LiveServerError(
@@ -173,7 +187,7 @@ def _log_tail(log):
 def _signal_group(pgid, sig):
     """Signal a process group that may already be gone: teardown is the one
     place a vanished process is expected rather than an error."""
-    with suppress(ProcessLookupError):
+    with suppress(ProcessLookupError):  # noqa: DROP002 -- teardown: a process already gone is the end state it wants
         os.killpg(pgid, sig)
 
 
@@ -284,8 +298,8 @@ def _wait_ready(proc, log, probe_url, config, ready_timeout_s):
                     return
         except urllib.error.HTTPError as exc:
             exc.close()  # answering, not ready: keep polling until the deadline
-        except (urllib.error.URLError, OSError):
-            pass  # not listening yet
+        except (urllib.error.URLError, OSError):  # noqa: DROP001 -- not listening yet: keep polling until the deadline
+            pass
         time.sleep(min(config["probe_interval_s"], max(remaining, 0)))
 
 

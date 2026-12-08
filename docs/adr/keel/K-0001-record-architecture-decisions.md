@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: ADR-K-0001: Record architecture decisions
 kind: adr
 layer: n/a
@@ -7,7 +8,7 @@ owner: TBD
 summary: We will record architecturally significant decisions as ADRs.
 id: docs-adr-0001-record-architecture-decisions
 created: 2026-06-17
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---

@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: AAD Reference Agent (copy-paste template)
 kind: demo
 layer: backend
@@ -9,7 +10,7 @@ tags: [demo, agent, surface, aad, template]
 summary: Runnable example — implement AgentSurface, mount the AAD adapter, become discoverable.
 id: demo-aad-reference-agent-readme
 created: 2026-06-18
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---

@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Demo
 kind: demo
 layer: n/a
@@ -9,7 +10,7 @@ tags: []
 summary: Runnable demos / examples of the system in use.
 id: demo-readme
 created: 2026-06-17
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---

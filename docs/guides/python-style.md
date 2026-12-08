@@ -1,6 +1,8 @@
 ---
+schema: keel-doc/1
 title: Python style (how code is written here)
 kind: doc
+form: guide
 layer: n/a
 status: template
 owner: TBD
@@ -8,7 +10,7 @@ tags: [practices, style, readability, robustness, docstrings, comments, agents, 
 summary: The canonical statement of how Python is written in this project — readability and loud failure modes outrank speed; the machine-readable module header; comment and docstring discipline; and how a code agent works here. The provable floor is gated (check_O/E, ruff, mypy); this guide is the judgment above it.
 id: docs-guides-python-style
 created: 2026-08-18
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---
@@ -24,7 +26,8 @@ the names, the docstrings, and the comments before they read the control flow.
 This guide is the **judgment half** of the practices registry
 (`config/practices.json`; catalogue in [coding-practices](coding-practices.md)).
 Its twin for prose is [doc-style](doc-style.md), which states the same contract
-for the documents around the code.
+for the documents around the code, and its twin for shell scripts is
+[shell-style](shell-style.md).
 Everything a rule can decide is already a gate — formatting, typing, the module
 header, exception hygiene. What follows is the part a gate cannot prove, stated
 plainly enough that a reviewer can point at a section and an agent can follow
@@ -60,6 +63,11 @@ wrapped continuation line is silently dropped from what the corpus stores, so
 a wrapped summary reads fine to a human and truncates mid-sentence for every
 agent. Let the line run long — `E501` is deferred here for exactly these
 header lines.
+
+A shell file carries the same two lines in the comment block that opens it,
+and `check_O` holds it to them (CONVENTIONS §1). The keys a header may carry
+are listed in `config/module_header/module-header.schema.json`, the one file that
+defines them.
 
 This is not paperwork. The corpus — the knowledge graph every agent queries —
 is built **from these lines**. A module without them is either invisible to
@@ -111,6 +119,10 @@ style is deliberately comment-heavy — but every comment must earn its line:
   with a config/project.json `change_comments.phrases` phrase as a whole
   word; it cannot see the phrase mid-sentence, which is review's.)
 
+- A comment never keeps old code. Code that is gone lives in git; a
+  commented-out line reads as a live choice nobody made (ruff `ERA001`).
+  Quote another project's code in prose, as words, not as a line that parses.
+
 The test: could a reviewer who distrusts the code check it against the
 comments? If the comments only repeat the code, there is nothing to check
 against.
@@ -129,7 +141,12 @@ Every rule here exists because one of those was found and measured:
   `raise ... from` — `B904`; `tests/integration/test_swallowed_error_gate.py`
   fails a bare `except:` or a broad handler whose body only passes,
   continues, breaks, or returns or assigns a fixed value such as `None`,
-  `-1` or `[]`, unless its suppression gives a reason, and fails any `BLE001` or `E722` suppression with a blank one.)
+  `-1` or `[]`, unless its suppression gives a reason, and fails any `BLE001` or `E722` suppression with a blank one.
+  Through `scripts/expiring_tier.py` it also fails a narrow handler that only
+  passes, continues or breaks, or only returns or assigns a fixed value in
+  place of the error, a `contextlib.suppress(...)` call and an
+  `ignore_errors=True` argument, unless a `# noqa: DROP001`, `DROP002` or
+  `DROP003` gives a reason.)
 - **Distinguish *absent* from *broken*.** "The optional thing is not installed"
   and "the thing is installed but failing" must take different paths: absent →
   say so and continue (exit 0, with a message naming how to get it); broken →
@@ -174,6 +191,17 @@ Every rule here exists because one of those was found and measured:
   into the code that uses it makes every change to the user a change to the
   shared code. (Gated: `tests/integration/test_import_layers_gate.py`, and
   check_D for `from pkg import _sub`.)
+- **A configured value comes through the loader.** Read config/project.json,
+  config/practices.json or a variable they declare through
+  `scripts/config_loader.py` `read`, `resolve` or `env`, and declare a default
+  in the key's `KEYS` row, never in a `.get(key, default)`. A default buried in
+  a reader is a value nobody chose: the loader says on stderr when it uses one
+  (`[using default] <key> = <value>`), and refuses an absent required key or a
+  wrong type by name, so the entry point returns
+  `report(ExitCode.CONFIG, ...)`. (Gated:
+  `tests/integration/test_config_reads_gate.py` fails a direct read that
+  config/project.json `config_reads.allowed` does not excuse;
+  `tests/unit/scripts/test_config_loader.py` holds the loader to its lines.)
 
 For a script wrapping an external tool (an EDA flow, a license query, a farm
 submission), assume the tool **will** misbehave: check the return code, check
@@ -192,6 +220,17 @@ failure so the reader can rerun it by hand.
 - **Explicit over implicit.** No magic globals, no behavior toggled by
   invisible state; wire dependencies in at the call site so a reader can trace
   where anything comes from.
+- **A boolean goes by keyword.** `render(path, dry_run=True)`, not
+  `render(path, True)`: a reader of the call cannot tell what a bare `True`
+  switches. A boolean parameter is keyword-only, after a `*`, and a call passes
+  every boolean by name (ruff `FBT`). An override of a third-party signature
+  keeps that signature with `# noqa: FBT002 -- <reason>`.
+- **A cache has a maximum, and config holds it.** A test module caches a
+  function with `tests/bounded_cache.py` `bounded(root)`, which holds at most
+  config/project.json `tests.cache_max_entries` entries and drops the least
+  recently used past it. An unbounded cache grows with every new argument
+  for the life of the process, and a maximum typed into code is a value no
+  one can tune (ruff `TID251` bans `functools.cache` and `functools.lru_cache`).
 - **Names carry the domain.** `unassigned_pads`, not `res2`; the reader may
   know pad rings far better than Python — meet them in their vocabulary.
 - **Library code logs; entrypoints print.** `print()` is banned outside
@@ -205,11 +244,12 @@ failure so the reader can rerun it by hand.
   logger.info("resolved %s to %s", name, version)   # yes
   logger.info(f"resolved {name} to {version}")      # fails the gate (G004)
   ```
-- **Types are documentation that cannot rot.** mypy runs `strict` over the
-  ratcheted scope (gated): `src/` fully, leaf roots under declared, costed
-  relaxations listed in `config/practices.json` `rulesets.mypy` — every one
-  with its exit condition. Annotate as you write, not after; a precise
-  signature is the cheapest docstring there is.
+- **Types are documentation that cannot rot.** mypy runs `strict` over
+  `config/practices.json` `rulesets.mypy.scope`, with declared relaxations in
+  `rulesets.mypy.overrides`. Code roots outside `rulesets.mypy.scope`, recorded
+  in `rulesets.mypy.ratchet`, are not type-checked by the gate.
+  Annotate as you write, not after; a precise signature is the cheapest
+  docstring there is.
 
 ## 5. How a code agent works here
 
@@ -251,8 +291,13 @@ that quietly becomes load-bearing is precisely the file nobody re-reads.
 | A swallowed error carries a reason | gate | `tests/integration/test_swallowed_error_gate.py` |
 | A process ends only at an entry point | gate | `tests/integration/test_exit_gate.py` |
 | Imports flow up the layer order; no private submodule from outside | gate | `tests/integration/test_import_layers_gate.py`, `check_D` |
+| A configured value is read only through the config loader | gate | `tests/integration/test_config_reads_gate.py` |
+| A test function shows it can fail | gate | `tests/integration/test_assertion_quality_gate.py` |
 | A comment does not open by reporting a change | gate (heuristic) | `tests/integration/test_change_comment_gate.py` |
 | No `print()` in library code | gate | ruff `T20` |
+| A boolean is declared and passed by keyword | gate | ruff `FBT` |
+| A cache's maximum comes from config | gate | ruff `TID251`, `tests/bounded_cache.py` |
+| No commented-out code | gate | ruff `ERA001` |
 | Inline-constructed backends (DI), `isinstance` chains, hot-path `__slots__`, resources outside `with` | advisory | `make advise` |
 | Function size, complexity, naming | judgment | this guide + review |
 | Comment quality (a change reported mid-sentence included), absent-vs-broken splits | judgment | this guide + review |

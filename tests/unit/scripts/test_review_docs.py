@@ -1,11 +1,13 @@
 """
-title: Unit — review_docs (the freshness rule)
+title: Unit — review_docs (the freshness rule and its advisories)
 kind: tests
 layer: n/a
-summary: The pure half of scripts/review_docs.py, pinned: `updated:` must be an ISO date, never earlier than the file's last commit, and a file modified in the working tree must carry today's date or later. Measured before the rule landed: 135 of 153 governed documents were stamped earlier than their last commit — including AGENT.md and CONVENTIONS.md — and nothing said so.
+summary: The pure half of scripts/jobs/review_docs.py, pinned: `updated:` must be an ISO date, never earlier than the author date of the file's last commit, and a file modified in the working tree must carry today's date or later. Measured before the rule landed: 135 of 153 governed documents were stamped earlier than their last commit — including AGENT.md and CONVENTIONS.md — and nothing said so. The change-opener advisory, pinned too: each kind of thought opener is read, a phrase counts only as a whole word ("Nowhere" and "Nowadays" are not "now"), the period after a quoted or parenthesised step's number ends no sentence (the shapes of the three lines the real tree reported), while a heading's or a cell's own number and a sentence that ends in a number (`## 3. Removed checks`, "added in 2024.", "1,000.", a line ending "2.") hide no opener after them, a present claim at one ("2. Now run X", a `fixed-point` cell) is reported while `--strict` still exits 0, no manifest is a stated "unchecked", a refused opener list exits 14 with the loader's reason (which key, and why) on the refusal line, and the copied fence grammar equals check_structure's, down to a fence that closes only on its own character (a `~~~` line inside a backtick fence is content, and the reverse) and only when followed by spaces or tabs.
 """
 
+import ast
 import datetime
+import inspect
 import json
 import os
 import subprocess
@@ -17,7 +19,9 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
+import config_loader  # noqa: E402
 import review_docs  # noqa: E402
+from exit_codes import ExitCode  # noqa: E402
 
 import hermetic_git  # noqa: E402
 
@@ -58,8 +62,9 @@ def test_a_never_committed_document_is_held_only_to_today_when_modified():
     assert len(_find(("new.md", "2026-01-01", None, True))) == 1
 
 
-def test_a_stamp_that_is_not_a_date_is_a_finding():
-    out = _find(("a.md", "yesterday", "2026-08-18", False))
+@pytest.mark.parametrize("stamp", ["yesterday", "2026-09-02\n"])
+def test_a_stamp_that_is_not_a_date_is_a_finding(stamp):
+    out = _find(("a.md", stamp, "2026-08-18", False))
     assert len(out) == 1 and "not a date" in out[0]["reason"]
 
 
@@ -127,6 +132,425 @@ def test_mentions_never_make_strict_fail(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(review_docs, "collect", lambda root: [])
     assert review_docs.main(["--root", str(tmp_path), "--strict"]) == 0
     assert "unresolved mention" in capsys.readouterr().out
+
+
+# --- change openers: advisory, since a participle or "now" is as often a present claim
+
+_PHRASES = [
+    "now",
+    "no longer",
+    "previously",
+    "added",
+    "changed",
+    "removed",
+    "moved",
+    "fixed",
+]
+
+
+def _opener_root(tmp_path, phrases=_PHRASES, history=("CHANGELOG.md", "docs/adr/")):
+    (tmp_path / "config").mkdir(exist_ok=True)
+    (tmp_path / "config" / "project.json").write_text(
+        json.dumps(
+            {
+                "change_comments": {"phrases": list(phrases)},
+                "doc_drift": {"history_paths": list(history)},
+            }
+        ),
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def _openers(root, name, text):
+    (root / name).write_text(text, encoding="utf-8")
+    phrases, history = review_docs.opener_policy(str(root))
+    return review_docs.change_openers(
+        review_docs.shipped_markdown(str(root), history), phrases
+    )
+
+
+def test_the_fence_grammar_has_the_same_syntax_tree():
+    """Conflict guards require a copy; syntax equality pins every grammar path."""
+    sys.path.insert(0, str(_ROOT / "scripts"))
+    import check_structure as cs
+
+    original = ast.parse(inspect.getsource(cs._fence_scan)).body[0]
+    wrapper = ast.parse(inspect.getsource(review_docs.unfenced_lines))
+    copied = next(
+        node
+        for node in ast.walk(wrapper)
+        if isinstance(node, ast.FunctionDef) and node.name == "scan"
+    )
+    # Only the entry name differs: tolerating any other rewrite could hide drift.
+    copied.name = "_fence_scan"
+    assert ast.dump(original) == ast.dump(copied)
+    assert review_docs.INLINE_CODE.pattern == cs._INLINE_CODE.pattern
+    assert review_docs.HTML_BLOCK_TYPE_7.pattern == cs.HTML_BLOCK_TYPE_7.pattern
+
+
+def test_the_fence_grammar_has_the_same_output():
+    """Pin the wrapper too, on tracked Markdown (every walked Markdown file
+    when git is not installed or no repository holds the tree) and every
+    regression string."""
+    sys.path.insert(0, str(_ROOT / "scripts"))
+    import check_structure as cs
+    import git_tree
+
+    paths = []
+    for directory, _dirs, names in cs.sorted_walk(str(_ROOT)):
+        for name in names:
+            if name.endswith((".md", ".md.jinja")):
+                path = Path(directory) / name
+                paths.append(path.relative_to(_ROOT).as_posix())
+    try:
+        kept = git_tree.tracked(str(_ROOT), paths)
+    except git_tree.NoGitError:
+        # A generated project runs this suite before its first `git init`
+        # (tests/integration/test_copier_generation.py); with no repository
+        # the tree is every file the structure walk reaches, as
+        # tests/integration/test_committed_secrets_gate.py reads it.
+        kept = paths
+    tree_texts = [
+        (rel, (_ROOT / rel).read_text(encoding="utf-8")) for rel in sorted(kept)
+    ]
+    assert tree_texts, "a pin over zero tree documents"
+    regression = _ROOT / "tests/unit/scripts/test_check_structure_fences.py"
+    regression_texts = [
+        ("fence regression line %s" % node.lineno, node.value)
+        for node in ast.walk(ast.parse(regression.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    ]
+    assert regression_texts, "a pin over zero regression texts"
+    from test_check_structure_fences import blank_html_cases
+
+    generated = [(label, text) for label, text, _lines, _opened in blank_html_cases()]
+    assert generated, "a pin over zero generated tag cases"
+    markers = [
+        ("<pre>", "</pre>"),
+        ("<!--", "-->"),
+        ("<?target", "?>"),
+        ("<!DOCTYPE", ">"),
+        ("<![CDATA[", "]]>"),
+    ]
+    assert len(markers) == 5
+    generated.extend(
+        (start, start + "\n\n```\n" + end + "\nafter") for start, end in markers
+    )
+    for label, text in tree_texts + regression_texts + generated:
+        assert review_docs.unfenced_lines(text) == cs._unfenced_lines(text), label
+
+
+@pytest.mark.parametrize("start", ["<details>", "<x-panel>"])
+def test_blank_line_html_cannot_hide_following_prose(start):
+    lines = review_docs.unfenced_lines(start + "\n```\n\nNow review this.")
+    assert len(lines) == 4
+    assert lines == ["", "", "", "Now review this."]
+
+
+@pytest.mark.parametrize(
+    "planted, exempt",
+    [
+        (
+            "A line with no stop\n\nNow the gate runs twice.",
+            "A line with no stop\nnow the gate runs twice.",
+        ),
+        ("`x` reads it. Changed: `y`.", "`x` reads it. `y` changed."),
+        ("- **Added** a second pass.", "- A second pass, `added` by the gate."),
+        ("| Row | Changed to read the manifest. |", "| Row | Reads the manifest. |"),
+        (
+            "It reads one file. No longer slow.",
+            "It reads one file, no longer slow.",
+        ),
+        (
+            "It reads one file\nand two more.\nNow fast.",
+            "It reads one\nnow fast file.",
+        ),
+        ("## Removed checks", "```\nRemoved checks\n```"),
+    ],
+    ids=[
+        "paragraph",
+        "code-span",
+        "list-item",
+        "table-cell",
+        "sentence",
+        "next-line",
+        "heading",
+    ],
+)
+def test_a_change_phrase_at_each_kind_of_opener_is_reported_once(
+    tmp_path, planted, exempt
+):
+    root = _opener_root(tmp_path)
+    assert _openers(root, "a.md", "# Guide\n\nIt reads.\n") == []
+    found = _openers(root, "a.md", "# Guide\n\n" + planted + "\n")
+    assert len(found) == 1 and found[0][0] == "a.md", found
+    assert _openers(root, "a.md", "# Guide\n\n" + exempt + "\n") == []
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("| Rule | It reads. Now it reads twice. |", [("a.md", 1, "now")]),
+        (
+            "| Rule | It reads. |\n|---|---|\n| 2 | One. Removed two. |",
+            [("a.md", 3, "removed")],
+        ),
+        ('| Rule | It is a step ("2. Now run X"). |', []),
+        ("| Rule | Reads a \\| Now b. |", []),
+        ("| Rule | Reads a \\\\| Now b. |", [("a.md", 1, "now")]),
+        ("| Rule | It reads it, e.g. now twice. |", []),
+        ("| Rule | It reads **once.** Now twice. |", [("a.md", 1, "now")]),
+    ],
+    ids=[
+        "cell-sentence",
+        "body-row-sentence",
+        "cell-step-number",
+        "escaped-pipe",
+        "escaped-backslash-pipe",
+        "cell-abbreviation",
+        "cell-closing-emphasis",
+    ],
+)
+def test_a_sentence_inside_a_table_cell_opens_a_thought(tmp_path, text, expected):
+    """A cell is prose like a paragraph: a sentence after `.`, `!` or `?` in
+    it opens a thought, and a quoted step's number ends none."""
+    root = _opener_root(tmp_path)
+    assert _openers(root, "a.md", text + "\n") == expected
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("It reads it, e.g. now twice.", []),
+        ("It reads it, i.e.\nnow twice.", []),
+        ("It takes 2.5 s. Now it reads twice.", [("a.md", 1, "now")]),
+        ("It reads **once.** Now twice.", [("a.md", 1, "now")]),
+        ('It reads "once." Now twice.', [("a.md", 1, "now")]),
+    ],
+    ids=[
+        "abbreviation",
+        "abbreviation-at-line-end",
+        "decimal",
+        "closing-emphasis",
+        "closing-quote",
+    ],
+)
+def test_a_sentence_ends_where_the_next_one_opens(tmp_path, text, expected):
+    """A period ends a sentence only when the next word does not open in
+    lower case, so "e.g." ends none; closing emphasis or a closing quote
+    after the stop still ends one, in a line and at its end alike."""
+    root = _opener_root(tmp_path)
+    assert _openers(root, "a.md", text + "\n") == expected
+
+
+def test_a_change_phrase_at_a_sentence_opener_is_an_advisory_line(
+    tmp_path, monkeypatch, capsys
+):
+    root = _opener_root(tmp_path)
+    (root / "guide.md").write_text("It reads one file. Now it reads two.\n")
+    monkeypatch.setattr(review_docs, "collect", lambda root: [])
+    assert review_docs.main(["--root", str(root)]) == 0
+    lines = [
+        line
+        for line in capsys.readouterr().out.splitlines()
+        if line.startswith("OPENER ")
+    ]
+    assert len(lines) == 1 and lines[0].startswith("OPENER guide.md:1:")
+    assert "'now'" in lines[0] and "(advisory)" in lines[0]
+
+
+@pytest.mark.parametrize("mode", [[], ["--strict"], ["--json"], ["--strict", "--json"]])
+def test_an_opener_advisory_fails_no_mode(tmp_path, monkeypatch, capsys, mode):
+    root = _opener_root(tmp_path)
+    (root / "guide.md.jinja").write_text("Now it reads two.\n")
+    monkeypatch.setattr(review_docs, "collect", lambda root: [])
+    assert review_docs.main(["--root", str(root)] + mode) == 0
+    out = capsys.readouterr().out
+    if "--json" in mode:
+        assert json.loads(out)["change_openers"] == [
+            {"path": "guide.md.jinja", "line": 1, "phrase": "now"}
+        ]
+    else:
+        assert "OPENER guide.md.jinja:1:" in out
+
+
+@pytest.mark.parametrize(
+    "text, phrase",
+    [
+        ("2. Now run `make verify`, then commit.", "now"),
+        ("| Mode | Rerun |\n|---|---|\n| writer | fixed-point |", "fixed"),
+        ("Removed entries are reported by the audit.", "removed"),
+        ("Added keys need a `KEYS` row.", "added"),
+        ("Moved files keep their history.", "moved"),
+    ],
+    ids=["ordered-step", "table-cell", "removed", "added", "moved"],
+)
+def test_a_present_claim_at_an_opener_is_reported_and_strict_still_passes(
+    tmp_path, monkeypatch, capsys, text, phrase
+):
+    """The reason the rule is advisory: each of these is true prose a reader
+    keeps, so it is reported for judgement and fails nothing."""
+    root = _opener_root(tmp_path)
+    assert [f[2] for f in _openers(root, "guide.md", text + "\n")] == [phrase]
+    monkeypatch.setattr(review_docs, "collect", lambda root: [])
+    assert review_docs.main(["--root", str(root), "--strict"]) == 0
+    out = capsys.readouterr().out
+    assert "OPENER guide.md:" in out and "1 change opener(s) (advisory)" in out
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Nowhere does the gate read it.",
+        "Nowadays the gate reads it.",
+        "Fixedness is not a word the gate reads.",
+        "Movedown is a flag the gate reads.",
+    ],
+    ids=["nowhere", "nowadays", "fixedness", "movedown"],
+)
+def test_a_phrase_inside_a_longer_word_is_not_an_opener(tmp_path, text):
+    """A phrase counts only as a whole word: "Nowhere" and "Nowadays" are not
+    "now", and a word that merely starts with "fixed" or "moved" is not either."""
+    root = _opener_root(tmp_path)
+    assert _openers(root, "a.md", text + "\n") == []
+    assert _openers(root, "a.md", "Now, " + text[0].lower() + text[1:] + "\n") == [
+        ("a.md", 1, "now")
+    ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # agents/doc_reviewer/prompt.md
+        "   If it reports a change, rewrite that\n"
+        '   sentence only to say what is true; if it is a present claim ("2. Now run\n'
+        '   X", a cell), return nothing.',
+        # agents/tools/review_docs.tool.md
+        'that opens with a phrase ("Now\n'
+        'runs X" reports a change; "2. Now run X" is a step, so a reader judges it).',
+        # docs/guides/deterministic-checks.md
+        'participle or "now" at an opener is as often a present claim ("2. Now run `make\n'
+        'verify`", a cell) as a report.',
+        # the same step number at a line's end
+        'It is as often a present claim ("2.\nNow run X") as a report.',
+    ],
+    ids=["prompt", "tool-spec", "guide", "line-end"],
+)
+def test_a_step_number_does_not_end_a_sentence(tmp_path, text):
+    """A digit run after an opening quote or bracket is a step's number, not
+    a sentence end, so the "Now" after a quoted "2." opens nothing. Shapes of the three lines
+    the real tree reported before the rule."""
+    root = _opener_root(tmp_path)
+    assert _openers(root, "a.md", text + "\n") == []
+
+
+@pytest.mark.parametrize(
+    "text, line, phrase",
+    [
+        ("## 3. Removed checks", 1, "removed"),
+        ("### 12. Now the gate runs twice", 1, "now"),
+        ("## 3) Removed checks", 1, "removed"),
+        ("| Step | What |\n|---|---|\n| 4 | 4) Added a row |", 3, "added"),
+        ("It was added in 2024. Now it runs twice.", 1, "now"),
+        ("The count is 2. Now it is three.", 1, "now"),
+        ("It cost 1,000. Previously it cost less.", 1, "previously"),
+        ("The count is 2.\nNow it is three.", 2, "now"),
+    ],
+    ids=[
+        "numbered-heading",
+        "numbered-heading-now",
+        "parenthesised-heading",
+        "numbered-cell",
+        "year",
+        "count",
+        "thousands",
+        "count-at-line-end",
+    ],
+)
+def test_a_number_that_is_no_quoted_step_still_ends_a_sentence(
+    tmp_path, text, line, phrase
+):
+    """The step-number rule is for a quoted or parenthesised step ("2. Now run
+    X"); a heading's or a cell's own number and a sentence that ends in a
+    number hide no opener after them."""
+    root = _opener_root(tmp_path)
+    assert _openers(root, "a.md", text + "\n") == [("a.md", line, phrase)]
+
+
+def test_a_word_before_the_period_still_ends_a_sentence(tmp_path):
+    root = _opener_root(tmp_path)
+    assert _openers(root, "a.md", 'It is a claim ("two. Now run X").\n') == [
+        ("a.md", 1, "now")
+    ]
+    assert _openers(root, "a.md", "It reads v2.\nNow it runs.\n") == [
+        ("a.md", 2, "now")
+    ]
+
+
+def test_a_twin_is_read_and_history_and_symlinks_are_not(tmp_path):
+    root = _opener_root(tmp_path)
+    (root / "docs" / "adr").mkdir(parents=True)
+    (root / "docs" / "adr" / "a.md").write_text("Now history.\n", encoding="utf-8")
+    (root / "CHANGELOG.md.jinja").write_text("Now history.\n", encoding="utf-8")
+    (root / "linked.md").symlink_to(root / "docs" / "adr" / "a.md")
+    assert _openers(root, "README.md.jinja", "{{ name }}\n\nNow it runs.\n") == [
+        ("README.md.jinja", 3, "now")
+    ]
+
+
+def test_openers_appear_in_the_json_report(tmp_path, monkeypatch, capsys):
+    root = _opener_root(tmp_path)
+    (root / "a.md").write_text("Now it runs.\n", encoding="utf-8")
+    monkeypatch.setattr(review_docs, "collect", lambda root: [])
+    assert review_docs.main(["--root", str(root), "--json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["change_openers"] == [{"path": "a.md", "line": 1, "phrase": "now"}]
+
+
+def test_no_manifest_is_unchecked_never_clean(tmp_path, monkeypatch, capsys):
+    (tmp_path / "a.md").write_text("Now it runs.\n", encoding="utf-8")
+    monkeypatch.setattr(review_docs, "collect", lambda root: [])
+    assert review_docs.main(["--root", str(tmp_path), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["change_openers"] is None
+    assert review_docs.main(["--root", str(tmp_path)]) == 0
+    assert "change openers unchecked: no config/project.json" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "manifest, reason",
+    [
+        (
+            '{"change_comments": {"phrases": ["now"]}, "change_comments": {}, '
+            '"doc_drift": {"history_paths": ["CHANGELOG.md"]}}',
+            'the key "change_comments" appears twice',
+        ),
+        (
+            '{"change_comments": {"phrases": []}, '
+            '"doc_drift": {"history_paths": ["CHANGELOG.md"]}}',
+            "change_comments.phrases is array; accepted: a list of strings with "
+            "a non-empty list",
+        ),
+        (
+            '{"change_comments": {"phrases": ["now"]}, "doc_drift": {}}',
+            "[not set] doc_drift.history_paths  (required, no default",
+        ),
+    ],
+    ids=["key-twice", "empty-phrases", "no-history-paths"],
+)
+def test_a_refused_opener_list_is_a_config_fault(
+    tmp_path, monkeypatch, capsys, manifest, reason
+):
+    """The refusal carries the loader's reason: which key, and why. The key
+    names alone are no evidence, since the remedy always holds them."""
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "project.json").write_text(manifest, encoding="utf-8")
+    monkeypatch.setattr(review_docs, "collect", lambda root: [])
+    assert review_docs.main(["--root", str(tmp_path)]) == ExitCode.CONFIG
+    err = capsys.readouterr().err
+    # The loader prints its own line too; the reason must reach the refusal.
+    refusal = [line for line in err.splitlines() if line.startswith("review_docs: ")]
+    assert len(refusal) == 1 and reason in refusal[0], err
 
 
 # --- roster rows: the facts the doc reviewer judges -----------------------------
@@ -278,10 +702,12 @@ def test_a_run_date_config_fault_is_answered_with_the_config_fix(
         (None, "tomorrow"),
         (None, ""),
         (None, "1.5"),
+        (None, "0\n"),
         # Digits, but past datetime's year 9999: fromtimestamp raises, and an
         # uncaught raise exits 1, which in `--check` means "would restamp".
         (None, "99999999999999"),
         ("2026-9-2", None),
+        ("2026-09-02\n", None),
         ("2026-02-30", None),
     ],
 )
@@ -299,7 +725,7 @@ def test_the_judge_exits_2_on_a_malformed_date_source(tmp_path, monkeypatch, cap
 
 # --- read-only git: the judge must not rewrite .git/index ----------------------
 #
-# Measured on git 2.43.5 (docs/design/downstream-feedback.md CMP-1.S5): `git diff
+# Measured on git 2.43.5: `git diff
 # HEAD` and plain `git status` refresh stat data and rewrite .git/index, even with
 # GIT_OPTIONAL_LOCKS=0; `git --no-optional-locks status`, ls-files, log and
 # rev-parse do not. A "read-only" judge pointed at another project's tree must
@@ -379,6 +805,49 @@ def test_modified_paths_below_the_repository_top_are_root_relative(repo):
     assert review_docs.modified_paths(str(repo)) == {"sub/docs/a.md", "outside.md"}
     records = review_docs.collect(str(sub))
     assert {r[0] for r in records if r[3]} == {"docs/a.md"}
+
+
+def _commit_cache_docs(top, *, declare=True):
+    """A tracked document in a folder named loop-cache at the top and one in
+    another folder of the same name; the manifest declares the top one."""
+    if declare:
+        manifest = top / "config" / "project.json"
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_text(
+            '{"tests": {"cache_dir": "loop-cache"}}\n', encoding="utf-8"
+        )
+    for rel in ("loop-cache/README.md", "pkg/loop-cache/README.md"):
+        path = top / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(_DOC % (rel, rel), encoding="utf-8")
+    _git(top, "add", "-A")
+    _git(top, "commit", "-q", "-m", "cache docs")
+
+
+def test_collect_leaves_out_the_declared_loop_cache_by_its_real_path(repo):
+    """check_structure's walk never enters tests.cache_dir, so the judge must not
+    hold a document in it to a stamp the gate never reads; another folder of the
+    same name is still judged."""
+    _commit_cache_docs(repo)
+    paths = {r[0] for r in review_docs.collect(str(repo))}
+    assert "loop-cache/README.md" not in paths
+    assert "pkg/loop-cache/README.md" in paths
+
+
+def test_collect_judges_a_cache_folder_the_manifest_does_not_declare(repo):
+    _commit_cache_docs(repo, declare=False)
+    paths = {r[0] for r in review_docs.collect(str(repo))}
+    assert {"loop-cache/README.md", "pkg/loop-cache/README.md"} <= paths
+
+
+def test_collect_raises_the_manifests_refusal_for_its_callers_to_report(repo):
+    """Callers of collect: review_docs' and audit_project's main wrappers report
+    a ConfigError as the manifest refusal, and restamp_docs.main does the same."""
+    manifest = repo / "config" / "project.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text("{not json", encoding="utf-8")
+    with pytest.raises(config_loader.ConfigError):
+        review_docs.collect(str(repo))
 
 
 def test_modified_paths_is_none_outside_a_repository(tmp_path):

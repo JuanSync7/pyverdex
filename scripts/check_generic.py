@@ -17,7 +17,9 @@ import tokenize
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-from exit_codes import ExitCode, finish  # noqa: E402
+import changed_cache  # noqa: E402
+import config_loader  # noqa: E402
+from exit_codes import ExitCode, finish, report  # noqa: E402
 
 # Directories we never descend into.
 IGNORE_DIRS = {
@@ -130,14 +132,14 @@ def _read(path):
         # utf-8-sig strips a leading BOM, so BOM-saved files still parse.
         with io.open(path, encoding="utf-8-sig") as fh:
             return fh.read()
-    except (OSError, UnicodeDecodeError):
+    except (OSError, UnicodeDecodeError):  # noqa: DROP001 -- a file it cannot read is skipped; check_structure and ruff report it
         return None
 
 
 def _parse(text):
     try:
         return ast.parse(text)
-    except (SyntaxError, ValueError):
+    except (SyntaxError, ValueError):  # noqa: DROP001 -- a file that does not parse is ruff's finding; this check judges what parses
         return None
 
 
@@ -147,9 +149,18 @@ def _rel(path):
 
 def _py_files(base):
     out = []
+    # The trees the checkout declares left out (changed_cache.left_out_trees),
+    # asked once per walk, as check_structure's walk leaves them out.
+    left_out = changed_cache.left_out_trees(ROOT).dirs
+    if os.path.realpath(base) in left_out:
+        return out
     for dirpath, dirnames, filenames in os.walk(base):
         dirnames[:] = [
-            d for d in dirnames if d not in IGNORE_DIRS and not d.startswith(".")
+            d
+            for d in dirnames
+            if d not in IGNORE_DIRS
+            and not d.startswith(".")
+            and os.path.realpath(os.path.join(dirpath, d)) not in left_out
         ]
         # Stays INSIDE the walk loop: hoisting it out would drop the prune above.
         out.extend(os.path.join(dirpath, fn) for fn in filenames if fn.endswith(".py"))
@@ -178,10 +189,10 @@ def _pragma_lines(text):
     try:
         for tok in tokenize.generate_tokens(io.StringIO(text).readline):
             if tok.type == tokenize.COMMENT:
-                m = _PRAGMA_RE.match(tok.string.strip())
+                m = _PRAGMA_RE.fullmatch(tok.string.strip())
                 if m:
                     out[tok.start[0]] = m.group(1).strip()
-    except (tokenize.TokenError, IndentationError, SyntaxError, ValueError):
+    except (tokenize.TokenError, IndentationError, SyntaxError, ValueError):  # noqa: DROP001 -- every caller passes text ast.parse accepted, and such text tokenizes
         pass
     return out
 
@@ -234,7 +245,7 @@ def _allcaps_value_ids(tree):
         else:
             continue
         if not any(
-            isinstance(t, ast.Name) and _ALLCAPS_RE.match(t.id) for t in targets
+            isinstance(t, ast.Name) and _ALLCAPS_RE.fullmatch(t.id) for t in targets
         ):
             continue
         val = getattr(node, "value", None)
@@ -334,7 +345,7 @@ def collect_src(base):
     return occ, empty_pragmas
 
 
-def find(strict=False):
+def find(*, strict=False):
     """Return (findings, suppressed_count, empty_pragmas).
 
     A finding is a distinctive value present both as a test's expected value and
@@ -374,7 +385,15 @@ def main(argv=None):
         "numbers (noisier; not wired into any make target)",
     )
     args = ap.parse_args(argv)
-    findings, suppressed, empty_pragmas = find(strict=args.strict)
+    try:
+        findings, suppressed, empty_pragmas = find(strict=args.strict)
+    except config_loader.ConfigError as exc:
+        return report(
+            ExitCode.USAGE if config_loader.is_conflict(exc) else ExitCode.CONFIG,
+            "generic-solution: refused before any file was scanned",
+            str(exc),
+            "correct the config file it names, then run `make advise` again",
+        )
 
     if args.json:
         json.dump(findings, sys.stdout, indent=2, sort_keys=True)

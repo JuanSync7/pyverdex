@@ -2,7 +2,7 @@
 title: Unit — check_structure check_X (a child process gets an allowlisted environment)
 kind: tests
 layer: n/a
-summary: check_X's rule, pinned: every subprocess/asyncio spawn in a .py at the repo root or under any top-level directory but tests/ (hidden, ignored and symlinked directories skipped) passes `env=` built by scripts/child_env.py `build_child_env`, directly or through a name every binding of which is a sole-target helper call and which is afterwards only read, in any scope; names resolve with Python's scope rules, so a binding in another scope never hides a spawn and a spawn name bound two ways in one scope is an error; a spawn API referenced without a call is an error; `os.system`, `os.popen`, `os.exec*`, `os.spawn*`, `pty.spawn` and `subprocess.getoutput` are errors outright, with no waiver; a helper call carrying `os.environ` or `os.getenv`, directly or through a name it reached in the module, is an error; config/project.json `child_env` is validated whenever a spawn exists, including a `credentialed_values` entry that no allowlist source copies. A spawn through a receiver the AST cannot resolve, and a parent value crossing a function parameter, are not seen, by design, and correct code is never an error. Keel's own tree is clean and the detector sees every spawn site in it.
+summary: check_X's rule, pinned: every subprocess/asyncio spawn in a .py at the repo root or under any top-level directory but tests/ (hidden, ignored and symlinked directories skipped) passes `env=` built by scripts/child_env.py `build_child_env`, directly or through a name every binding of which is a sole-target helper call and which is afterwards only read, in any scope; names resolve with Python's scope rules, so a binding in another scope never hides a spawn and a spawn name bound two ways in one scope is an error; a spawn API referenced without a call is an error; the environment argument of `os.execve`, `os.execvpe`, `os.posix_spawn`, `os.posix_spawnp`, `os.spawnve` and `os.spawnvpe` is judged as `env=` is, and a `*args` at or before it is an error; `os.system`, `os.popen`, `os.forkpty`, an `os.exec*`/`os.spawn*` with no environment argument (`os.execle` included), `pty.spawn` and `subprocess.getoutput` are errors outright, with no waiver; every shell script but the exit-code helper has scripts/child_exec.py `REEXEC_LINE` as its first command, whole and alone but for a trailing comment, and a script with no command is an error; a helper call carrying `os.environ` or `os.getenv`, directly or through a name it reached in the module, is an error; config/project.json `child_env` is validated whenever a spawn exists, including a `credentialed_values` entry that no allowlist source copies. A spawn through a receiver the AST cannot resolve, and a parent value crossing a function parameter, are not seen, by design, and correct code is never an error. A packaged copy of the helper that `packaged_child_env.path` declares is imported by its derived names only while its verification is clean: a stale copy, a stand-in helper at the declared path and a refused declaration are errors that name nothing, a relative import of the copy stays a finding, and a call through a derived name that can pass `root` (root=, a third positional argument, *args or **kwargs) is a finding while the same call through a live name is not. Keel's own tree is clean and the detector sees every spawn site in it.
 """
 
 import io
@@ -252,9 +252,8 @@ _NO_ENV = [
     ("os.system", "import os\nos.system('true')\n"),
     ("os.popen", "import os\nos.popen('true')\n"),
     ("os.execv", "import os\nos.execv('/bin/true', ['true'])\n"),
-    ("os.execvpe", "import os\nos.execvpe('true', ['true'], {})\n"),
+    ("os.execle", "import os\nos.execle('/bin/true', 'true', {})\n"),
     ("os.spawnl", "import os\nos.spawnl(os.P_WAIT, '/bin/true', 'true')\n"),
-    ("os.posix_spawn", "import os\nos.posix_spawn('/bin/true', ['true'], {})\n"),
     ("from-os", "from os import system\nsystem('true')\n"),
     ("pty.spawn", "import pty\npty.spawn(['true'])\n"),
     ("getoutput", "import subprocess\nsubprocess.getoutput('true')\n"),
@@ -272,6 +271,75 @@ def test_a_spawn_that_cannot_take_an_environment_is_an_error(body):
     # No waiver: a reason-carrying pragma does not silence it.
     waived = body.rstrip("\n") + "  # practice-ok: needs the whole environment\n"
     assert len(_findings(waived)) == 1
+
+
+# --- spawns that take the environment as a positional argument ----------------------
+
+_POSITIONAL = [
+    ("execve", "os.execve('/bin/true', ['true'], %s)\n"),
+    ("execvpe", "os.execvpe('true', ['true'], %s)\n"),
+    ("posix_spawn", "os.posix_spawn('/bin/true', ['true'], %s)\n"),
+    ("posix_spawnp", "os.posix_spawnp('true', ['true'], %s)\n"),
+    ("spawnve", "os.spawnve(os.P_WAIT, '/bin/true', ['true'], %s)\n"),
+    ("spawnvpe", "os.spawnvpe(os.P_WAIT, 'true', ['true'], %s)\n"),
+    ("keyword", "os.execvpe('true', ['true'], env=%s)\n"),
+]
+
+
+@pytest.mark.parametrize(
+    "call", [c for _, c in _POSITIONAL], ids=[i for i, _ in _POSITIONAL]
+)
+def test_a_positional_environment_built_by_the_helper_is_clean(call):
+    assert _findings(_IMPORTS + call % "build_child_env()") == []
+    bound = "def f():\n    env = build_child_env()\n    " + call % "env"
+    assert _findings(_IMPORTS + bound) == []
+
+
+@pytest.mark.parametrize(
+    "call", [c for _, c in _POSITIONAL], ids=[i for i, _ in _POSITIONAL]
+)
+@pytest.mark.parametrize("env", ["{}", "os.environ", "dict(os.environ)"])
+def test_a_positional_environment_not_from_the_helper_is_an_error(call, env):
+    body = _IMPORTS + call % env
+    msgs = _findings(body)
+    assert len(msgs) == 1, msgs
+    lineno = len((_HEADER + body).splitlines())
+    assert msgs[0].startswith("scripts/x.py:%d:" % lineno), msgs
+    assert "not built by" in msgs[0], msgs
+
+
+def test_a_positional_environment_beside_a_second_one_is_judged_whole():
+    body = _IMPORTS + "os.execvpe('true', ['true'], build_child_env(), env={})\n"
+    assert len(_findings(body)) == 1
+
+
+def test_a_helper_built_name_handed_to_a_spawn_elsewhere_is_an_error():
+    # The name reaches a positional argument that is not the environment.
+    body = _IMPORTS + (
+        "def f():\n    env = build_child_env()\n"
+        "    os.execvpe('true', env, build_child_env())\n"
+        "    subprocess.run(['true'], env=env)\n"
+    )
+    msgs = _findings(body)
+    assert len(msgs) == 1 and ":%d:" % _line_of(body, "subprocess.run(") in msgs[0]
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "os.execvpe('true', *parts)\n",
+        "os.execvpe(*parts)\n",
+        "os.spawnve(os.P_WAIT, *parts)\n",
+    ],
+)
+def test_a_positional_environment_behind_star_args_is_an_error(call):
+    msgs = _findings(_IMPORTS + "parts = []\n" + call)
+    assert len(msgs) == 1 and "*args" in msgs[0], msgs
+
+
+def test_a_positional_environment_left_out_is_an_error():
+    msgs = _findings(_IMPORTS + "os.execvpe('true', ['true'])\n")
+    assert len(msgs) == 1 and "passes no env=" in msgs[0], msgs
 
 
 # --- the helper handed the parent's environment ------------------------------------
@@ -516,6 +584,20 @@ def test_check_x_scans_writer_roots_and_skips_tests(repo):
     ), cs.errors
 
 
+def test_check_x_still_reports_a_copy_the_playbook_lock_records(repo):
+    """The lock excuses a copy from the exit and layer gates, never from the
+    child-environment rule: a copy that starts a child bare is still red."""
+    sys.path.insert(0, str(_ROOT / "tests"))
+    import source_tree
+
+    _manifest(repo, _GOOD_MANIFEST)
+    bare = "import subprocess\nsubprocess.run(['true'])\n"
+    _module(repo, "playbooks/demo/run.py", bare)
+    source_tree.record_copies(repo, ["playbooks/demo/run.py"])
+    cs.check_X()
+    assert [e.split(":")[0] for e in cs.errors] == ["playbooks/demo/run.py"], cs.errors
+
+
 def test_check_x_scans_every_top_level_code_home_and_skips_tests(repo):
     """evals/ (the model and agent harness), ops/, a declared extra top-level
     directory and a root-level module are code that can start a child too."""
@@ -545,6 +627,56 @@ def test_check_x_does_not_read_through_a_symlinked_top_level_dir(
     (repo / "linked").symlink_to(elsewhere)
     cs.check_X()
     assert cs.errors == [], cs.errors
+
+
+# One case per condition that keeps a file out of check_X's walk
+# (scripts/check_structure.py _spawn_roots and walk), plus the paths it reaches.
+_REACH = [
+    "run.py",
+    "playbooks/alpha/run.py",
+    "ops/copies/alpha/run.py",
+    "playbooks/alpha/.hidden/run.py",
+    "playbooks/.hidden/alpha/run.py",
+    ".copies/alpha/run.py",
+    ".hidden/run.py",
+    "tests/copies/alpha/run.py",
+    "tests/run.py",
+    "build/copies/alpha/run.py",
+    "dist/run.py",
+    "node_modules/alpha/run.py",
+    "__pycache__/run.py",
+    "playbooks/alpha/dist/run.py",
+    "playbooks/build/alpha/run.py",
+    "playbooks/alpha/node_modules/run.py",
+    "playbooks/alpha/.venv/run.py",
+    "playbooks/alpha/venv/run.py",
+    "playbooks/alpha/htmlcov/run.py",
+    "playbooks/alpha/.git/run.py",
+    "playbooks/alpha/Build/run.py",
+    "playbooks/alpha/tests/run.py",
+]
+
+
+@pytest.mark.parametrize("relpath", _REACH)
+def test_the_left_out_predicate_agrees_with_what_check_x_reports(repo, relpath):
+    """The predicate scripts/playbook_copies.py refuses a recorded path by is
+    judged against the gate itself: it names a folder exactly when check_X, run
+    on a tree holding a bare spawn at that path, does not report the file."""
+    _manifest(repo, _GOOD_MANIFEST)
+    _module(repo, relpath, "import subprocess\nsubprocess.run(['true'])\n")
+    cs.check_X()
+    reported = any(e.startswith(relpath + ":") for e in cs.errors)
+    assert (cs.spawn_left_out_folder(relpath) is None) == reported, (
+        relpath,
+        cs.spawn_left_out_folder(relpath),
+        cs.errors,
+    )
+
+
+def test_the_agreement_cases_include_a_reported_and_an_unreported_file(repo):
+    """A pass over cases that all agree on one answer proves nothing."""
+    answers = {cs.spawn_left_out_folder(p) is None for p in _REACH}
+    assert answers == {True, False}
 
 
 def test_the_literal_reader_handles_the_old_and_new_string_node():
@@ -627,7 +759,7 @@ def test_a_manifest_allowlisting_a_repository_variable_fails_check_x_with_the_fi
     cs.check_X()
     assert len(cs.errors) == 1, cs.errors
     msg = cs.errors[0]
-    assert msg.startswith("config/project.json: child_env.names lists GIT_DIR"), msg
+    assert msg.startswith('config/project.json: child_env.names lists "GIT_DIR"'), msg
     assert "child_env.repo_context_names" in msg, msg
     assert "build_child_env(repo_context=True)" in msg, msg
     # The same tree with GIT_DIR gone is clean: the guard is not vacuous.
@@ -654,7 +786,7 @@ def test_a_stale_credentialed_values_entry_fails_check_x_with_the_fix(repo):
     assert len(cs.errors) == 1, cs.errors
     msg = cs.errors[0]
     assert msg.startswith(
-        "config/project.json: child_env.credentialed_values names `NOT_COPIED`"
+        'config/project.json: child_env.credentialed_values names "NOT_COPIED"'
     ), msg
     assert "drop the stale entry" in msg, msg
     cs.errors[:] = []
@@ -744,3 +876,328 @@ def test_keel_itself_is_clean_and_not_vacuous(monkeypatch):
     assert len(importers) >= 10, importers
     blind = sorted(p for p, (want, seen) in importers.items() if seen < want)
     assert blind == [], importers
+
+
+# --- a shell script opens with the child environment re-exec line ----------------
+
+import child_exec  # noqa: E402
+
+_SH_LINE = child_exec.REEXEC_LINE
+_SH_HEAD = "#!/bin/sh\n# title: s\n# summary: s\n\n"
+_SH_SAME_DIR = '"$(dirname "$0")/child_exec.py"'
+
+
+def _shell(root, relpath, text):
+    path = root / relpath
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+_SH_GOOD = [
+    ("first-command", _SH_LINE + "\necho hi\n"),
+    ("indented", "  " + _SH_LINE + "\n"),
+    ("trailing-comment", _SH_LINE + "  # the allowlist\n"),
+    (
+        "other-path",
+        _SH_LINE.replace(_SH_SAME_DIR, '"$(dirname "$0")/../scripts/child_exec.py"')
+        + "\n",
+    ),
+]
+
+
+@pytest.mark.parametrize("body", [b for _, b in _SH_GOOD], ids=[i for i, _ in _SH_GOOD])
+def test_a_shell_script_that_opens_with_the_reexec_line_is_clean(repo, body):
+    _manifest(repo, _GOOD_MANIFEST)
+    _shell(repo, "scripts/s.sh", _SH_HEAD + body)
+    cs.check_X()
+    assert cs.errors == [], cs.errors
+
+
+_SH_BAD = [
+    ("command-first", "echo hi\n" + _SH_LINE + "\n"),
+    ("set-first", "set -eu\n" + _SH_LINE + "\n"),
+    ("python", _SH_LINE.replace("exec python3 ", "exec python ") + "\n"),
+    ("args-dropped", _SH_LINE.replace(' "$@"', "") + "\n"),
+    ("marker-constant", _SH_LINE.replace('= "$$"', '= "1"') + "\n"),
+    ("other-file", _SH_LINE.replace('child_exec.py"', 'child_exec.py.bak"') + "\n"),
+    ("other-command-after", _SH_LINE + "; echo hi\n"),
+    (
+        "command-in-path",
+        _SH_LINE.replace(_SH_SAME_DIR, '"$(touch x)/child_exec.py"') + "\n",
+    ),
+    ("continued", _SH_LINE.replace(" || ", " || \\\n    ") + "\n"),
+]
+
+
+@pytest.mark.parametrize("body", [b for _, b in _SH_BAD], ids=[i for i, _ in _SH_BAD])
+def test_a_shell_script_whose_first_command_is_not_the_reexec_line_is_an_error(
+    repo, body
+):
+    _manifest(repo, _GOOD_MANIFEST)
+    _shell(repo, "scripts/s.sh", _SH_HEAD + body)
+    cs.check_X()
+    assert len(cs.errors) == 1, cs.errors
+    assert cs.errors[0].startswith("scripts/s.sh:5: "), cs.errors
+    assert "child_exec.py" in cs.errors[0] and _SH_LINE in cs.errors[0], cs.errors
+
+
+def test_a_shell_script_with_no_command_is_an_error_at_its_file(repo):
+    _manifest(repo, _GOOD_MANIFEST)
+    _shell(repo, "ops/s.sh", _SH_HEAD + "# nothing yet\n")
+    cs.check_X()
+    assert len(cs.errors) == 1, cs.errors
+    assert cs.errors[0].startswith("ops/s.sh: "), cs.errors
+
+
+def test_a_shebang_script_without_a_suffix_is_judged_too(repo):
+    _manifest(repo, _GOOD_MANIFEST)
+    _shell(repo, "tests/helpers/run", "#!/usr/bin/env bash\necho hi\n")
+    cs.check_X()
+    assert [e.split(": ", 1)[0] for e in cs.errors] == ["tests/helpers/run:2"]
+
+
+def test_the_helper_a_bats_test_a_template_and_an_excluded_path_are_not_judged(
+    repo,
+):
+    manifest = dict(_GOOD_MANIFEST, shell={"excluded_paths": {"vendor": "vendored"}})
+    _manifest(repo, manifest)
+    _shell(repo, "scripts/exit_codes.sh", "#!/bin/sh\nEXIT_SUCCESS=0\n")
+    _shell(repo, "tests/s.bats", "#!/usr/bin/env bats\n@test x { true; }\n")
+    _shell(repo, "vendor/v.sh", "#!/bin/sh\necho hi\n")
+    _shell(repo, "scripts/s.sh.jinja", "#!/bin/sh\necho hi\n")
+    cs.check_X()
+    assert cs.errors == [], cs.errors
+
+
+# --- a packaged copy of the helper -------------------------------------------------------
+
+_COPY_PATH = "src/prod/kce"
+_COPY_BODY = (
+    "import subprocess\n"
+    "from prod.kce import build_child_env\n"
+    "subprocess.run(['true'], env=build_child_env())\n"
+)
+
+
+def _live_manifest(path=_COPY_PATH):
+    manifest = json.loads((_ROOT / "config" / "project.json").read_text("utf-8"))
+    manifest["packaged_child_env"] = {"path": path}
+    return manifest
+
+
+def _with_copy(repo, path=_COPY_PATH):
+    """A project at *repo* whose declared copy the writer has written."""
+    import child_env_copy
+
+    (repo / "scripts").mkdir()
+    for name in child_env_copy.COPIED:
+        (repo / "scripts" / (name + ".py")).write_bytes(
+            (_ROOT / "scripts" / (name + ".py")).read_bytes()
+        )
+    _manifest(repo, _live_manifest(path))
+    assert child_env_copy.main([], root=repo) == 0
+
+
+def _x_errors():
+    cs.check_X()
+    return list(cs.errors)
+
+
+def test_t4_a_clean_declared_copy_is_accepted_by_its_derived_names(repo):
+    _with_copy(repo)
+    _module(repo, "src/prod/user.py", _COPY_BODY)
+    _module(
+        repo,
+        "src/prod/user2.py",
+        "import subprocess\nimport prod.kce.scripts.child_env as ce\n"
+        "subprocess.run(['true'], env=ce.build_child_env())\n",
+    )
+    assert _x_errors() == []
+
+
+def test_t4_the_same_import_without_a_declaration_is_a_finding(repo):
+    _with_copy(repo)
+    _manifest(repo, _live_manifest(""))
+    _module(repo, "src/prod/user.py", _COPY_BODY)
+    errs = _x_errors()
+    assert len(errs) == 1 and "src/prod/user.py:7" in errs[0], errs
+
+
+def test_t4_a_relative_import_of_the_copy_stays_a_finding(repo):
+    _with_copy(repo)
+    _module(
+        repo,
+        "src/prod/user.py",
+        "import subprocess\nfrom .kce import build_child_env\n"
+        "subprocess.run(['true'], env=build_child_env())\n",
+    )
+    errs = _x_errors()
+    assert len(errs) == 1 and "src/prod/user.py:7" in errs[0], errs
+
+
+def test_t4_a_stale_copy_is_an_error_and_its_names_are_not_accepted(repo):
+    _with_copy(repo)
+    path = repo / _COPY_PATH / "scripts" / "child_env.py"
+    path.write_bytes(path.read_bytes() + b"# x\n")
+    _module(repo, "src/prod/user.py", _COPY_BODY)
+    errs = _x_errors()
+    assert any("scripts/child_env.py" in e and "differs" in e for e in errs), errs
+    assert any("src/prod/user.py:7" in e for e in errs), errs
+
+
+def test_t4_a_stand_in_helper_at_the_declared_path_is_not_accepted(repo):
+    _with_copy(repo)
+    stand_in = repo / _COPY_PATH / "scripts" / "child_env.py"
+    stand_in.write_text("def build_child_env(**kw):\n    return {}\n", "utf-8")
+    _module(repo, "src/prod/user.py", _COPY_BODY)
+    errs = _x_errors()
+    assert any("src/prod/user.py:7" in e for e in errs), errs
+    assert any("child_env.py" in e for e in errs), errs
+
+
+def test_t4_a_refused_declaration_is_an_error_and_names_nothing(repo):
+    _with_copy(repo)
+    _manifest(repo, _live_manifest("tests/prod/kce"))
+    _module(repo, "src/prod/user.py", _COPY_BODY)
+    errs = _x_errors()
+    assert any("under tests/" in e for e in errs), errs
+    assert any("src/prod/user.py:7" in e for e in errs), errs
+
+
+def test_t4_a_declaration_named_like_a_live_helper_is_an_error_and_names_nothing(repo):
+    import child_env_copy
+
+    _with_copy(repo)
+    manifest = _live_manifest("src/child_env")
+    _manifest(repo, manifest)
+    copy = child_env_copy.inspect(str(repo), manifest)
+    assert child_env_copy.derived_names(copy) == (), copy
+    _module(repo, "src/prod/user.py", _COPY_BODY)
+    errs = _x_errors()
+    assert any("live helper" in e and "src/child_env" in e for e in errs), errs
+    assert any("src/prod/user.py:7" in e for e in errs), errs
+
+
+# --- a call through the copy may not pass root ------------------------------------------
+# The copy must stay byte-identical to the live helper, so the parameter stays
+# in it and check_X refuses the call; the live names are not tightened here.
+
+_COPY_NAMES = ("prod.kce", "prod.kce.scripts.child_env")
+
+
+def _copy_findings(call, imports="from prod.kce import build_child_env\n"):
+    body = "import subprocess\n%ssubprocess.run(['true'], env=%s)\n" % (imports, call)
+    return cs.spawn_findings(_HEADER + body, "src/prod/u.py", _COPY_NAMES)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "build_child_env(root='.')",
+        "build_child_env(None, None, '.')",
+        "build_child_env('a', {}, '.')",
+        "build_child_env(*args)",
+        "build_child_env(**kwargs)",
+        "build_child_env(repo_context=True, root='.')",
+    ],
+)
+def test_t11_a_call_through_the_copy_that_can_pass_root_is_a_finding(call):
+    errs = _copy_findings(call)
+    assert len(errs) == 1, errs
+    assert "src/prod/u.py:" in errs[0] and "root" in errs[0], errs
+    assert "config/project.json at that root" in errs[0], errs
+    assert "nothing verified" in errs[0] and "K-0031" in errs[0], errs
+    assert "never the config" not in errs[0], errs
+
+
+@pytest.mark.parametrize(
+    "path", ["src/scripts", "src/child_env/x", "src/scripts/child_env/x"]
+)
+def test_t11_a_copy_next_to_a_live_name_still_gets_the_root_finding(path):
+    """The directories that share a part with a live helper name are accepted
+    declarations, and a call through them is judged like any other copy."""
+    import child_env_copy
+
+    name = child_env_copy.import_name(path, ["src/"])
+    names = (name, name + ".scripts.child_env")
+    body = (
+        "import subprocess\nfrom %s import build_child_env\n"
+        "subprocess.run(['true'], env=build_child_env(root='.'))\n" % name
+    )
+    errs = cs.spawn_findings(_HEADER + body, "src/prod/u.py", names)
+    assert len(errs) == 1 and "root" in errs[0], errs
+
+
+def test_t11_the_same_call_through_a_module_alias_is_a_finding():
+    errs = _copy_findings(
+        "ce.build_child_env(root='.')",
+        imports="import prod.kce.scripts.child_env as ce\n",
+    )
+    assert len(errs) == 1 and "root" in errs[0], errs
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "build_child_env()",
+        "build_child_env(repo_context=True)",
+        "build_child_env('adapter')",
+        "build_child_env('adapter', {'A': 'b'})",
+        "build_child_env(credentials_for='adapter', extra={})",
+    ],
+)
+def test_t11_a_call_through_the_copy_without_root_is_accepted(call):
+    assert _copy_findings(call) == []
+
+
+@pytest.mark.parametrize(
+    "imports",
+    [
+        "from child_env import build_child_env\n",
+        "from scripts.child_env import build_child_env\n",
+    ],
+)
+def test_t11_a_call_through_a_live_name_with_root_is_still_accepted(imports):
+    """Tightening the live names would change an accepted check for every
+    project; it is queued for the owner, not part of this decision."""
+    assert _copy_findings("build_child_env(root='.')", imports=imports) == []
+
+
+def test_t11_the_root_finding_needs_the_derived_names():
+    body = (
+        "import subprocess\nfrom prod.kce import build_child_env\n"
+        "subprocess.run(['true'], env=build_child_env(root='.'))\n"
+    )
+    errs = cs.spawn_findings(_HEADER + body, "src/prod/u.py")
+    assert len(errs) == 1 and "env=" in errs[0] and "frozen file" not in errs[0], errs
+
+
+# --- a declared tree is left out of check_X's walk --------------------------------------
+
+
+def test_t12_a_declared_excluded_tree_is_left_out_under_a_root_and_at_the_top(repo):
+    import shutil
+    import subprocess
+
+    sys.path.insert(0, str(_ROOT / "scripts"))
+    import child_env
+
+    bare = "import subprocess\nsubprocess.run(['true'])\n"
+    manifest = dict(
+        _GOOD_MANIFEST,
+        structure={"excluded_trees": {"scratch": "planted", "ops/scratch": "planted"}},
+    )
+    _manifest(repo, manifest)
+    (repo / ".gitignore").write_text("scratch/\nops/scratch/\n", encoding="utf-8")
+    git = shutil.which("git")
+    assert git is not None
+    subprocess.run(
+        [git, "init", "-q"], cwd=str(repo), env=child_env.build_child_env(), check=True
+    )
+    for path in ("scratch/a.py", "ops/scratch/b.py", "other/c.py", "ops/other/d.py"):
+        _module(repo, path, bare)
+    cs.check_X()
+    assert sorted(e.split(":")[0] for e in cs.errors) == [
+        "ops/other/d.py",
+        "other/c.py",
+    ], cs.errors

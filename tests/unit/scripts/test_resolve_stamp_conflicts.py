@@ -5,6 +5,7 @@ layer: n/a
 summary: The pure half of scripts/jobs/resolve_stamp_conflicts.py, pinned: `resolve_stamp_conflict` resolves a file copier left conflicted only when its markers make exactly one hunk, each side of it is one line, that line is the frontmatter `updated:` value on both sides (read through review_docs' `updated_span`), the two sides differ in nothing else, and both values are real calendar dates. It then returns the project's text with the later date, the base section ignored and the line endings kept. Every other shape -- a content hunk beside the stamp, a two-line side, a body line that reads `updated:`, CRLF on one side only, unbalanced markers, bytes that are not UTF-8, a date the regex admits but the calendar refuses -- is refused with a reason from the module's closed vocabulary, never half-resolved.
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -14,7 +15,10 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
+import config_loader  # noqa: E402
+import conflict_guard  # noqa: E402
 import resolve_stamp_conflicts as rsc  # noqa: E402
+from exit_codes import ExitCode  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -300,3 +304,197 @@ def test_the_reasons_are_a_closed_vocabulary():
     assert set(rsc.REFUSALS) | set(rsc.SKIPS) | {rsc.RESOLVED} == set(rsc.REASONS)
     used = {r for _, _, r in _NOT_STAMP_ONLY} | {rsc.UNPARSABLE_DATE}
     assert used == set(rsc.REFUSALS), "a refusal no test reaches"
+
+
+@pytest.mark.parametrize(
+    "first", [False, True], ids=["parent_escape", "abort_before_write"]
+)
+def test_parent_escape(escaped, monkeypatch, first):
+    root, outside = escaped
+    before = (
+        "---\n"
+        + "<" * 7
+        + " ours\nupdated: 2020-01-01\n"
+        + "=" * 7
+        + "\nupdated: 2021-01-01\n"
+        + ">" * 7
+        + " theirs\n---\n"
+    ).encode()
+    sentinel = outside / "z.md"
+    sentinel.write_bytes(before)
+    paths = ["linked/z.md"]
+    if first:
+        (root / "a.md").write_bytes(before)
+        paths.insert(0, "a.md")
+    monkeypatch.setattr(
+        rsc,
+        "unmerged",
+        lambda root: {
+            p: {"2": ("100644", "a" * 40), "3": ("100644", "b" * 40)} for p in paths
+        },
+    )
+    monkeypatch.setattr(rsc, "_git", lambda *args: b"")
+    rc = rsc.main(["--root", str(root)])
+    assert sentinel.read_bytes() == before
+    if first:
+        assert (root / "a.md").read_bytes() == before
+    assert rc == ExitCode.USAGE
+
+
+def test_internal_parent_link(tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    real = root / "real"
+    real.mkdir(parents=True)
+    (root / "alias").symlink_to(real, target_is_directory=True)
+    before = (
+        "---\n"
+        + "<" * 7
+        + " ours\nupdated: 2020-01-01\n"
+        + "=" * 7
+        + "\nupdated: 2021-01-01\n"
+        + ">" * 7
+        + " theirs\n---\n"
+    ).encode()
+    doc = real / "a.md"
+    doc.write_bytes(before)
+    monkeypatch.setattr(
+        rsc,
+        "unmerged",
+        lambda root: {
+            "alias/a.md": {"2": ("100644", "a" * 40), "3": ("100644", "b" * 40)}
+        },
+    )
+    monkeypatch.setattr(rsc, "_git", lambda *args: b"")
+    assert rsc.main(["--root", str(root)]) == ExitCode.SUCCESS
+    assert doc.read_bytes() == b"---\nupdated: 2021-01-01\n---\n"
+
+
+@pytest.mark.parametrize(
+    "finish", [None, "/opt/py 3/bin/python"], ids=["plain", "under-update"]
+)
+@pytest.mark.parametrize("case", ["root", "manifest", "cannot-read", "failed"])
+def test_a_refusal_names_the_finish_command_under_an_update(
+    tmp_path, monkeypatch, capsys, case, finish
+):
+    """Under an update the next step is the finish command, because copier
+    stops at the first failed migration; elsewhere it is the job's own words."""
+    root = tmp_path / "missing" if case == "root" else tmp_path
+    if case == "failed":
+        monkeypatch.setattr(rsc, "run", lambda _root: ([], [], ["docs/a.md"]))
+    elif case != "root":
+
+        def refuse(_root):
+            if case == "manifest":
+                cause = config_loader.ConfigError("config/project.json", ["unreadable"])
+                raise rsc.JobError("cannot read") from cause
+            raise rsc.JobError("cannot read")
+
+        monkeypatch.setattr(rsc, "run", refuse)
+    flags = ["--finish-with", finish] if finish else []
+
+    status = rsc.main(["--root", str(root), *flags])
+
+    err = capsys.readouterr().err
+    assert status != ExitCode.SUCCESS
+    if finish:
+        assert conflict_guard.finish_rerun(finish) in err, err
+    else:
+        assert "finish_update" not in err, err
+
+
+def _keep_every_temporary(monkeypatch):
+    """Make removing a temporary file fail, as it does when the directory went
+    read-only after the temporary was made; every other removal still works."""
+    real = os.unlink
+
+    def refuse(path, *args, **kwargs):
+        if str(path).endswith(".tmp"):
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(rsc.os, "unlink", refuse)
+
+
+def test_a_temporary_that_cannot_be_removed_is_named_beside_the_write_error(
+    tmp_path, monkeypatch
+):
+    """The write fails and so does the cleanup: the error raised keeps the
+    write's own cause, names the temporary left behind, and the target is as it
+    was."""
+    doc = tmp_path / "a.md"
+    doc.write_bytes(b"old")
+
+    def refuse(_src, _dst):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(rsc.shutil, "copymode", refuse)
+    _keep_every_temporary(monkeypatch)
+
+    with pytest.raises(OSError) as caught:
+        rsc._write_atomic(str(doc), b"new")
+
+    left = [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")]
+    assert len(left) == 1, left
+    message = str(caught.value)
+    assert message.startswith("[Errno 28] No space left on device"), message
+    assert left[0] in message and "could not be removed" in message, message
+    assert isinstance(caught.value.__cause__, OSError)
+    assert caught.value.__cause__.errno == 28
+    assert doc.read_bytes() == b"old"
+
+
+def _unlink_cleanup_case(monkeypatch, tmp_path, unlink_error):
+    """Fail the write after the temporary exists, make os.path.exists answer
+    False for it (a refused stat does), and make the removal raise
+    *unlink_error*; returns the target and the error _write_atomic raises."""
+    doc = tmp_path / "a.md"
+    doc.write_bytes(b"old")
+
+    def refuse(_src, _dst):
+        raise OSError(28, "No space left on device")
+
+    real_exists = os.path.exists
+    real_unlink = os.unlink
+
+    def blind(path):
+        return False if str(path).endswith(".tmp") else real_exists(path)
+
+    def unlink(path, *args, **kwargs):
+        if str(path).endswith(".tmp"):
+            raise unlink_error
+        return real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(rsc.shutil, "copymode", refuse)
+    monkeypatch.setattr(rsc.os.path, "exists", blind)
+    monkeypatch.setattr(rsc.os, "unlink", unlink)
+    with pytest.raises(OSError) as caught:
+        rsc._write_atomic(str(doc), b"new")
+    return doc, caught.value
+
+
+def test_a_temporary_whose_stat_is_refused_is_still_named(tmp_path, monkeypatch):
+    """os.path.exists answers False when the stat itself is refused, so the
+    cleanup must try the removal directly: the failed removal is named after
+    the write's own error, which stays the cause."""
+    doc, error = _unlink_cleanup_case(
+        monkeypatch, tmp_path, PermissionError(13, "Permission denied", "x.tmp")
+    )
+
+    message = str(error)
+    left = [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")]
+    assert len(left) == 1, left
+    assert message.startswith("[Errno 28] No space left on device"), message
+    assert left[0] in message and "could not be removed" in message, message
+    assert error.__cause__.errno == 28
+    assert doc.read_bytes() == b"old"
+
+
+def test_a_temporary_already_gone_leaves_no_leftover_to_name(tmp_path, monkeypatch):
+    """A removal that finds the temporary missing is a clean cleanup: the
+    write's own error is raised unchanged."""
+    _doc, error = _unlink_cleanup_case(
+        monkeypatch, tmp_path, FileNotFoundError(2, "No such file", "x.tmp")
+    )
+
+    assert str(error) == "[Errno 28] No space left on device"
+    assert "could not be removed" not in str(error)

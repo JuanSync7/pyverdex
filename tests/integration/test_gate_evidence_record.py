@@ -2,7 +2,7 @@
 title: Integration — the gate's evidence record, written by a real gate run
 kind: tests
 layer: n/a
-summary: A scratch git repository carrying the evidence writer, its siblings, keel's own config/project.json, schema and `test` recipe runs a real reduced gate through scripts/gate_evidence.py with real make, pytest and git. Two runs on the same tree exit 0 and write byte-identical records naming HEAD, a clean tree and pytest's own counts, with no absolute path, host or user in them, and leave what git lists unchanged (the writer's rerun_proof). A planted failing test keeps make's real exit code and leaves a red record naming the dirty tree; under `make -i` the exit is 0, as -i asks, and the record is still red (tests-failed). `make -n` runs nothing and writes nothing. The record validates against config/evidence/gate-record.schema.json and each fault twin (missing field, wrong type, extra field, unknown version) is rejected. keel and its template both ignore config/project.json `evidence.dir`; a generated project, which has no template twin, judges its own tree only. docs/guides/deterministic-checks.md's section on the record names the schema's fields and reasons and the verify recipe's goals, read back and held equal to those owners.
+summary: A scratch git repository carrying the evidence writer, its siblings, keel's own config/project.json, schema and `test` recipe, and every script named by that copied recipe with its transitive imports, with a conftest that declares `--keel-full-gate` as keel's does, runs a real reduced gate through scripts/gate_evidence.py with real make, pytest and git. Two runs on the same tree exit 0 and write byte-identical records naming HEAD, a clean tree and pytest's own counts, with no absolute path, host or user in them, and leave what git lists unchanged (the writer's rerun_proof). A planted failing test keeps make's real exit code and leaves a red record naming the dirty tree; under `make -i` the exit is 0, as -i asks, and the record is still red (tests-failed). `make -n` runs nothing and writes nothing. The record validates against config/evidence/gate-record.schema.json and each fault twin (missing field, wrong type, extra field, unknown version) is rejected. keel and its template both ignore config/project.json `evidence.dir`; a generated project, which has no template twin, judges its own tree only. docs/guides/deterministic-checks.md's section on the record names the schema's fields and reasons and the verify recipe's goals, read back and held equal to those owners. Every document but an accepted ADR that lists most of verify's goals, as a `+`, comma, `and` or `or` list of make targets in a code line, table row, list item or prose paragraph that names verify, names exactly the Makefile's goals in its order; the reader is shown on each form, and on an example of a few goals and a unit that does not name verify, which it leaves alone. Every quote of verify's recipe line is the Makefile's line word for word, and the `gate_evidence.py` roster row of scripts/README.md and its template twin each carries one.
 @covers scripts/gate_evidence.py
 """
 
@@ -29,20 +29,14 @@ import git_tree  # noqa: E402
 
 import hermetic_git  # noqa: E402
 import optional_deps  # noqa: E402
+import script_copy  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
 _MANIFEST = json.loads((_ROOT / "config" / "project.json").read_text("utf-8"))
 _EVIDENCE = _MANIFEST["evidence"]
-# The writer and the stdlib siblings it imports: what a generated project runs.
-_SCRIPTS = (
-    "gate_evidence.py",
-    "git_tree.py",
-    "child_env.py",
-    "check_structure.py",
-    "exit_codes.py",
-    "run_date.py",
-)
+# The writer is an entry file; script_copy derives every imported module.
+_SCRIPTS = ("gate_evidence.py",)
 # A test run under the gate runner carries the outer make's state; a scratch make
 # must start from none of it.
 _MAKE_INHERITANCE = ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES", "RALPH")
@@ -53,6 +47,29 @@ _TEST_OK = """def test_one():
 
 def test_two():
     assert "a".upper() == "A"
+"""
+
+
+# keel's `test` recipe runs the selection guard and passes --keel-full-gate, so
+# the scratch gate ships the guard and a conftest that declares the option and
+# hands it to the guard as tests/conftest.py does; the rest of keel's conftest
+# (scratch root, isolation) has no part in a two-test gate.
+_CONFTEST = """import os
+
+import pytest
+
+import selection_guard
+
+
+def pytest_addoption(parser):
+    parser.addoption("--keel-full-gate", action="store_true")
+
+
+def pytest_configure(config):
+    if config.getoption("--keel-full-gate") and selection_guard.check_full_gate(
+        config.invocation_params.args, os.environ.get("PYTEST_ADDOPTS", "")
+    ):
+        raise pytest.UsageError("full gate refused a narrowed run")
 """
 
 
@@ -127,8 +144,10 @@ def _build(base):
     env = _env(work)
     repo = base / "repo"
     (repo / "scripts").mkdir(parents=True)
-    for name in _SCRIPTS:
-        shutil.copy(str(_ROOT / "scripts" / name), str(repo / "scripts" / name))
+    makefile = _makefile()
+    script_copy.copy_with_imports(
+        repo, _ROOT, ["scripts/" + n for n in _SCRIPTS], recipes=[makefile]
+    )
     (repo / "config").mkdir()
     shutil.copy(
         str(_ROOT / "config" / "project.json"), str(repo / "config" / "project.json")
@@ -139,8 +158,8 @@ def _build(base):
     (repo / ".gitignore").write_text(
         "%s/\n.pytest_cache/\n__pycache__/\n" % _EVIDENCE["dir"], encoding="utf-8"
     )
-    (repo / "Makefile").write_text(_makefile(), encoding="utf-8")
-    (repo / "tests").mkdir()
+    (repo / "Makefile").write_text(makefile, encoding="utf-8")
+    (repo / "tests" / "conftest.py").write_text(_CONFTEST, encoding="utf-8")
     (repo / "tests" / "test_ok.py").write_text(_TEST_OK, encoding="utf-8")
     for argv in (("init", "-q"), ("add", "-A"), ("commit", "-q", "-m", "init")):
         out = _run(repo, env, "git", *argv)
@@ -191,6 +210,22 @@ def test_a_real_gate_writes_byte_identical_records_on_a_rerun(gate):
         assert leak not in text, leak
     assert '"%s"' % getpass.getuser() not in text
     assert text == json.dumps(rec, indent=2, sort_keys=True) + "\n"
+
+
+def test_evidence_comparison_detects_a_clean_head_move(tmp_path, monkeypatch):
+    repo, env = _build(tmp_path)
+    for key, value in hermetic_git.git_env_vars(tmp_path / "work").items():
+        monkeypatch.setenv(key, value)
+    before, source = gate_evidence._source(str(repo))
+    assert source["dirty"] is False
+    assert gate_evidence._changed(str(repo), before) is False
+    out = _run(repo, env, "git", "commit", "--allow-empty", "-qm", "move HEAD")
+    assert out.returncode == 0, out.stdout
+    after, moved = gate_evidence._source(str(repo))
+    assert moved["dirty"] is False
+    assert moved["commit"] != source["commit"]
+    assert after != before
+    assert gate_evidence._changed(str(repo), before) is True
 
 
 def test_a_planted_failing_test_keeps_the_real_exit_and_writes_a_red_record(
@@ -298,13 +333,16 @@ def test_keels_verify_recipe_runs_the_driver_over_the_goals_check_w_reads():
     assert cmd.startswith("$(PY) scripts/gate_evidence.py --gate $@ -- $(MAKE) "), cmd
     goals, unresolved = cs._recursions(cmd)
     assert goals == [
+        "preflight",
         "check-all",
+        "secret-scan",
         "lint",
         "typecheck",
         "test",
         "trace",
         "eval",
         "test-fe",
+        "test-sh",
     ], goals
     assert unresolved == [], unresolved
     assert rule.recursions == goals, rule.recursions
@@ -317,38 +355,265 @@ def test_keels_verify_recipe_runs_the_driver_over_the_goals_check_w_reads():
     assert any("$(JUNIT_XML)" in line for line in test_rule.recipe), test_rule.recipe
 
 
-# A goal list a document spells beside `make verify`: a `(`- or `#`-led run of
-# make-target names joined by `+`, backticked or bare, across a line break.
-_DOC_GOAL_LIST = re.compile(
+# What a document's goal list is made of. A list item is one make target, bare or
+# backticked (`make lint` too); a separator is `+`, a comma, `and` or `or`, so the
+# `+`-joined code comment, a table cell's comma list and a prose sentence read
+# the same way. A target name that is also an English word ("test", "lint") is
+# only an item beside a separator, so a sentence names a list only where it
+# joins two targets.
+_LIST_SEP = r"(?:\s*\+\s*|\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+)"
+# A unit of text names verify when it says `make verify`, `` `verify` `` or
+# verify's recipe or goals; only a list in such a unit is a claim about verify.
+_NAMES_VERIFY = re.compile(r"make verify\b|`verify`|\bverify(?:'s)? (?:recipe|goals)\b")
+# A quote of verify's recipe line: one backticked span that runs the driver
+# over `$(MAKE)` goals; it must be the Makefile's line, word for word.
+_RECIPE_QUOTE = re.compile(r"`([^`]*scripts/gate_evidence\.py[^`]*\$\(MAKE\)[^`]*)`")
+_FENCE = "```"
+
+
+def _make_targets():
+    """Every plain target keel's Makefile defines (no pattern or variable rule)."""
+    text = (_ROOT / "Makefile").read_text("utf-8")
+    return sorted(
+        {
+            r.target
+            for r in cs.make_target_rules(text)
+            if re.fullmatch(r"[\w-]+", r.target)
+        }
+    )
+
+
+def _text_units(text):
+    """Yield `(line, text)` for each unit a list cannot cross: a table row, a line
+    of a fenced block, a list item, or a prose paragraph joined across its line
+    breaks and numbered by its first line. Blank lines, fences, rows and item
+    markers end a paragraph."""
+    para, start, fenced = [], 0, False
+    for number, raw in enumerate(text.split("\n"), 1):
+        line = raw.strip()
+        item = bool(re.match(r"(?:[-*]|\d+\.)\s", line))
+        ends = fenced or item or not line or line.startswith((_FENCE, "|"))
+        if ends and para:
+            yield start, " ".join(para)
+            para = []
+        if line.startswith(_FENCE):
+            fenced = not fenced
+        elif line and (fenced or line.startswith("|")):
+            yield number, line
+        elif line:
+            if not para:
+                start = number
+            para.append(line)
+    if para:
+        yield start, " ".join(para)
+
+
+# The form a list takes right after `make verify (` or `make verify #`: its place
+# says it is verify's list, so it is judged at any length and any `+`-joined word
+# is an item, a renamed goal or a tool name included (the a7f6760 reader's form).
+_ANCHORED_LIST = re.compile(
     r"make verify`?[ \t]*(?:\(|#)\s*(`?[\w-]+`?(?:\s*\+\s*`?[\w-]+`?)+)"
 )
 
 
-def test_every_document_that_spells_the_verify_goals_spells_the_makefiles():
-    """CMP-4.S5 added `test-fe` to verify while CONVENTIONS.md and two guides
-    still listed four goals. Every document that writes verify's goals out as
-    `make verify (a + b + ...)` or `make verify  # a + b + ...` must name
-    exactly the goals keel's recipe runs, in its order. The tree is walked as
-    check_structure walks it, not listed by git: a generated project runs this
-    suite before it has a repository."""
-    goals, _unresolved = cs._recursions(_keel_verify().recipe[0])
-    seen, stale = 0, []
+def _verify_goal_lists(text, targets, goals):
+    """Yield `(line, named)` for each list of make targets in `text` that sits in
+    a unit naming verify and claims to be verify's list. A list right after
+    `make verify (` or `make verify #` claims it by its place, at any length.
+    Elsewhere a list claims it by naming more than half of verify's goals, so a
+    stale one, missing a goal or two, is still read, while an example of a few
+    (`such as a, b or c`) is not. A backticked word is an item whether or not a
+    target has its name, so a list carrying a renamed goal is read whole; a bare
+    word is an item only when it names a target, so English prose is not a
+    list."""
+    names = "|".join(re.escape(t) for t in sorted(targets, key=len, reverse=True))
+    item = r"(?:`(?:make )?[\w-]+`|(?<![\w`/.-])(?:%s)(?![\w`/-]))" % names
+    run = re.compile(r"%s(?:%s%s)+" % (item, _LIST_SEP, item))
+    for line, unit in _text_units(text):
+        if not _NAMES_VERIFY.search(unit):
+            continue
+        anchored = []
+        for m in _ANCHORED_LIST.finditer(unit):
+            anchored.append(m.span(1))
+            yield line, [n.strip("`") for n in re.split(r"\s*\+\s*", m.group(1))]
+        for m in run.finditer(unit):
+            if any(a < m.end() and m.start() < b for a, b in anchored):
+                continue
+            named = [
+                n.strip("`").replace("make ", "", 1)
+                for n in re.findall(item, m.group(0))
+            ]
+            if 2 * len(set(named) & set(goals)) > len(goals):
+                yield line, named
+
+
+def _frozen_record(frontmatter):
+    """Whether a document is a decided ADR, whose text records a past recipe."""
+    return frontmatter.get("kind") == "adr" and frontmatter.get("status") in {
+        "accepted",
+        "superseded",
+        "deprecated",
+    }
+
+
+def _documents():
+    """Yield `(path, text)` for each document a goal list can sit in, walked as
+    check_structure walks the tree, not listed by git: a generated project runs
+    this suite before it has a repository. A decided ADR (accepted, superseded
+    or deprecated) is left out: its decision text is never edited
+    (docs/guides/doc-style.md §8), so a goal list in it records the recipe on
+    the day it was decided. A proposed ADR is still read."""
     for dirpath, _dirs, files in sorted(cs.walk(str(_ROOT))):
         for name in sorted(files):
             if not name.endswith((".md", ".md.jinja")):
                 continue
             path = Path(dirpath) / name
-            text = path.read_text("utf-8")
-            for m in _DOC_GOAL_LIST.finditer(text):
-                seen += 1
-                named = [g.strip().strip("`") for g in m.group(1).split("+")]
-                if named != goals:
-                    line = text.count("\n", 0, m.start()) + 1
-                    stale.append(
-                        "%s:%d lists %s" % (path.relative_to(_ROOT), line, named)
-                    )
-    assert seen, "no document spells verify's goals: the pattern matches nothing"
-    assert stale == [], "verify runs %s, but\n%s" % (goals, "\n".join(stale))
+            if _frozen_record(cs.parse_frontmatter(str(path)) or {}):
+                continue
+            yield path, path.read_text("utf-8")
+
+
+def test_every_document_that_spells_the_verify_goals_spells_the_makefiles():
+    """CMP-4.S5 added `test-fe` to verify while CONVENTIONS.md and two guides
+    still listed four goals, and KEEL-SHELL-1 added `test-sh` while the
+    dev-loops full-gate row, a comma list no `+` reader saw, kept eight. Every
+    list of make targets that sits in a table row, a code line, a list item or
+    a prose paragraph naming verify, and either follows `make verify (` or
+    `make verify #` or names most of verify's goals, must name exactly the
+    goals keel's recipe runs, in its order; every quote of the recipe line must
+    be the Makefile's line."""
+    recipe = _keel_verify().recipe[0]
+    goals, _unresolved = cs._recursions(recipe)
+    targets = _make_targets()
+    seen, quotes, stale = 0, 0, []
+    for path, text in _documents():
+        where = path.relative_to(_ROOT)
+        for line, named in _verify_goal_lists(text, targets, goals):
+            seen += 1
+            if named != goals:
+                stale.append("%s:%d lists %s" % (where, line, named))
+        for m in _RECIPE_QUOTE.finditer(text):
+            quotes += 1
+            if " ".join(m.group(1).split()) != recipe:
+                line = text.count("\n", 0, m.start()) + 1
+                stale.append("%s:%d quotes %r" % (where, line, m.group(1)))
+    assert seen, "no document spells verify's goals: the reader matches nothing"
+    assert quotes, "no document quotes verify's recipe line: the reader matches nothing"
+    assert stale == [], "verify runs %r, but\n%s" % (recipe, "\n".join(stale))
+
+
+_GOALS = ["check-all", "lint", "test", "trace", "eval"]
+_TARGETS = _GOALS + ["fmt", "secrets-install"]
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("make verify   # check-all + lint + test + trace + eval", [(1, _GOALS)]),
+        ("make verify   # check-all + lint + test + trace", [(1, _GOALS[:4])]),
+        ("make verify (check-all + lint + test + trace + eval)", [(1, _GOALS)]),
+        (
+            "| Full gate | `make verify` | `check-all`, `lint`, `test` and `trace` |",
+            [(1, _GOALS[:4])],
+        ),
+        (
+            "intro\n\nThe `verify` recipe runs each goal (`check-all`,\n"
+            "`lint`, `test`, `trace` or `eval`) in order.",
+            [(3, _GOALS)],
+        ),
+        (
+            "- `make verify` runs `make check-all`, `make lint` and `make test`.",
+            [(1, _GOALS[:3])],
+        ),
+        ("A goal such as `trace` or `eval` reports no counts to `make verify`.", []),
+        ("CI runs `check-all`, `lint`, `test` and `trace` as separate steps.", []),
+        ("`make verify` runs\n\n`check-all`, `lint`, `test` and `trace`.", []),
+        ("`make verify`\n```\ncheck-all, lint, test, trace\n```", []),
+        ("make verify: lint, types and tests, then fmt and secrets-install.", []),
+        ("Run make verify (lint + test) first.", [(1, ["lint", "test"])]),
+        ("make verify   # check-all + lint", [(1, ["check-all", "lint"])]),
+        (
+            "make verify   # check-all + pytest + lint + test + trace + eval",
+            [(1, ["check-all", "pytest", "lint", "test", "trace", "eval"])],
+        ),
+        (
+            "| Full gate | `make verify` | `check-all`, `pytest`, `lint` and `test` |",
+            [(1, ["check-all", "pytest", "lint", "test"])],
+        ),
+    ],
+    ids=[
+        "plus-comment",
+        "stale-plus-comment",
+        "bare-in-parentheses",
+        "table-row",
+        "prose-across-lines",
+        "list-item-make-prefixed",
+        "an-example-of-a-few",
+        "a-paragraph-not-naming-verify",
+        "a-list-past-a-blank-line",
+        "a-fenced-line-not-naming-verify",
+        "english-words-not-a-list",
+        "a-short-list-in-verifys-parentheses",
+        "a-short-list-in-verifys-comment",
+        "a-comment-list-with-a-word-no-target-is",
+        "a-backticked-list-with-a-word-no-target-is",
+    ],
+)
+def test_the_goal_list_reader_reads_a_list_in_any_form_beside_verify(text, expected):
+    """The reader the drift test relies on: a `+`, comma, `and` or `or` list
+    reads the same in a code line, a table row, a list item and a paragraph
+    across a line break, and a stale list (one goal short) is still read; a
+    list in verify's parentheses or comment is read at any length, and a list
+    carrying a word no target has is read whole; an example of a few goals, a
+    list in a unit that does not name verify, and English words that share a
+    target's name are not."""
+    assert list(_verify_goal_lists(text, _TARGETS, _GOALS)) == expected
+
+
+@pytest.mark.parametrize(
+    "frontmatter, frozen",
+    [
+        ({"kind": "adr", "status": "accepted"}, True),
+        ({"kind": "adr", "status": "superseded"}, True),
+        ({"kind": "adr", "status": "deprecated"}, True),
+        ({"kind": "adr", "status": "proposed"}, False),
+        ({"kind": "adr", "status": "draft"}, False),
+        ({"kind": "adr", "status": "template"}, False),
+        ({"kind": "design", "status": "accepted"}, False),
+        ({"kind": "guide", "status": "stable"}, False),
+    ],
+    ids=lambda v: v if isinstance(v, bool) else "%(kind)s-%(status)s" % v,
+)
+def test_only_a_decided_adr_is_left_out_of_the_goal_list_check(frontmatter, frozen):
+    """An ADR's decision text is never edited once accepted
+    (docs/guides/doc-style.md §8), and a superseded or deprecated one was
+    retired, not rewritten, so their goal lists and recipe quotes record a past
+    recipe. A proposed or draft ADR is still being written and is held to the
+    Makefile like every other document."""
+    assert _frozen_record(frontmatter) is frozen
+
+
+def test_the_evidence_writers_roster_row_quotes_verifys_recipe_line():
+    """The `gate_evidence.py` row of scripts/README.md and its template twin
+    quotes verify's recipe line, which named seven goals after `secret-scan`
+    and `test-sh` joined it; each row must quote the Makefile's line, so it
+    names every goal. A generated project has no twin and judges its own."""
+    recipe = _keel_verify().recipe[0]
+    judged = []
+    for name in ("scripts/README.md", "scripts/README.md.jinja"):
+        path = _ROOT / name
+        if not path.is_file():
+            continue
+        rows = [
+            r
+            for r in path.read_text("utf-8").splitlines()
+            if r.startswith("| `gate_evidence.py` |")
+        ]
+        assert len(rows) == 1, "%s: %d gate_evidence.py rows" % (name, len(rows))
+        quoted = [" ".join(q.split()) for q in _RECIPE_QUOTE.findall(rows[0])]
+        assert quoted == [recipe], "%s: the row quotes %s" % (name, quoted)
+        judged.append(name)
+    assert "scripts/README.md" in judged, judged
 
 
 def _goal(name, counts):
@@ -365,12 +630,16 @@ def test_a_goal_without_a_report_adds_no_counts_and_no_red():
     targets = [_goal("test", counts), _goal("test-fe", None)]
     tests = gate_evidence._sum_counts(targets)
     assert tests == counts, tests
-    assert gate_evidence.overall(targets, tests, False, True) == ("pass", [])
+    assert gate_evidence.overall(
+        targets, tests, tree_changed=False, checks_ok=True
+    ) == ("pass", [])
 
     targets = [_goal("test", None), _goal("test-fe", None)]
     tests = gate_evidence._sum_counts(targets)
     assert tests is None, tests
-    assert gate_evidence.overall(targets, tests, False, True) == (
+    assert gate_evidence.overall(
+        targets, tests, tree_changed=False, checks_ok=True
+    ) == (
         "fail",
         ["no-test-report"],
     )

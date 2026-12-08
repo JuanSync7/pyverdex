@@ -3,7 +3,7 @@
 title: declare_no_app — a project whose composition root is gone stays green across copier update
 kind: script
 layer: n/a
-summary: A copier `after` migration on `copier update`. A project generated before config/project.json carried `layers.app`, and that deleted src/app as the template then advised, receives `"app": {"path": "src/app", ...}` from the update, and check_H errors on a path that does not exist. When the declared path is absent from the tree and the pre-update manifest (`git cat-file blob HEAD:config/project.json`, read-only, through review_docs' `git_argv` and the allowlisted environment) had no `layers.app`, this job makes the three edits src/app/README.md names for a project with no composition root: `layers.app` becomes null; each bare marker of the smoke test that needs the composition root (tests/smoke/test_app_runs.py `pytestmark`) is declared in `make_targets.empty_test_selections`; each Makefile target whose recipe runs scripts/run_app.py is added to `make_targets.effect_proof_skip`. It names what it did on stderr. config/project.json is edited as text, so no other byte moves, and an edit that does not parse back to exactly the intended manifest is refused: nothing is written, the edits are named on stderr, exit 1. A project that declared `layers.app` itself is left to check_H. A manifest that holds a conflict hunk is refused with conflict_guard's line, exit 2, and one that is not JSON for another reason is a stated skip, exit 0; a git failure exits 2. Run as a script, it first asks scripts/jobs/conflict_guard.py whether a module it imports from the project, or a fixed project file those modules declare reading in `PROJECT_READS`, holds a conflict hunk, and if one does it names each file and the rerun command (run as a migration with `--finish-with`, the command that finishes the update) and exits 2 instead of dying on the import or the read.
+summary: A copier `after` migration on `copier update`. A project generated before config/project.json carried `layers.app`, and that deleted src/app as the template then advised, receives `"app": {"path": "src/app", ...}` from the update, and check_H errors on a path that does not exist. When the declared path is absent from the tree and the pre-update manifest (`git cat-file blob HEAD:config/project.json`, read-only, through review_docs' `git_argv` and the allowlisted environment) had no `layers.app`, this job makes the three edits src/app/README.md names for a project with no composition root: `layers.app` becomes null; each bare marker of the smoke test that needs the composition root (tests/smoke/test_app_runs.py `pytestmark`) is declared in `make_targets.empty_test_selections`; each Makefile target whose recipe runs scripts/run_app.py is added to `make_targets.effect_proof_skip`. It names what it did on stderr. config/project.json is edited as text, so no other byte moves, and an edit that does not parse back to exactly the intended manifest is refused: nothing is written, the edits are named on stderr, exit 1; a write of the manifest that fails with an OSError is reported, exit 1, and leaves the manifest's bytes as they were, since the new text replaces it in one rename (a temporary that could not be removed is named in the report). A project that declared `layers.app` itself is left to check_H. A manifest that holds a conflict hunk is refused with conflict_guard's line, exit 2, and any other unusable manifest is refused with exit CONFIG (14); an absent manifest is left untouched; a git failure exits 2. Run as a script, it first asks scripts/jobs/conflict_guard.py whether a module it imports from the project, or a fixed project file those modules declare reading in `PROJECT_READS`, holds a conflict hunk, and if one does it names each file and the rerun command (run as a migration with `--finish-with`, the command that finishes the update) and exits 2 instead of dying on the import or the read. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_update_without_app.py
@@ -17,8 +17,10 @@ import copy
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 _JOBS = os.path.dirname(os.path.abspath(__file__))
 _SCRIPTS = os.path.dirname(_JOBS)
@@ -51,8 +53,10 @@ if __name__ == "__main__":
     )
 
 import child_env  # noqa: E402
+import config_loader  # noqa: E402
 import review_docs  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
+from git_tree import PathEscape, confined_path  # noqa: E402
 
 MANIFEST = os.path.join("config", "project.json")
 # The runner `make run` calls and the test that needs a composition root: the
@@ -186,8 +190,10 @@ def settle(text, markers, targets):
     SettleError unless the result parses to exactly that manifest."""
     try:
         manifest = json.loads(text)
-    except ValueError as e:
-        raise SettleError("not JSON: %s" % e) from e
+    except (ValueError, RecursionError) as e:
+        raise SettleError(
+            "config/project.json cannot be decoded; repair its JSON and nesting"
+        ) from e
     present, app = _layers_app(manifest)
     make_targets = manifest.get("make_targets") if present else None
     if not isinstance(make_targets, dict):
@@ -207,7 +213,14 @@ def settle(text, markers, targets):
         edits.append((key, new))
     out = text
     if app is not None:
-        spans = [m.span(1) for m in _APP.finditer(out) if json.loads(m.group(1)) == app]
+        try:
+            spans = [
+                m.span(1) for m in _APP.finditer(out) if json.loads(m.group(1)) == app
+            ]
+        except (ValueError, RecursionError) as e:
+            raise SettleError(
+                "config/project.json app objects cannot be decoded; repair layers.app by hand"
+            ) from e
         if len(spans) != 1:
             raise SettleError("found %d objects equal to layers.app" % len(spans))
         start, end = spans[0]
@@ -216,8 +229,10 @@ def settle(text, markers, targets):
         out = _insert(out, key, new)
     try:
         result = json.loads(out)
-    except ValueError as e:
-        raise SettleError("the edit does not parse: %s" % e) from e
+    except (ValueError, RecursionError) as e:
+        raise SettleError(
+            "config/project.json edit cannot be decoded; repair the manifest by hand"
+        ) from e
     if result != expected:
         raise SettleError("the edit does not parse to the intended manifest")
     return out
@@ -255,7 +270,11 @@ def head_manifest(root):
     blob = _git(root, "cat-file", "blob", "HEAD:config/project.json")
     try:
         return json.loads(blob.decode("utf-8"))
-    except ValueError:
+    except RecursionError as e:
+        raise GitError(
+            "HEAD:config/project.json is nested too deeply; repair the committed manifest"
+        ) from e
+    except ValueError:  # noqa: DROP001 -- None when HEAD holds no manifest it can read, as documented
         return None
 
 
@@ -265,6 +284,49 @@ def _read(root, rel):
         return ""
     with open(path, encoding="utf-8") as fh:
         return fh.read()
+
+
+class TemporaryLeft(OSError):
+    """A write failed and so did the removal of its temporary file, which stays
+    beside the target. The message is the write's own error, then the leftover."""
+
+
+def _discard(tmp):
+    """None when *tmp* is gone, else the OSError that kept it. The removal is
+    tried directly: a stat answers "absent" when it is itself refused, and a
+    leftover would then go unnamed; only FileNotFoundError means gone."""
+    try:
+        os.unlink(tmp)
+    except FileNotFoundError:  # noqa: DROP001 -- an absent temporary leaves no leftover to name
+        return None
+    except OSError as exc:  # noqa: DROP001 -- returned to the writer, which reports it with the write's error
+        return exc
+    return None
+
+
+def _write_atomic(path, text):
+    """Replace *path* with *text* in one rename, keeping its mode, so a write
+    that fails midway (a full disk) leaves the file's bytes as they were. The
+    shape of scripts/jobs/stamp_docs.py `_write_atomic`, restated so this job
+    does not import another. A write that fails removes its temporary; one that cannot be removed is named in the TemporaryLeft raised, after the write's own error."""
+    fd, tmp = tempfile.mkstemp(
+        dir=os.path.dirname(path),
+        prefix="." + os.path.basename(path) + ".",
+        suffix=".tmp",
+    )
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(text.encode("utf-8"))
+        shutil.copymode(path, tmp)
+        os.replace(tmp, path)
+    except BaseException as exc:
+        left = _discard(tmp)
+        if left is not None and isinstance(exc, OSError):
+            raise TemporaryLeft(
+                "%s; its temporary file %s could not be removed (%s), delete it"
+                % (exc, os.path.basename(tmp), left)
+            ) from exc
+        raise
 
 
 def _say(message):
@@ -291,29 +353,34 @@ def main(argv=None):
     )
     args = parser.parse_args(argv)
     root = os.path.abspath(args.root)
-    text = _read(root, MANIFEST)
-    if not text:
-        return ExitCode.SUCCESS
+    if not os.path.isdir(root):
+        return report(
+            ExitCode.USAGE,
+            "declare_no_app: the root is not an existing directory",
+            config_loader.checkout_name(root),
+            "pass --root a checkout directory that exists, then %s"
+            % conflict_guard.next_run(args.finish_with, "rerun"),
+        )
     try:
-        manifest = json.loads(text)
-    except ValueError:
-        line = conflict_guard.conflict_line(text)
-        if line is not None:
-            # The guard names this read before main runs when --root is the
-            # job's own project; another --root is refused the same way here.
-            what, on, next_step = conflict_guard.refusal_parts(
-                "declare_no_app",
-                [("config/project.json", line)],
-                conflict_guard.job_rerun(
-                    __file__,
-                    os.path.dirname(_SCRIPTS),
-                    sys.argv[1:] if argv is None else argv,
-                    args.finish_with,
-                ),
-            )
-            return report(ExitCode.USAGE, what, on, next_step)
-        _say("config/project.json is not JSON (an update conflict?); not judged")
+        manifest = config_loader.read(root, MANIFEST)
+    except config_loader.ConfigAbsent:
         return ExitCode.SUCCESS
+    except config_loader.ConfigError as exc:
+        return report(
+            ExitCode.USAGE if config_loader.is_conflict(exc) else ExitCode.CONFIG,
+            "declare_no_app: the manifest cannot be used",
+            "; ".join(exc.lines),
+            "resolve the hunk, then run `%s`"
+            % conflict_guard.job_rerun(
+                __file__,
+                os.path.dirname(_SCRIPTS),
+                sys.argv[1:] if argv is None else argv,
+                args.finish_with,
+            )
+            if config_loader.is_conflict(exc)
+            else "repair config/project.json, then %s"
+            % conflict_guard.next_run(args.finish_with, "run the job again"),
+        )
     try:
         before = head_manifest(root)
     except GitError as e:
@@ -321,11 +388,13 @@ def main(argv=None):
             ExitCode.USAGE,
             "declare_no_app: git could not show the manifest before the update",
             str(e),
-            "repair the repository, then run the job again",
+            "repair the repository, then %s"
+            % conflict_guard.next_run(args.finish_with, "run the job again"),
         )
     if not needs_settling(manifest, before, root):
         return ExitCode.SUCCESS
     path = manifest["layers"]["app"]["path"]
+    text = _read(root, MANIFEST)
     markers = module_markers(_read(root, SMOKE_TEST) or "")
     targets = runner_targets(_read(root, "Makefile"))
     try:
@@ -338,12 +407,36 @@ def main(argv=None):
             str(e),
             "edit it by hand: set layers.app to null, declare %s in "
             "make_targets.empty_test_selections and add %s to "
-            "make_targets.effect_proof_skip"
-            % (markers or "no marker", targets or "no target"),
+            "make_targets.effect_proof_skip, then %s"
+            % (
+                markers or "no marker",
+                targets or "no target",
+                conflict_guard.next_run(args.finish_with, "run the job again"),
+            ),
         )
     if out != text:
-        with open(os.path.join(root, MANIFEST), "w", encoding="utf-8") as fh:
-            fh.write(out)
+        try:
+            destination = confined_path(root, os.path.join(root, MANIFEST))
+        except PathEscape as exc:
+            return report(
+                ExitCode.USAGE,
+                "declare_no_app: manifest escapes its root",
+                config_loader.shown(str(exc), bare=True),
+                "keep config/project.json inside the project without escaping "
+                "links, then %s"
+                % conflict_guard.next_run(args.finish_with, "run the job again"),
+            )
+        try:
+            _write_atomic(destination, out)
+        except OSError as exc:  # noqa: DROP001 -- reported below as the failure it is
+            return report(
+                ExitCode.FAILURE,
+                "declare_no_app: config/project.json cannot be written",
+                str(exc),
+                "make it writable, then %s (the job is a fixed point, so a "
+                "rerun is safe)"
+                % conflict_guard.next_run(args.finish_with, "run the job again"),
+            )
         _say(
             "%s is absent and this update introduced layers.app: set it null, "
             "declared %s in make_targets.empty_test_selections and added %s to "

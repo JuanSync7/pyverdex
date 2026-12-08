@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Source
 kind: package
 layer: n/a
@@ -9,7 +10,7 @@ tags: []
 summary: All production source, split by layer.
 id: src-readme
 created: 2026-06-17
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---

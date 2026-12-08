@@ -2,11 +2,12 @@
 title: Unit — child_env (the environment a child process inherits)
 kind: tests
 layer: n/a
-summary: build_child_env starts from an empty dict and copies only what config/project.json allows — `child_env.names`, a name under a `child_env.prefixes` entry, the `make_targets` unattended and gate variables, and, for a named model adapter, that adapter's `models.credential_env` — then adds the caller's `extra` last. A planted secret such as AWS_SECRET_ACCESS_KEY or GITHUB_TOKEN never reaches the result unless declared, a declared name the parent lacks stays absent rather than empty, and a missing, unreadable or malformed manifest is a ChildEnvError, never a fall-back to the parent's environment; a manifest an update left holding a merge-conflict hunk is named as that conflict, with its line and the step that finishes the update, not as a JSON parse error. A `child_env.repo_context_names` variable reaches the result only when the call passes `repo_context=True`, and child_env_policy refuses an allowlist source that admits one, naming the source and the fix. A copied value carrying user information (a user part in a URL authority, a scheme-relative `//user@host` and a space in the password included; a whole value `user[:password]@host:port`; or, in a `*_proxy` variable, any user part urllib's proxy parser reads, `#`, `?` or `/` in the password and a scheme-less `token@proxy` included) is a ChildEnvError naming every such variable and never the value, whatever allowlist source copied it, unless `child_env.credentialed_values` names it, the called adapter declares it, or `extra` replaces it; child_env_policy refuses a credentialed_values entry that is malformed or that no allowlist source copies. A glibc locale list such as `LANGUAGE=sr_RS:sr@latin`, `name@domain`, and a non-proxy URL with an `@` after its host are copied verbatim. child_env_policy states the same rule without touching disk.
+summary: build_child_env starts from an empty dict and copies only what config/project.json allows — `child_env.names`, a name under a `child_env.prefixes` entry, the `make_targets` unattended and gate variables, and, for a named model adapter, that adapter's `models.credential_env` — then adds the caller's `extra` last. A planted secret such as AWS_SECRET_ACCESS_KEY or GITHUB_TOKEN never reaches the result unless declared, a declared name the parent lacks stays absent rather than empty, and a missing, unreadable or malformed manifest is a ChildEnvError, never a fall-back to the parent's environment; a manifest an update left holding a merge-conflict hunk is named as that conflict, with its line and the step that finishes the update, not as a JSON parse error. A `child_env.repo_context_names` variable reaches the result only when the call passes `repo_context=True`, and child_env_policy refuses an allowlist source that admits one, naming the source and the fix. A copied value carrying user information (a user part in a URL authority, a scheme-relative `//user@host` and a space in the password included; a whole value `user[:password]@host:port`; or, in a `*_proxy` variable, any user part urllib's proxy parser reads, `#`, `?` or `/` in the password and a scheme-less `token@proxy` included) is a ChildEnvError naming every such variable and never the value, whatever allowlist source copied it, unless `child_env.credentialed_values` names it, the called adapter declares it, or `extra` replaces it; child_env_policy refuses a credentialed_values entry that is malformed or that no allowlist source copies. A glibc locale list such as `LANGUAGE=sr_RS:sr@latin`, `name@domain`, and a non-proxy URL with an `@` after its host are copied verbatim. child_env_policy states the same rule without touching disk. A refusal of configured text holding an `@`, in any block child_env judges or at a child's start, hides it and shows its harmless neighbours as JSON; so does the credential refusal for a variable name a `child_env.prefixes` entry admits from the environment. A configured name, prefix, label, scheme, host or port ending in a newline is refused. Pattern syntax, recursion and overflow faults yield one key-and-label refusal without pattern text; valid patterns retain matching behavior.
 """
 
 import base64
 import copy
+import importlib
 import json
 import os
 import shutil
@@ -20,6 +21,7 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import child_env  # noqa: E402
+import config_loader  # noqa: E402 -- child_env's loader, one module under both names
 
 pytestmark = pytest.mark.unit
 
@@ -169,6 +171,30 @@ def test_the_error_is_not_a_runtime_error():
     assert not issubclass(child_env.ChildEnvError, RuntimeError)
 
 
+@pytest.mark.parametrize("first", ["child_env", "scripts.child_env"])
+def test_both_import_names_share_the_module_and_catch_its_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first: str
+) -> None:
+    package = importlib.import_module("scripts")
+    names = ("child_env", "scripts.child_env")
+    saved = {name: sys.modules.pop(name) for name in names if name in sys.modules}
+    monkeypatch.setattr(package, "child_env", None, raising=False)
+    try:
+        loaded = importlib.import_module(first)
+        bare = importlib.import_module("child_env")
+        dotted = importlib.import_module("scripts.child_env")
+        assert loaded is bare is dotted
+        assert package.child_env is bare
+        with pytest.raises(dotted.ChildEnvError, match="config/project.json"):
+            bare.build_child_env(root=str(tmp_path))
+        with pytest.raises(bare.ChildEnvError, match="config/project.json"):
+            dotted.build_child_env(root=str(tmp_path))
+    finally:
+        for name in names:
+            sys.modules.pop(name, None)
+        sys.modules.update(saved)
+
+
 _BROKEN = [
     ("no child_env block", _manifest(child_env=_DROP), "no child_env block"),
     ("names not a list", _manifest(child_env__names="PATH"), "child_env.names"),
@@ -211,12 +237,12 @@ _BROKEN = [
     (
         "repo-context-duplicate",
         _manifest(child_env__repo_context_names=["GIT_DIR", "GIT_DIR"]),
-        "child_env.repo_context_names names GIT_DIR twice",
+        'child_env.repo_context_names names "GIT_DIR" twice',
     ),
     (
         "repo-context-make-control",
         _manifest(child_env__repo_context_names=["MAKEFLAGS"]),
-        "child_env.repo_context_names names MAKEFLAGS",
+        'child_env.repo_context_names names "MAKEFLAGS"',
     ),
     (
         "credentialed-not-object",
@@ -236,7 +262,7 @@ _BROKEN = [
     (
         "credentialed-stale",
         _manifest(child_env__credentialed_values={"NOT_COPIED": "r"}),
-        "child_env.credentialed_values names `NOT_COPIED`, which no allowlist "
+        'child_env.credentialed_values names "NOT_COPIED", which no allowlist '
         "source copies",
     ),
     (
@@ -266,27 +292,27 @@ _OVERLAP = [
     (
         "overlap-names",
         _manifest(child_env__names=["PATH", "HOME", "GIT_DIR"]),
-        "child_env.names lists GIT_DIR,",
+        'child_env.names lists "GIT_DIR",',
     ),
     (
         "overlap-prefix",
         _manifest(child_env__prefixes=["GIT_"]),
-        "child_env.prefixes `GIT_` admits GIT_DIR, GIT_INDEX_FILE, GIT_WORK_TREE,",
+        'child_env.prefixes "GIT_" admits "GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE",',
     ),
     (
         "overlap-gate-vars",
         _manifest(make_targets__gate_vars=["PY", "GIT_DIR"]),
-        "make_targets.gate_vars lists GIT_DIR,",
+        'make_targets.gate_vars lists "GIT_DIR",',
     ),
     (
         "overlap-unattended-vars",
         _manifest(make_targets__unattended_vars=["CI", "GIT_WORK_TREE"]),
-        "make_targets.unattended_vars lists GIT_WORK_TREE,",
+        'make_targets.unattended_vars lists "GIT_WORK_TREE",',
     ),
     (
         "overlap-credentials",
         _manifest(models__credential_env={"a": ["A_KEY", "GIT_INDEX_FILE"]}),
-        "models.credential_env.a lists GIT_INDEX_FILE,",
+        'models.credential_env.a lists "GIT_INDEX_FILE",',
     ),
 ]
 
@@ -332,7 +358,7 @@ def test_a_manifest_without_repo_context_names_says_to_move_the_git_names_out(
     assert "child_env.repo_context_names is missing" in msg, msg
     assert "remove" in msg and "from child_env.names" in msg, msg
     assert "git rev-parse --local-env-vars" in msg, msg
-    assert "GIT_CONFIG_GLOBAL, GIT_DIR, GIT_WORK_TREE" in msg, msg
+    assert '"GIT_CONFIG_GLOBAL", "GIT_DIR", "GIT_WORK_TREE"' in msg, msg
     with pytest.raises(child_env.ChildEnvError) as caught:
         child_env.build_child_env(root=_root(tmp_path, manifest))
     assert "GIT_DIR" in str(caught.value)
@@ -445,7 +471,7 @@ def test_a_conflicted_manifest_is_named_as_a_conflict_not_a_json_error(
     (tmp_path / "config" / "project.json").write_text("{not json", encoding="utf-8")
     with pytest.raises(child_env.ChildEnvError) as caught:
         child_env.load_policy(str(tmp_path))
-    assert "cannot be read (Expecting property name" in str(caught.value)
+    assert "cannot be read as JSON (Expecting property name" in str(caught.value)
     assert "merge-conflict" not in str(caught.value)
 
 
@@ -457,11 +483,51 @@ def test_a_conflicted_manifest_falls_back_when_the_grammar_cannot_load(
     not checked, never a different exception type."""
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "project.json").write_text("{not json", encoding="utf-8")
-    monkeypatch.setattr(child_env, "_GRAMMAR", str(tmp_path / "absent.py"))
+    monkeypatch.setattr(config_loader, "_GRAMMAR", str(tmp_path / "absent.py"))
     with pytest.raises(child_env.ChildEnvError) as caught:
         child_env.load_policy(str(tmp_path))
     assert "cannot be read" in str(caught.value)
     assert "conflict markers not checked" in str(caught.value)
+
+
+def test_the_manifest_is_read_through_the_config_loader(tmp_path, parent):
+    """child_env reads config/project.json through scripts/config_loader.py
+    `read`, so a key written twice is refused rather than the last one
+    silently winning, and the refusal still says no child may start."""
+    (tmp_path / "config").mkdir()
+    text = json.dumps(_MANIFEST)
+    twice = text[:-1] + ', "child_env": {"names": ["PATH"]}}'
+    (tmp_path / "config" / "project.json").write_text(twice, encoding="utf-8")
+    with pytest.raises(child_env.ChildEnvError) as caught:
+        child_env.load_policy(str(tmp_path))
+    message = str(caught.value)
+    assert '"child_env" appears twice' in message, message
+    assert "no child may start" in message, message
+    assert sys.modules["config_loader"] is config_loader
+
+
+@pytest.fixture
+def fresh_defaults():
+    """A fresh process's announced set: no default line written yet."""
+    config_loader._ANNOUNCED.clear()
+    yield
+    config_loader._ANNOUNCED.clear()
+
+
+def test_an_absent_login_name_schemes_takes_its_declared_default_and_says_so(
+    capsys, fresh_defaults
+):
+    """The default is the scripts/config_loader.py KEYS row's, written once to
+    stderr naming the key; a set key writes no line."""
+    policy, errs = child_env.child_env_policy(
+        _manifest(child_env__login_name_schemes=_DROP)
+    )
+    assert errs == [] and policy.login_schemes == frozenset(), errs
+    err = capsys.readouterr().err
+    assert "[using default] child_env.login_name_schemes = []" in err, err
+    assert err.count("\n") == 1, err
+    child_env.child_env_policy(_manifest())
+    assert capsys.readouterr().err == ""
 
 
 def test_a_manifest_that_is_not_an_object_fails_closed():
@@ -536,6 +602,15 @@ def _keel_policy():
     policy, errs = child_env.child_env_policy(manifest)
     assert policy is not None and errs == [], errs
     return policy
+
+
+def test_keels_policy_hands_a_child_its_login_shell(parent):
+    """Keel's policy copies SHELL. Without it bash, /bin/sh on many hosts, asks
+    the account database for the login shell at every start: 0.6 s through a
+    directory service, once per shell a child starts."""
+    parent.setenv("SHELL", "/bin/sh")
+    env = child_env.build_child_env(root=str(_ROOT))
+    assert env.get("SHELL") == "/bin/sh"
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
@@ -675,7 +750,7 @@ def test_a_config_injection_prefix_may_hold_inner_underscores_and_must_end_in_on
         _, errs = child_env.child_env_policy(
             _manifest(child_env__config_injection_prefixes=["TOOL_CONFIG_VALUE_", bad])
         )
-        assert len(errs) == 1 and "`%s`" % bad in errs[0], (bad, errs)
+        assert len(errs) == 1 and '"%s"' % bad in errs[0], (bad, errs)
     _, errs = child_env.child_env_policy(
         _manifest(child_env__config_injection_prefixes=["Z_", "Z_"])
     )
@@ -1162,6 +1237,40 @@ def test_credential_value_patterns_are_validated_without_echoing_a_pattern():
     assert "global flag" in errs[0], errs
 
 
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        "(" * (2 * sys.getrecursionlimit())
+        + "S4_PRIVATE_FRAGMENT"
+        + ")" * (2 * sys.getrecursionlimit()),
+        "x{4294967296}",
+        "S4_PRIVATE_FRAGMENT[",
+    ],
+    ids=["recursive", "overflow", "syntax-control"],
+)
+def test_pattern_compile_faults_are_one_named_refusal_without_pattern_text(pattern):
+    policy, errs = child_env.child_env_policy(
+        _manifest(child_env__credential_value_patterns={"compile-fault": pattern})
+    )
+    assert policy is None and len(errs) == 1, errs
+    assert "child_env.credential_value_patterns" in errs[0]
+    assert '"compile-fault"' in errs[0]
+    assert "S4_PRIVATE_FRAGMENT" not in errs[0]
+    assert pattern not in errs[0]
+
+
+@pytest.mark.parametrize("pattern", [r"^S4-[0-9]+$", r"(?i:^s4-[0-9]+$)"])
+def test_valid_value_patterns_still_compile_and_match(pattern):
+    policy, errs = child_env.child_env_policy(
+        _manifest(child_env__credential_value_patterns={"valid-pattern": pattern})
+    )
+    assert errs == [] and policy is not None
+    [(label, compiled)] = policy.value_patterns
+    assert label == "valid-pattern"
+    assert compiled.search("S4-123") is not None
+    assert compiled.search("ordinary") is None
+
+
 def test_the_value_patterns_come_from_config_not_code(tmp_path, parent):
     """The synthetic manifest's one pattern is the whole rule: its token is
     refused under its label, and keel's shapes pass, so nothing about them is
@@ -1289,7 +1398,8 @@ def test_login_name_schemes_default_to_none_and_are_validated():
         assert "child_env.login_name_schemes" in errs[0], errs
 
 
-def test_carries_credential_without_a_policy_keeps_its_structural_rules():
+@pytest.mark.parametrize("ending", ["", "\n"])
+def test_carries_credential_without_a_policy_keeps_its_structural_rules(ending):
     """No policy means no patterns and no login schemes: the call answers with
     the structural label alone, so a value it once refused is still refused."""
     assert (
@@ -1297,7 +1407,7 @@ def test_carries_credential_without_a_policy_keeps_its_structural_rules():
         == "url-userinfo"
     )
     assert (
-        child_env.carries_credential("SVC_URL", "u:" + "p@proxy:3128")
+        child_env.carries_credential("SVC_URL", "u:" + "p@proxy:3128" + ending)
         == "bare-authority"
     )
     assert child_env.carries_credential("https_proxy", "tok@proxy") == "proxy-userinfo"
@@ -1415,10 +1525,191 @@ def test_an_allowed_host_entry_that_is_not_canonical_is_an_error_naming_its_inde
         ({"a": "llm.example"}, "models.allowed_hosts.a must be a list"),
         ({"a": [1]}, "models.allowed_hosts.a[0]"),
         ({"a": ["llm.example", "llm.example"]}, "models.allowed_hosts.a[1]"),
-        ({"nope": []}, "`nope`, which is not in models.available"),
+        ({"nope": []}, '"nope", which is not in models.available'),
     ],
     ids=["not-a-map", "not-a-list", "not-a-string", "duplicate", "unknown-adapter"],
 )
 def test_a_malformed_allowed_hosts_block_is_an_error(value, expected):
     _, errs = child_env.child_env_policy(_manifest(models__allowed_hosts=value))
     assert len(errs) == 1 and expected in errs[0], errs
+
+
+# Configured text holding an `@` (a URL with userinfo, say) is hidden in every
+# refusal this module builds, at any depth and in any position: a member, a key
+# name, a dotted path segment, a name in a joined list. Not credential-shaped.
+_AT = "https://u:tok-SENTINEL@h.invalid"
+_HIDDEN = "<hidden: it holds an @>"
+_AT_AVAILABLE = {"a": "models", "b": "models", "fake": "models", _AT: "models"}
+_AT_CASES = [
+    ("names member", {"child_env__names": ["PATH", "HOME", _AT]}),
+    ("names member twice", {"child_env__names": ["PATH", _AT, _AT]}),
+    ("prefixes member", {"child_env__prefixes": [_AT]}),
+    ("repo_context_names member", {"child_env__repo_context_names": ["GIT_DIR", _AT]}),
+    (
+        "repo_context_names missing, a GIT_ candidate",
+        {"child_env__repo_context_names": _DROP, "child_env__names": ["GIT_" + _AT]},
+    ),
+    ("credentialed_values key", {"child_env__credentialed_values": {_AT: "x"}}),
+    ("an unknown key named with it", {"child_env__" + _AT: 1}),
+    (
+        "config_injection_names member",
+        {"child_env__config_injection_names": ["TOOL_CONFIG_COUNT", _AT]},
+    ),
+    (
+        "config_injection_prefixes member",
+        {"child_env__config_injection_prefixes": [_AT]},
+    ),
+    (
+        "credential_value_patterns label",
+        {"child_env__credential_value_patterns": {_AT: "^x$"}},
+    ),
+    ("login_name_schemes member", {"child_env__login_name_schemes": [_AT]}),
+    (
+        "make_targets.unattended_vars member",
+        {"make_targets__unattended_vars": ["CI", _AT]},
+    ),
+    ("make_targets.gate_vars member", {"make_targets__gate_vars": ["PY", _AT]}),
+    ("models.credential_env adapter", {"models__credential_env": {_AT: ["A_KEY"]}}),
+    ("models.credential_env member", {"models__credential_env": {"a": [_AT]}}),
+    ("models.allowed_hosts adapter", {"models__allowed_hosts": {_AT: []}}),
+    ("models.allowed_hosts entry", {"models__allowed_hosts": {"a": [_AT]}}),
+    # An adapter models.available declares under a name holding an `@`: it is
+    # a key path segment in every line about its own lists.
+    (
+        "a declared adapter's credential_env member",
+        {
+            "models__available": _AT_AVAILABLE,
+            "models__credential_env": {_AT: ["bad name"]},
+        },
+    ),
+    (
+        "a declared adapter's credential_env repo-context name",
+        {
+            "models__available": _AT_AVAILABLE,
+            "models__credential_env": {_AT: ["GIT_DIR"]},
+        },
+    ),
+    (
+        "a declared adapter's credential_env injection name",
+        {
+            "models__available": _AT_AVAILABLE,
+            "models__credential_env": {_AT: ["TOOL_CONFIG_COUNT"]},
+        },
+    ),
+    (
+        "a declared adapter's allowed_hosts entry",
+        {
+            "models__available": _AT_AVAILABLE,
+            "models__allowed_hosts": {_AT: ["bad host!"]},
+        },
+    ),
+    (
+        "models.available joined after an unknown allowed_hosts adapter",
+        {"models__available": _AT_AVAILABLE, "models__allowed_hosts": {"zz": []}},
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    "over", [c[1] for c in _AT_CASES], ids=[c[0] for c in _AT_CASES]
+)
+def test_a_refusal_hides_configured_text_holding_an_at(over):
+    """Each refusal says the text is hidden and never shows it."""
+    _, errs = child_env.child_env_policy(_manifest(**over))
+    assert errs, over
+    assert not [e for e in errs if "SENTINEL" in e], errs
+    assert any(_HIDDEN in e for e in errs), errs
+
+
+def test_a_joined_list_hides_only_the_member_holding_an_at():
+    """models.available joined into one line shows its harmless names and hides
+    only the one holding an `@`."""
+    _, errs = child_env.child_env_policy(
+        _manifest(
+            models__available={"a": "models", _AT: "models"},
+            models__credential_env={"zz": ["Z_KEY"]},
+        )
+    )
+    assert errs == [
+        'models.credential_env names "zz", which is not in models.available '
+        '("a", %s)' % _HIDDEN
+    ]
+
+
+def test_the_same_text_in_two_blocks_is_hidden_in_both_refusals():
+    """One value refused in two places is hidden in each line, not only the
+    first one built."""
+    _, errs = child_env.child_env_policy(
+        _manifest(child_env__names=["PATH", _AT], child_env__prefixes=[_AT])
+    )
+    assert len([e for e in errs if _HIDDEN in e]) == 2, errs
+    assert not [e for e in errs if "SENTINEL" in e], errs
+
+
+def test_a_child_start_refusal_hides_configured_text_holding_an_at(tmp_path):
+    """The policy refusal raised at a child's start, and an unknown adapter
+    named for credentials, hide the text too: these reach every caller's log."""
+    root = _root(tmp_path, _manifest(child_env__names=["PATH", _AT]))
+    with pytest.raises(child_env.ChildEnvError) as raised:
+        child_env.build_child_env(root=root)
+    assert _HIDDEN in str(raised.value) and "SENTINEL" not in str(raised.value)
+    with pytest.raises(child_env.ChildEnvError) as raised:
+        child_env.build_child_env(credentials_for=_AT, root=_root(tmp_path, _MANIFEST))
+    assert _HIDDEN in str(raised.value) and "SENTINEL" not in str(raised.value)
+    # The adapters it lists as available are configured text too.
+    root = _root(tmp_path, _manifest(models__available=_AT_AVAILABLE))
+    with pytest.raises(child_env.ChildEnvError) as raised:
+        child_env.build_child_env(credentials_for="zz", root=root)
+    assert _HIDDEN in str(raised.value) and "SENTINEL" not in str(raised.value)
+
+
+# A validation pattern ending in `$` matches before a trailing newline, so a
+# configured value with one passed and printed as itself; each is `\Z`-anchored.
+_NEWLINE_CASES = [
+    ("names member", {"child_env__names": ["PATH", "HOME\n"]}),
+    ("prefixes member", {"child_env__prefixes": ["LC_\n"]}),
+    (
+        "config_injection_prefixes member",
+        {"child_env__config_injection_prefixes": ["TOOL_CONFIG_KEY_\n"]},
+    ),
+    (
+        "credential_value_patterns label",
+        {"child_env__credential_value_patterns": {"synthetic-token\n": "^SYNTH$"}},
+    ),
+    ("login_name_schemes member", {"child_env__login_name_schemes": ["vcs+login\n"]}),
+    ("allowed_hosts label", {"models__allowed_hosts": {"a": ["h.invalid\n"]}}),
+    ("allowed_hosts port", {"models__allowed_hosts": {"a": ["h.invalid:443\n"]}}),
+]
+
+
+@pytest.mark.parametrize(
+    "over", [c[1] for c in _NEWLINE_CASES], ids=[c[0] for c in _NEWLINE_CASES]
+)
+def test_a_configured_value_ending_in_a_newline_is_refused(over):
+    """The anchor is the end of the text, not the end of its last line."""
+    _, errs = child_env.child_env_policy(_manifest(**over))
+    assert errs, over
+
+
+def test_a_prefix_admitted_name_holding_an_at_is_hidden_in_the_refusal(
+    tmp_path, parent
+):
+    """A parent name a `child_env.prefixes` entry admits comes from the
+    environment, not config, and still goes through `shown`: the credential
+    refusal hides the name holding an `@` and names its harmless neighbour."""
+    parent.setenv("LC_zz@probe", "SYNTH-123456")
+    parent.setenv("LC_PLAIN", "SYNTH-654321")
+    root = _root(tmp_path, _manifest(child_env__prefixes=["LC_"]))
+    with pytest.raises(child_env.ChildEnvError) as caught:
+        child_env.build_child_env(root=root)
+    text = str(caught.value)
+    assert "zz@probe" not in text, text
+    assert _HIDDEN in text and "LC_PLAIN=synthetic-token" in text, text
+
+
+def test_a_credentialed_values_key_ending_in_a_newline_is_not_a_name():
+    """Refused as a malformed name, not only later as a name nothing copies."""
+    _, errs = child_env.child_env_policy(
+        _manifest(child_env__credentialed_values={"PATH\n": "r"})
+    )
+    assert any("is not an environment variable name" in e for e in errs), errs

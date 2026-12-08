@@ -2,7 +2,7 @@
 title: Unit — check_structure check_W (every make target declares its effect)
 kind: tests
 layer: n/a
-summary: check_W's rule, pinned: an annotated make target opens its help with an effect label from the closed EFFECT_LABELS vocabulary, written as comma-separated words in canonical order, the same label on every rule that annotates one target; a composite target's label covers what its prerequisites and `$(MAKE)` recursions reach; a [write] target, and any target named with a configured write shape, opens its recipe with `$(WRITE_GUARD)` behind no `-` prefix unless config names it in `write_shape_exempt` with a reason (an exemption that matches nothing, an unshaped, unlabelled or [write] target is stale), a labelled recipe that calls the guard anywhere in any line (a `$$`-escaped reference is text) must be [write], and the guard, read as make stores it (a `#` comment cut off), opens with the `$(if $(findstring i,$(firstword -$(MAKEFLAGS))),$(error ...))` clause, closed, that stops make under `-i`, tests exactly the configured unattended variables, carries no `-` prefix before or after that clause and exits 1; a `.IGNORE` rule, bare, with prerequisites or in an included makefile, is an error at its line. The policy is read from config/project.json `make_targets` and validated before it is used. Area makefiles are held to their header, prefix and include only when the policy names an area directory. Keel's own Makefile passes, and so does the bedrock-platform shape that the rule was ported from.
+summary: check_W's rule, pinned: an annotated make target opens its help with an effect label from the closed EFFECT_LABELS vocabulary, written as comma-separated words in canonical order, the same label on every rule that annotates one target; a composite target's label covers what its prerequisites and `$(MAKE)` recursions reach; a [write] target, and any target named with a configured write shape, opens its recipe with `$(WRITE_GUARD)` behind no `-` prefix unless config names it in `write_shape_exempt` with a reason (an exemption that matches nothing, an unshaped, unlabelled or [write] target is stale), a labelled recipe that calls the guard anywhere in any line (a `$$`-escaped reference is text) must be [write], and the guard, read as make stores it (a `#` comment cut off), opens with the `$(if $(findstring i,$(firstword -$(MAKEFLAGS))),$(error ...))` clause, closed, that stops make under `-i`, tests exactly the configured unattended variables, carries no `-` prefix before or after that clause and exits 1; a `.IGNORE` rule, bare, with prerequisites or in an included makefile, is an error at its line. The policy is read from config/project.json `make_targets` and validated before it is used. Area makefiles are held to their header, prefix and include only when the policy names an area directory. Keel's own Makefile passes, and so does the bedrock-platform shape that the rule was ported from. A make_targets policy refusal of a value, member or key name holding an `@` hides it and shows its harmless neighbours as JSON.
 """
 
 import copy
@@ -10,6 +10,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import Callable, cast
 
 import pytest
 
@@ -462,6 +463,27 @@ def test_every_spelling_of_a_variable_counts(repo, guard):
     assert _run(repo, guard + "check: ## [local] c\n\tc\n") == ([], [])
 
 
+@pytest.mark.parametrize("spelling", ["$(%s)", "${%s}", "$$%s", "$${%s}"])
+def test_unattended_variable_names_cannot_change_the_regex(spelling: str) -> None:
+    guard_findings = cast(
+        Callable[[list[tuple[str, str]], list[str]], tuple[str | None, list[str]]],
+        cs._guard_findings,
+    )
+    guard = (
+        "WRITE_GUARD = "
+        + _CLAUSE
+        + '@if [ -n "'
+        + spelling % "CI"
+        + '" ]; then exit 1; fi\n'
+    )
+    _, errs = guard_findings([("Makefile", guard)], ["CI", "C."])
+    assert len(errs) == 1 and "misses C." in errs[0], errs
+    # The unbraced shell form only permits identifiers, so it has no literal control.
+    if spelling != "$$%s":
+        literal = guard.replace(spelling % "CI", spelling % "C.")
+        assert guard_findings([("Makefile", literal)], ["C."]) == ("Makefile", [])
+
+
 @pytest.mark.parametrize(
     "line",
     ["\t-$(WRITE_GUARD)\n", "\t@-$(WRITE_GUARD)\n", "\t- $(WRITE_GUARD)\n"],
@@ -632,10 +654,73 @@ def test_every_policy_key_is_required(key):
     assert len(errs) == 1 and key in errs[0], errs
 
 
+def test_the_gate_runners_limits_are_optional_and_kept_when_set():
+    """scripts/config_loader.py KEYS defaults the two limits, so a policy without
+    them is valid; one that sets them hands them on to the gate runner."""
+    policy, errs = cs.make_targets_policy({"make_targets": _policy()})
+    assert errs == [] and "gate_timeout_seconds" not in policy, (errs, policy)
+    policy, errs = cs.make_targets_policy(
+        {"make_targets": _policy(gate_timeout_seconds=60, gate_stop_grace_seconds=2)}
+    )
+    assert errs == [], errs
+    assert (policy["gate_timeout_seconds"], policy["gate_stop_grace_seconds"]) == (
+        60,
+        2,
+    )
+
+
+@pytest.mark.parametrize(
+    "over, expect",
+    [
+        ({"gate_timeout_seconds": 0}, "gate_timeout_seconds is 0"),
+        ({"gate_timeout_seconds": True}, "gate_timeout_seconds is true"),
+        (
+            {"gate_stop_grace_seconds": "10"},
+            'gate_stop_grace_seconds is "10"; accepted: an integer with a value from 1 to 3600',
+        ),
+        ({"gate_stop_grace_seconds": -1}, "gate_stop_grace_seconds is -1"),
+        ({"gate_timeout_second": 60}, 'unknown key "gate_timeout_second"'),
+        (
+            {"gate_timeout_seconds": 604801},
+            "gate_timeout_seconds is 604801; accepted: an integer with a value "
+            "from 1 to 604800",
+        ),
+        ({"gate_stop_grace_seconds": 3601}, "a value from 1 to 3600"),
+        ({"gate_timeout_seconds": 10**400}, "gate_timeout_seconds is 1000"),
+    ],
+    ids=[
+        "zero",
+        "bool",
+        "string",
+        "negative",
+        "typo",
+        "past-week",
+        "past-hour",
+        "huge",
+    ],
+)
+def test_a_bad_gate_runner_limit_is_one_error_naming_it(over, expect):
+    errs = _policy_errors(_policy(**over))
+    assert len(errs) == 1 and expect in errs[0], errs
+
+
 @pytest.mark.parametrize(
     "over, expect",
     [
         ({"unknown": 1}, "unknown"),
+        ({"unattended_vars": ["CI", "RALPH", "BOT\n"]}, "unattended_vars"),
+        ({"gate_runner_var": "RALPH\n"}, "gate_runner_var"),
+        ({"write_shapes": ["-apply\n"]}, "write_shapes"),
+        ({"area_dir": "mk\n"}, "area_dir"),
+        (
+            {"effect_proof_kept_dirs": {"CACHE_HOME\n": ".cache"}},
+            "effect_proof_kept_dirs",
+        ),
+        (
+            {"empty_test_selections": {"unit\n": "no tests by design"}},
+            "empty_test_selections",
+        ),
+        ({"gate_vars": ["PY\n"]}, "gate_vars"),
         ({"gate_effects": ["read"]}, "local"),
         ({"gate_effects": ["local", "tree"]}, "tree"),
         ({"gate_effects": ["local", "write"]}, "write"),
@@ -862,6 +947,16 @@ def test_a_misnamed_area_makefile_is_an_error(repo):
     assert any("mk/Gate_way.mk" in e and "kebab" in e for e in errs), errs
 
 
+def test_an_area_filename_ending_in_a_newline_is_not_kebab_case(repo):
+    errs, _ = _run(
+        repo,
+        _AREA_ROOT,
+        _policy(area_dir="mk"),
+        **{"mk__gateway\n_mk": "##@ gateway\n"},
+    )
+    assert any("kebab" in error and "gateway\n" in error for error in errs), errs
+
+
 def test_a_declared_area_directory_that_is_absent_is_stale(repo):
     errs, _ = _run(repo, _AREA_ROOT, _policy(area_dir="mk"))
     assert len(errs) == 1 and "area_dir" in errs[0] and "mk" in errs[0], errs
@@ -997,3 +1092,64 @@ def test_check_p_still_passes_on_keels_makefile(monkeypatch):
     monkeypatch.setattr(cs, "_READ_REPORTED", set())
     cs.check_P()
     assert cs.errors == [] and cs.warnings == []
+
+
+# Configured text holding an `@` (a URL with userinfo, say) is hidden in every
+# refusal make_targets_policy builds, at any depth and in any position: the
+# value, a member, a key name, a dotted path segment. Not credential-shaped.
+_AT = "https://u:tok-SENTINEL@h.invalid"
+_HIDDEN = "<hidden: it holds an @>"
+_AT_POLICY_CASES = [
+    ("gate_timeout_seconds string", {"gate_timeout_seconds": _AT}),
+    ("gate_timeout_seconds nested", {"gate_timeout_seconds": [{"k": [_AT]}]}),
+    ("an unknown key named with it", {_AT: 1}),
+    ("unattended_vars member", {"unattended_vars": ["CI", "RALPH", _AT]}),
+    ("unattended_vars member twice", {"unattended_vars": ["CI", "RALPH", _AT, _AT]}),
+    ("gate_effects member", {"gate_effects": ["read", _AT]}),
+    ("write_shapes member", {"write_shapes": [_AT]}),
+    ("area_dir", {"area_dir": _AT}),
+    ("effect_proof_skip key", {"effect_proof_skip": {_AT: ""}}),
+    ("write_shape_exempt key", {"write_shape_exempt": {_AT: ""}}),
+    ("effect_proof_kept_dirs key", {"effect_proof_kept_dirs": {_AT: ".cache"}}),
+    ("effect_proof_kept_dirs value", {"effect_proof_kept_dirs": {"XDG_X": "/" + _AT}}),
+    ("empty_test_selections key", {"empty_test_selections": {_AT: "why"}}),
+    ("gate_vars member", {"gate_vars": ["PY", _AT]}),
+]
+
+
+@pytest.mark.parametrize(
+    "over", [c[1] for c in _AT_POLICY_CASES], ids=[c[0] for c in _AT_POLICY_CASES]
+)
+def test_a_policy_refusal_hides_configured_text_holding_an_at(over):
+    """Each refusal names the place and says the text is hidden; the text never
+    shows. One message per fault, so a refusal that hid one value and showed
+    another in the same line still fails."""
+    errs = _policy_errors(_policy(**over))
+    assert errs, over
+    assert not [e for e in errs if "SENTINEL" in e], errs
+    assert any(_HIDDEN in e for e in errs), errs
+
+
+def test_a_joined_refusal_hides_only_the_member_holding_an_at():
+    """A line joining several members shows the harmless ones and hides only the
+    one holding an `@`, so the hiding is per member, not per line."""
+    errs = _policy_errors(_policy(gate_vars=["PY", "bad name", _AT]))
+    assert errs == [
+        'make_targets.gate_vars: "bad name", %s is not a make variable name' % _HIDDEN
+    ]
+
+
+@pytest.mark.parametrize("empty", [[], {}])
+def test_an_empty_container_is_refused_without_a_hidden_marker(empty):
+    """An empty list or object holds no `@`, so a refusal of it shows it as is."""
+    errs = _policy_errors(_policy(gate_timeout_seconds=empty))
+    assert errs and all(_HIDDEN not in e for e in errs), errs
+
+
+def test_the_same_text_in_two_members_is_hidden_in_both_refusals():
+    """One value refused in two places is hidden in each line."""
+    errs = _policy_errors(
+        _policy(unattended_vars=["CI", "RALPH", _AT], gate_vars=[_AT])
+    )
+    assert len([e for e in errs if _HIDDEN in e]) == 2, errs
+    assert not [e for e in errs if "SENTINEL" in e], errs

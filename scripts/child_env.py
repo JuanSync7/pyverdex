@@ -2,7 +2,7 @@
 title: child_env — the environment a child process inherits
 kind: script
 layer: n/a
-summary: Builds the environment keel's code hands a process it starts. It starts from an empty dict and copies from os.environ only what config/project.json allows — a `child_env.names` entry, a name under a `child_env.prefixes` entry, a `make_targets` unattended or gate variable, and, for a named model adapter, that adapter's `models.credential_env` names — then adds the caller's `extra`. git's repository context (`child_env.repo_context_names`: the variables git binds to the repository it started a process in, such as a hook's GIT_DIR and GIT_INDEX_FILE) is never copied unless the call passes `repo_context=True`, and no allowlist source may list one; the opt-in is a keyword because it is one call's decision, visible where the child starts, not a project-wide setting. A copied value that carries user information is a credential whatever its variable is called: a user part in a URL's authority (after `scheme://` or a leading `//`, read as RFC 3986 reads it), a whole value that is a scheme-less `user[:password]@host:port`, or, in a variable a proxy reader takes (a name ending `_proxy` in any case), any user part urllib's proxy parser finds. carries_credential states that rule, and build_child_env refuses such a value with a ChildEnvError that names the variable and never the value, unless `child_env.credentialed_values` names it with a reason, the chosen adapter's `models.credential_env` declares it, or the call's `extra` replaces it; the same holds for a value matching a `child_env.credential_value_patterns` regular expression (the error names the variable and the pattern's label), and in a `child_env.login_name_schemes` URL (ssh, say) a user part with no password is a login name, not a credential. The configuration-injection family (`child_env.config_injection_names` and `config_injection_prefixes`: the variables through which a parent hands git its `-c` settings) is never copied from the parent, and child_env_policy refuses any allowlist source that admits a member. A missing, unreadable or malformed manifest is a ChildEnvError, never a fall-back to the parent's environment; a manifest that does not parse because an update left a merge-conflict hunk in it is named as that conflict, with the hunk's line and the step that finishes the update, using the grammar of scripts/jobs/conflict_guard.py, loaded by path only then (when it cannot load, the parse error stands and says the markers were not checked). The policy also carries `models.allowed_hosts`, per adapter the `host` or `host:port` entries it may send its credential to, each written in the one form canonical_host_entry returns (a lower-case ASCII name, a dotted-quad IPv4 address or a bracketed compressed IPv6 address; a trailing dot, a wildcard, a zone id, an IPv4-mapped address and any other numeric spelling refused), with no duplicate and no adapter outside `models.available`; an absent key allows no host, and models/openai_compatible.py compares its base_url's host through the same function. It reads config/project.json on every call, declares that read in `PROJECT_READS` so a copier job whose imports reach it refuses over a conflicted manifest, and writes nothing. scripts/check_structure.py check_X holds every spawn under the code roots to this helper. Defence-in-depth, not a sandbox (docs/adr/keel/K-0012-child-process-environment-allowlist.md).
+summary: Builds the environment keel's code hands a process it starts. It starts from an empty dict and copies from os.environ only what config/project.json allows — a `child_env.names` entry, a name under a `child_env.prefixes` entry, a `make_targets` unattended or gate variable, and, for a named model adapter, that adapter's `models.credential_env` names — then adds the caller's `extra`. git's repository context (`child_env.repo_context_names`: the variables git binds to the repository it started a process in, such as a hook's GIT_DIR and GIT_INDEX_FILE) is never copied unless the call passes `repo_context=True`, and no allowlist source may list one; the opt-in is a keyword because it is one call's decision, visible where the child starts, not a project-wide setting. A copied value that carries user information is a credential whatever its variable is called: a user part in a URL's authority (after `scheme://` or a leading `//`, read as RFC 3986 reads it), a whole value that is a scheme-less `user[:password]@host:port`, or, in a variable a proxy reader takes (a name ending `_proxy` in any case), any user part urllib's proxy parser finds. carries_credential states that rule, and build_child_env refuses such a value with a ChildEnvError that names the variable and never the value, unless `child_env.credentialed_values` names it with a reason, the chosen adapter's `models.credential_env` declares it, or the call's `extra` replaces it; the same holds for a value matching a `child_env.credential_value_patterns` regular expression (the error names the variable and the pattern's label), and in a `child_env.login_name_schemes` URL (ssh, say) a user part with no password is a login name, not a credential. The configuration-injection family (`child_env.config_injection_names` and `config_injection_prefixes`: the variables through which a parent hands git its `-c` settings) is never copied from the parent, and child_env_policy refuses any allowlist source that admits a member. It reads config/project.json through scripts/config_loader.py `read`, loaded by path because this module is imported under two names (a packaged copy, imported under a package other than `scripts`, loads the file beside it by path under its own package's name), so a missing, unreadable or malformed manifest, a key written twice in one object, and a manifest an update left conflicted (named as that conflict, with the hunk's line and the step that finishes the update) are each a ChildEnvError carrying the loader's line, never a fall-back to the parent's environment; an absent `child_env.login_name_schemes` takes the loader's declared default, an empty list, and the loader writes that default to stderr once per process. The policy also carries `models.allowed_hosts`, per adapter the `host` or `host:port` entries it may send its credential to, each written in the one form canonical_host_entry returns (a lower-case ASCII name, a dotted-quad IPv4 address or a bracketed compressed IPv6 address; a trailing dot, a wildcard, a zone id, an IPv4-mapped address and any other numeric spelling refused), with no duplicate and no adapter outside `models.available`; an absent key allows no host, and models/openai_compatible.py compares its base_url's host through the same function. It reads config/project.json on every call, declares that read in `PROJECT_READS` so a copier job whose imports reach it refuses over a conflicted manifest, and writes no file; a refusal it builds from configured text, a member, an entry or key name, or an adapter name in a joined list, shows each through scripts/config_loader.py `shown`, so one holding an `@` reads `<hidden: it holds an @>` and every other one reads as JSON, or as written when it is a segment of a dotted key path; the credential_value_patterns label a credential refusal names after its variable is passed through it as well, which hides nothing in practice, because the policy refuses a label holding an `@` (`_LABEL` admits none) before any child starts. scripts/check_structure.py check_X holds every spawn under the code roots to this helper. The credential refusal names each variable, one a `child_env.prefixes` entry admitted from the environment included, through scripts/config_loader.py `shown`, so a name holding an `@` is hidden; every pattern that validates a configured name, prefix, label, scheme or host anchors at the end of the text, so a value ending in a newline is refused. Defence-in-depth, not a sandbox (docs/adr/keel/K-0012-child-process-environment-allowlist.md). Pattern compilation syntax, recursion and overflow faults produce a refusal naming child_env.credential_value_patterns and the label, never the pattern or compiler text.
 """
 
 # NB: stdlib only, no `from __future__ import annotations`, no f-strings, no walrus,
@@ -15,10 +15,14 @@ summary: Builds the environment keel's code hands a process it starts. It starts
 
 import importlib.util
 import ipaddress
-import json
 import os
 import re
+import sys
+import threading
+from types import ModuleType
 from typing import (
+    TYPE_CHECKING,
+    Any,
     Dict,
     FrozenSet,
     Iterable,
@@ -30,13 +34,17 @@ from typing import (
     Tuple,
 )
 
+if TYPE_CHECKING or __package__:
+    from .module_identity import register_module
+else:
+    from module_identity import register_module
+
 __all__ = [
     "ChildEnvError",
     "build_child_env",
     "canonical_host_entry",
     "carries_credential",
     "child_env_policy",
-    "conflict_hunk_line",
     "load_policy",
 ]
 
@@ -45,12 +53,11 @@ _MANIFEST = os.path.join("config", "project.json")
 # conflict_guard.py: a copier job whose imports reach here refuses, naming the
 # file, when an update leaves it conflicted.
 PROJECT_READS = ("config/project.json",)
-# The merge-conflict grammar, loaded by path only when the manifest does not
-# parse: importing it would put scripts/jobs on every caller's import path.
-_GRAMMAR = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "jobs", "conflict_guard.py"
-)
-_FINISH_DOC = "docs/guides/generate-and-upgrade.md, 'Finish an update that stopped'"
+_LOADER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config_loader.py")
+# One thread at a time loads the loader: a second caller would find the
+# half-run module in sys.modules and fail on its first attribute. Re-entrant,
+# so a load that came back here in its own thread would not hang.
+_LOADING = threading.RLock()
 _BLOCK = "child_env"
 _BLOCK_KEYS = (
     "_comment",
@@ -63,22 +70,25 @@ _BLOCK_KEYS = (
     "login_name_schemes",
     "credentialed_values",
 )
-_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-_PREFIX = re.compile(r"^[A-Za-z][A-Za-z0-9]*_$")
+_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\Z")
+_PREFIX = re.compile(r"^[A-Za-z][A-Za-z0-9]*_\Z")
 # A configuration-injection prefix names a numbered family (git's
 # GIT_CONFIG_KEY_<n>), so unlike an allowlist prefix it may hold inner
 # underscores; it is a refusal list, and a longer prefix refuses less, never more.
-_INJECTION_PREFIX = re.compile(r"^[A-Za-z][A-Za-z0-9_]*_$")
+_INJECTION_PREFIX = re.compile(r"^[A-Za-z][A-Za-z0-9_]*_\Z")
 # A credential_value_patterns label: it is printed in a refusal instead of the
 # value, so it is a plain word list a log reader can search for.
-_LABEL = re.compile(r"^[a-z][a-z0-9-]*$")
+_LABEL = re.compile(r"^[a-z][a-z0-9-]*\Z")
 # RFC 3986 section 3.1, lower-cased: a scheme is case-insensitive.
-_SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*$")
+_SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*\Z")
 _SCHEME_CHAR = re.compile(r"[A-Za-z0-9+.-]")
 # A global inline flag (`(?i)`) anywhere but the start: Python 3.11 refuses to
 # compile it and 3.6 only warns, so the gate would disagree across the two
 # interpreters keel runs under. Checked on the text, before compiling.
 _LATE_GLOBAL_FLAG = re.compile(r".\(\?[aiLmsux]+\)")
+_INVALID_VALUE_PATTERN = (
+    "%s is not a valid regular expression (the pattern is not shown)"
+)
 # make passes its command-line variables to every child through these. Carrying
 # one across a Python hop would hand a nested make the outer make's goals and
 # overrides, which no label of the nested target declared.
@@ -103,7 +113,10 @@ _AUTHORITY_END = re.compile(r"[/?#]")
 #    The port is what separates it from ordinary values with `x:y@z` in them: a
 #    glibc LANGUAGE list (`sr_RS:sr@latin`), USER's `name@domain` and an
 #    scp-style `git@host:org/repo` never end in `@host:digits`.
-_BARE_AUTHORITY = re.compile(r"^[^\s/@]+@(?:\[[0-9A-Fa-f:.]+\]|[^\s/@:\[\]]+):[0-9]+$")
+# Keep detecting credentials followed by one terminal newline, as `$` did.
+_BARE_AUTHORITY = re.compile(
+    r"^[^\s/@]+@(?:\[[0-9A-Fa-f:.]+\]|[^\s/@:\[\]]+):[0-9]+\n?\Z"
+)
 # 3. A variable a proxy reader takes is judged as that reader reads it.
 #    urllib.request.getproxies_environment takes every variable whose lower-cased
 #    name ends in this suffix (curl reads `<scheme>_proxy` and ALL_PROXY), and
@@ -147,6 +160,20 @@ class ChildEnvError(Exception):
     models.ModelUnavailable (a RuntimeError) must not skip a broken config."""
 
 
+def _shown(value: object, *, bare: bool = False) -> str:
+    """Configured *value* as a refusal may show it. scripts/config_loader.py
+    `shown` is the one rule (hidden when an `@` sits anywhere in it, else
+    canonical JSON, or a key path's segment as written); this module keeps no
+    copy of it."""
+    text: str = _config_loader().shown(value, bare=bare)
+    return text
+
+
+def _shown_all(values: Iterable[object]) -> str:
+    """Each of *values* through _shown, joined for one refusal line."""
+    return ", ".join(_shown(v) for v in values)
+
+
 def _name_list(value: object, where: str, errs: List[str]) -> Optional[List[str]]:
     """value as a list of unique, valid, non-control names, else None (errs grows)."""
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
@@ -155,20 +182,19 @@ def _name_list(value: object, where: str, errs: List[str]) -> Optional[List[str]
     bad = [v for v in value if not _NAME.match(v)]
     if bad:
         errs.append(
-            "%s: %s is not an environment variable name"
-            % (where, ", ".join("`%s`" % v for v in bad))
+            "%s: %s is not an environment variable name" % (where, _shown_all(bad))
         )
         return None
     dup = sorted({v for v in value if value.count(v) > 1})
     if dup:
-        errs.append("%s names %s twice" % (where, ", ".join(dup)))
+        errs.append("%s names %s twice" % (where, _shown_all(dup)))
         return None
     control = [v for v in value if v in _MAKE_CONTROL]
     if control:
         errs.append(
             "%s names %s, which make uses to hand its command line to a child -- "
             "a nested make would inherit goals and overrides no label declared"
-            % (where, ", ".join(control))
+            % (where, _shown_all(control))
         )
         return None
     return list(value)
@@ -177,10 +203,10 @@ def _name_list(value: object, where: str, errs: List[str]) -> Optional[List[str]
 # A host label as an allowlist entry writes it: ASCII only, so an IDN is written
 # in its xn-- form and one host has one spelling. `_` is admitted because
 # internal DNS names carry it and urllib resolves them.
-_HOST_LABEL = re.compile(r"^[A-Za-z0-9_-]+$")
+_HOST_LABEL = re.compile(r"^[A-Za-z0-9_-]+\Z")
 # A port as written: no sign, no leading zero, so `:080` and `:80` are not two
 # spellings of one entry.
-_HOST_PORT = re.compile(r"^[1-9][0-9]{0,4}$")
+_HOST_PORT = re.compile(r"^[1-9][0-9]{0,4}\Z")
 _PORT_MAX = 65535
 
 
@@ -219,7 +245,7 @@ def _canonical_name(name: str) -> str:
     if last.isdigit() or last.startswith("0x"):
         try:
             quad = str(ipaddress.IPv4Address(name))
-        except ValueError:
+        except ValueError:  # noqa: DROP001 -- not a dotted quad, so the comparison below raises ValueError
             quad = ""
         if quad != name:
             raise ValueError(
@@ -286,17 +312,17 @@ def _host_list(value: object, where: str, errs: List[str]) -> Optional[Tuple[str
         try:
             canonical = canonical_host_entry(entry)
         except ValueError as why:
-            errs.append("%s `%s` is refused: %s" % (at, entry, why))
+            errs.append("%s %s is refused: %s" % (at, _shown(entry), why))
             ok = False
             continue
         if canonical != entry:
             errs.append(
-                "%s `%s` is not in canonical form; write it `%s`, the form the "
-                "adapter compares" % (at, entry, canonical)
+                "%s %s is not in canonical form; write it %s, the form the "
+                "adapter compares" % (at, _shown(entry), _shown(canonical))
             )
             ok = False
         elif entry in seen:
-            errs.append("%s repeats `%s`" % (at, entry))
+            errs.append("%s repeats %s" % (at, _shown(entry)))
             ok = False
         seen.add(canonical)
     return tuple(value) if ok else None
@@ -309,7 +335,7 @@ def _bound(source: str, names: List[str], fix: str) -> str:
         "repository the parent was started in -- a child that runs git in another "
         "directory would act on that repository; %s (a child that must act on the "
         "parent's repository passes build_child_env(repo_context=True))"
-        % (source, ", ".join(sorted(names)), fix)
+        % (source, _shown_all(sorted(names)), fix)
     )
 
 
@@ -329,7 +355,10 @@ def _overlaps(
     sources: List[Tuple[str, Optional[List[str]]]] = [("child_env.names", names)]
     sources.extend(("make_targets." + key, make_vars[key]) for key in sorted(make_vars))
     sources.extend(
-        ("models.credential_env." + adapter, list(credentials[adapter]))
+        (
+            "models.credential_env." + _shown(adapter, bare=True),
+            list(credentials[adapter]),
+        )
         for adapter in sorted(credentials)
     )
     for source, listed in sources:
@@ -341,10 +370,10 @@ def _overlaps(
         if hit:
             errs.append(
                 _bound(
-                    "child_env.prefixes `%s` admits" % prefix,
+                    "child_env.prefixes %s admits" % _shown(prefix),
                     hit,
-                    "remove `%s` from child_env.prefixes and list the names it "
-                    "was for in child_env.names" % prefix,
+                    "remove %s from child_env.prefixes and list the names it "
+                    "was for in child_env.names" % _shown(prefix),
                 )
             )
     return errs
@@ -370,7 +399,7 @@ def _missing_repo_context(names: object) -> str:
     if candidates:
         msg += (
             " (child_env.names lists %s: move each one `git rev-parse "
-            "--local-env-vars` prints, keep the rest)" % ", ".join(candidates)
+            "--local-env-vars` prints, keep the rest)" % _shown_all(candidates)
         )
     return msg
 
@@ -432,10 +461,10 @@ def _injection(
         if bad:
             errs.append(
                 "child_env.%s: %s is not a letter-led prefix ending in `_`"
-                % (key, ", ".join("`%s`" % p for p in bad))
+                % (key, _shown_all(bad))
             )
         elif dup:
-            errs.append("child_env.%s names %s twice" % (key, ", ".join(dup)))
+            errs.append("child_env.%s names %s twice" % (key, _shown_all(dup)))
         else:
             prefixes = list(value)
     return names, prefixes
@@ -448,7 +477,7 @@ def _injects(source: str, names: List[str], fix: str) -> str:
         "child_env.config_injection_prefixes marks as configuration a parent "
         "hands git through the environment -- a child would run git with the "
         "parent's `-c` settings (a hook path or a credential helper among them); "
-        "%s" % (source, ", ".join(sorted(names)), fix)
+        "%s" % (source, _shown_all(sorted(names)), fix)
     )
 
 
@@ -476,7 +505,10 @@ def _admits_injection(
     sources: List[Tuple[str, Optional[List[str]]]] = [("child_env.names", names)]
     sources.extend(("make_targets." + key, make_vars[key]) for key in sorted(make_vars))
     sources.extend(
-        ("models.credential_env." + adapter, list(credentials[adapter]))
+        (
+            "models.credential_env." + _shown(adapter, bare=True),
+            list(credentials[adapter]),
+        )
         for adapter in sorted(credentials)
     )
     for source, listed in sources:
@@ -494,10 +526,10 @@ def _admits_injection(
         if hit:
             errs.append(
                 _injects(
-                    "child_env.prefixes `%s` admits" % prefix,
+                    "child_env.prefixes %s admits" % _shown(prefix),
                     hit,
-                    "remove `%s` from child_env.prefixes and list the names it "
-                    "was for in child_env.names" % prefix,
+                    "remove %s from child_env.prefixes and list the names it "
+                    "was for in child_env.names" % _shown(prefix),
                 )
             )
     return errs
@@ -520,7 +552,7 @@ def _injection_overlap(
         "child_env.repo_context_names lists %s, which child_env.config_injection_names "
         "or child_env.config_injection_prefixes also covers -- a variable is "
         "repository context or configuration injection, never both; remove it "
-        "from one" % ", ".join(hit)
+        "from one" % _shown_all(hit)
     ]
 
 
@@ -557,7 +589,7 @@ def _value_patterns(
     ok = True
     for label in sorted(value):
         pattern = value[label]
-        where = "child_env.%s `%s`" % (key, label)
+        where = "child_env.%s %s" % (key, _shown(label))
         if not _LABEL.match(label):
             errs.append("%s: the label is not lower-case words joined by `-`" % where)
             ok = False
@@ -574,12 +606,8 @@ def _value_patterns(
         else:
             try:
                 compiled.append((label, re.compile(pattern)))
-            except re.error:
-                # The message is not kept: re.error quotes the pattern.
-                errs.append(
-                    "%s is not a valid regular expression (the pattern is not "
-                    "shown)" % where
-                )
+            except (re.error, RecursionError, OverflowError):  # noqa: DROP001 -- the named refusal replaces compiler text that may expose the pattern
+                errs.append(_INVALID_VALUE_PATTERN % where)
                 ok = False
     return tuple(compiled) if ok else None
 
@@ -590,7 +618,12 @@ def _login_schemes(
     """child_env.login_name_schemes, else None (errs grows). Absent is empty:
     no scheme, so every user part counts, the fail-closed reading."""
     key = "login_name_schemes"
-    value = block.get(key, [])
+    if key in block:
+        value = block[key]
+    else:
+        loader = _config_loader()
+        row = loader.rows((_BLOCK, key))
+        value = loader.resolve({}, row, _MANIFEST)[(_BLOCK, key)]
     where = "child_env." + key
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
         errs.append("%s must be a list of URL schemes such as `ssh`" % where)
@@ -599,12 +632,12 @@ def _login_schemes(
     if bad:
         errs.append(
             "%s: %s is not a lower-case URL scheme (RFC 3986 section 3.1)"
-            % (where, ", ".join("`%s`" % v for v in bad))
+            % (where, _shown_all(bad))
         )
         return None
     dup = sorted({v for v in value if value.count(v) > 1})
     if dup:
-        errs.append("%s names %s twice" % (where, ", ".join(dup)))
+        errs.append("%s names %s twice" % (where, _shown_all(dup)))
         return None
     return frozenset(value)
 
@@ -706,9 +739,12 @@ def _credentialed(leaked: List[Tuple[str, str]]) -> str:
         "with the reason (docs/adr/keel/K-0012-child-process-environment-allowlist.md) "
         "(matched: %s)"
         % (
-            ", ".join(names),
+            ", ".join(_shown(n, bare=True) for n in names),
             "holds" if len(names) == 1 else "hold",
-            ", ".join("%s=%s" % pair for pair in sorted(leaked)),
+            ", ".join(
+                "%s=%s" % (_shown(n, bare=True), _shown(label, bare=True))
+                for n, label in sorted(leaked)
+            ),
         )
     )
 
@@ -726,7 +762,7 @@ def _credentialed_values(value: object, errs: List[str]) -> Optional[Dict[str, s
     if bad:
         errs.append(
             "child_env.credentialed_values: %s is not an environment variable name"
-            % ", ".join("`%s`" % k for k in bad)
+            % _shown_all(bad)
         )
     bare = sorted(
         k
@@ -737,7 +773,7 @@ def _credentialed_values(value: object, errs: List[str]) -> Optional[Dict[str, s
         errs.append(
             "child_env.credentialed_values: %s carries no reason -- an entry says "
             "why this project's children may receive that variable's credential"
-            % ", ".join("`%s`" % k for k in bare)
+            % _shown_all(bare)
         )
     if bad or bare:
         return None
@@ -755,10 +791,10 @@ def _stale_credentialed(
     Such an entry grants nothing and reads as a reviewed exemption, so it is
     refused the way check_W refuses a stale effect_proof_skip entry."""
     return [
-        "child_env.credentialed_values names `%s`, which no allowlist source "
+        "child_env.credentialed_values names %s, which no allowlist source "
         "copies (child_env.names, child_env.prefixes, child_env.repo_context_names "
         "or the make_targets variables) -- drop the stale entry; a model adapter's "
-        "credential is declared in models.credential_env" % key
+        "credential is declared in models.credential_env" % _shown(key)
         for key in sorted(credentialed)
         if key not in copied
         and key not in repo_context
@@ -772,7 +808,9 @@ def _located(message: str) -> str:
 
 
 def child_env_policy(manifest: object) -> Tuple[Optional[Policy], List[str]]:
-    """config/project.json (parsed) -> (policy, errs). Pure.
+    """config/project.json (parsed) -> (policy, errs). Reads and writes no
+    file; a key it takes the declared default for is written to stderr once
+    per process, by scripts/config_loader.py resolve.
 
     policy is None whenever errs is not empty: a consumer refuses rather than
     half-trusting an allowlist. The errors name the key and what is wrong,
@@ -790,7 +828,7 @@ def child_env_policy(manifest: object) -> Tuple[Optional[Policy], List[str]]:
     errs: List[str] = []
     known = ", ".join("`%s`" % k for k in sorted(_BLOCK_KEYS))
     errs.extend(
-        "child_env has an unknown key `%s` (the keys are %s)" % (key, known)
+        "child_env has an unknown key %s (the keys are %s)" % (_shown(key), known)
         for key in sorted(block)
         if key not in _BLOCK_KEYS
     )
@@ -818,7 +856,7 @@ def child_env_policy(manifest: object) -> Tuple[Optional[Policy], List[str]]:
             errs.append(
                 "child_env.prefixes: %s is not a letter-led prefix ending in `_` "
                 "(a shorter one would admit a whole family of unrelated names)"
-                % ", ".join("`%s`" % p for p in bad)
+                % _shown_all(bad)
             )
             prefixes = None
 
@@ -871,13 +909,15 @@ def child_env_policy(manifest: object) -> Tuple[Optional[Policy], List[str]]:
                 for adapter in sorted(cred):
                     if adapters is None or adapter not in adapters:
                         errs.append(
-                            "models.credential_env names `%s`, which is not in "
+                            "models.credential_env names %s, which is not in "
                             "models.available (%s)"
-                            % (adapter, ", ".join(adapters or ()))
+                            % (_shown(adapter), _shown_all(adapters or ()))
                         )
                         continue
                     got = _name_list(
-                        cred[adapter], "models.credential_env.%s" % adapter, errs
+                        cred[adapter],
+                        "models.credential_env.%s" % _shown(adapter, bare=True),
+                        errs,
                     )
                     if got is not None:
                         credentials[adapter] = tuple(sorted(got))
@@ -892,13 +932,15 @@ def child_env_policy(manifest: object) -> Tuple[Optional[Policy], List[str]]:
                 for adapter in sorted(hosts):
                     if adapters is None or adapter not in adapters:
                         errs.append(
-                            "models.allowed_hosts names `%s`, which is not in "
+                            "models.allowed_hosts names %s, which is not in "
                             "models.available (%s)"
-                            % (adapter, ", ".join(adapters or ()))
+                            % (_shown(adapter), _shown_all(adapters or ()))
                         )
                         continue
                     listed = _host_list(
-                        hosts[adapter], "models.allowed_hosts.%s" % adapter, errs
+                        hosts[adapter],
+                        "models.allowed_hosts.%s" % _shown(adapter, bare=True),
+                        errs,
                     )
                     if listed is not None:
                         allowed_hosts[adapter] = listed
@@ -957,44 +999,43 @@ def child_env_policy(manifest: object) -> Tuple[Optional[Policy], List[str]]:
     )
 
 
-def conflict_hunk_line(path: str) -> Optional[int]:
-    """The line of the first merge-conflict hunk in *path*, by the grammar of
-    scripts/jobs/conflict_guard.py, or None; raises whatever loading the grammar
-    or reading the file raises. For a reader of config/project.json whose parse
-    failed, so it names the conflict an update left rather than the JSON error
-    the markers cause."""
-    spec = importlib.util.spec_from_file_location("_keel_conflict_grammar", _GRAMMAR)
-    if spec is None or spec.loader is None:
-        raise ImportError("no loader for %s" % _GRAMMAR)
-    grammar = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(grammar)
-    with open(path, "rb") as fh:
-        text = fh.read().decode("utf-8", "replace")
-    line = grammar.conflict_line(text)
-    return None if line is None else int(line)
-
-
-def _unparsed(path: str, exc: ValueError) -> str:
-    """The message for a manifest that does not parse: the conflict an update
-    left in it when there is one, else the parse error itself. A grammar that
-    cannot load leaves the parse error standing and says so."""
-    unchecked = ""
-    try:
-        line = conflict_hunk_line(path)
-    except Exception as why:  # noqa: BLE001 -- any failure keeps the parse error
-        line = None
-        unchecked = " (conflict markers not checked: %s)" % why
-    if line is not None:
-        return (
-            "%s holds a merge-conflict hunk at line %d, so no child may start "
-            "without an allowlist; resolve it, then finish the update (%s)"
-            % (_MANIFEST, line, _FINISH_DOC)
-        )
-    return "%s cannot be read (%s), so no child may start without an allowlist%s" % (
-        _MANIFEST,
-        exc,
-        unchecked,
-    )
+def _config_loader() -> ModuleType:
+    """scripts/config_loader.py, the one reader of config files: the module
+    already imported under either of its names, else loaded by path. By path,
+    because this module is imported both as `child_env` and as
+    `scripts.child_env`, and no one import name of the loader resolves under
+    both; the loader registers itself under both names as it loads. A packaged
+    copy (`__package__` set and not `scripts`) loads the file beside it under
+    its own package's name, binds it on that package as an import statement
+    would, and never takes the live file's, so its allowlist is the frozen file
+    next to it whatever else is loaded. The lock holds callers of this function
+    only: a thread that imports the loader by an import statement mid-load can
+    still see it half-run."""
+    names: Tuple[str, ...] = ("config_loader", "scripts.config_loader")
+    if __package__ and __package__ != "scripts":
+        names = (__package__ + ".config_loader",)
+    with _LOADING:
+        for name in names:
+            loaded = sys.modules.get(name)
+            if loaded is not None:
+                return loaded
+        spec = importlib.util.spec_from_file_location(names[0], _LOADER)
+        if spec is None or spec.loader is None:
+            raise ImportError("no loader for %s" % _LOADER)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[names[0]] = module
+        try:
+            spec.loader.exec_module(module)
+        except BaseException:
+            # A half-run module must not be found by the next caller.
+            for name in names:
+                sys.modules.pop(name, None)
+            raise
+        parent = sys.modules.get(names[0].rpartition(".")[0])
+        if parent is not None:
+            # What an import statement does, so <package>.config_loader resolves.
+            parent.config_loader = module  # type: ignore[attr-defined]
+        return module
 
 
 def load_policy(root: Optional[str] = None) -> Policy:
@@ -1003,17 +1044,13 @@ def load_policy(root: Optional[str] = None) -> Policy:
     nothing."""
     if root is None:
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    path = os.path.join(root, _MANIFEST)
+    loader = _config_loader()
     try:
-        with open(path, encoding="utf-8") as fh:
-            manifest = json.load(fh)
-    except OSError as exc:
+        manifest: Any = loader.read(root, _MANIFEST)
+    except loader.ConfigError as exc:
         raise ChildEnvError(
-            "%s cannot be read (%s), so no child may start without an allowlist"
-            % (_MANIFEST, exc)
+            "%s, so no child may start without an allowlist" % "; ".join(exc.lines)
         ) from exc
-    except ValueError as exc:
-        raise ChildEnvError(_unparsed(path, exc)) from exc
     policy, errs = child_env_policy(manifest)
     if policy is None:
         raise ChildEnvError("; ".join(_located(e) for e in errs))
@@ -1031,6 +1068,7 @@ def build_child_env(
     credentials_for: Optional[str] = None,
     extra: Optional[Mapping[str, str]] = None,
     root: Optional[str] = None,
+    *,
     repo_context: bool = False,
 ) -> Dict[str, str]:
     """The environment for a child process, built from the allowlist.
@@ -1081,12 +1119,12 @@ def build_child_env(
     if credentials_for is not None:
         if policy.adapters is not None and credentials_for not in policy.adapters:
             raise ChildEnvError(
-                "%s: model adapter `%s` is not in models.available (%s), so it has "
+                "%s: model adapter %s is not in models.available (%s), so it has "
                 "no declared credentials"
                 % (
                     _MANIFEST,
-                    credentials_for,
-                    ", ".join(policy.adapters),
+                    _shown(credentials_for),
+                    _shown_all(policy.adapters),
                 )
             )
         for key in policy.credentials.get(credentials_for, ()):
@@ -1126,3 +1164,6 @@ def build_child_env(
         # carry the value.
         raise ChildEnvError(_credentialed(leaked))
     return env
+
+
+register_module(__name__, __file__)

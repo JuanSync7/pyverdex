@@ -65,6 +65,7 @@ def _isolate(monkeypatch, root):
     monkeypatch.setattr(cs, "errors", [])
     monkeypatch.setattr(cs, "warnings", [])
     monkeypatch.setattr(cs, "_CONFIG_READ", {})
+    monkeypatch.setattr(cs, "_CONFIG_REFUSALS", {})
     monkeypatch.setattr(cs, "_READ_REPORTED", set())
 
 
@@ -81,6 +82,37 @@ def repo(tmp_path, monkeypatch):
 def _zs():
     cs.check_Z()
     return list(cs.errors), list(cs.warnings)
+
+
+@pytest.mark.parametrize("field", ["n", "m"])
+def test_mentions_refuse_overlong_number_with_source(repo, field):
+    token = "CMP-" + "9" * 5000 if field == "n" else "CMP-1.S" + "9" * 5000
+    _doc(repo / "docs/bad.md", token, kind="doc")
+    errors, _ = _zs()
+    assert any("docs/bad.md:9:" in e and "is not a" in e for e in errors), errors
+
+
+@pytest.mark.parametrize("field", ["n", "m"])
+def test_slice_rows_refuse_overlong_number_with_source(monkeypatch, field):
+    token = "CMP-" + "9" * 5000 + ".S1" if field == "n" else "CMP-1.S" + "9" * 5000
+    parsed = cs.parse_plan(
+        "## CMP-1\n\n| Slice |\n|---|\n| " + token + " |\n", _BLOCK, "demo"
+    )
+    monkeypatch.setattr(cs, "errors", [])
+    cs._judge_plan("docs/plan.md", parsed, _BLOCK)
+    assert len(cs.errors) == 1, cs.errors
+    assert "docs/plan.md:5:" in cs.errors[0] and "is not a" in cs.errors[0]
+
+
+def test_work_number_bound_preserves_whole_tokens():
+    grammar = cs.id_grammar(_BLOCK)
+    assert cs._mentions(["CMP-9999.S9999"], grammar, "demo") == [
+        (1, "CMP-9999.S9999", 9999, 9999)
+    ]
+    assert cs._mentions(["CMP-12345.S1 CMP-1.S12345"], grammar, "demo") == [
+        (1, "CMP-12345.S1", None, None),
+        (1, "CMP-1.S12345", None, None),
+    ]
 
 
 def _rerun(monkeypatch, root):
@@ -373,6 +405,8 @@ def test_z_reads_its_grammar_from_config(tmp_path, monkeypatch):
         (dict(_BLOCK, slice_id="CMP-<n>.S<x>"), "work_naming.slice_id"),
         (dict(_BLOCK, backlog_id="^[A-Z"), "work_naming.backlog_id"),
         (dict(_BLOCK, slice_trailer="Slice id"), "work_naming.slice_trailer"),
+        (dict(_BLOCK, slice_trailer="Slice\n"), "work_naming.slice_trailer"),
+        (dict(_BLOCK, backlog_trailer="Backlog\n"), "work_naming.backlog_trailer"),
         (dict(_BLOCK, backlog_trailer="slice"), "work_naming.backlog_trailer"),
         (dict(_BLOCK, adoption_boundary=True), "work_naming.adoption_boundary"),
         (dict(_BLOCK, adoption_boundary=""), "work_naming.adoption_boundary"),
@@ -394,6 +428,8 @@ def test_z_reads_its_grammar_from_config(tmp_path, monkeypatch):
         "unknown-placeholder",
         "bad-backlog-regex",
         "trailer-with-space",
+        "slice-trailer-newline",
+        "backlog-trailer-newline",
         "trailers-collide",
         "bool-boundary",
         "empty-boundary",
@@ -486,3 +522,48 @@ def test_id_grammar_compiles_the_templates():
     # CMP-4.S5x is read whole, so it is judged malformed, never as CMP-4.
     assert found == ["x:CMP-1.S2", "CMP-3", "CMP-4.S5x", "CMP-7.S8"], found
     assert grammar["slice"].match("CMP-4.S5x") is None
+
+
+@pytest.mark.parametrize("pattern", ["(" * 1000, "x{4294967296}", "[secret@host"])
+def test_work_pattern_refusal_is_one_private_failure(
+    repo, monkeypatch, capsys, pattern
+):
+    _manifest(repo, dict(_BLOCK, backlog_id=pattern))
+    monkeypatch.setattr(cs, "CHECKS", [("Z", cs.check_Z)])
+    assert cs.main(["--root", str(repo)]) == cs.exit_codes.ExitCode.FAILURE
+    out, error = capsys.readouterr()
+    assert out.count("ERROR ") == 1 and "work_naming.backlog_id" in out
+    assert pattern not in out + error and "secret" not in out + error
+    assert "Traceback" not in out + error and not cs._CONFIG_REFUSALS
+
+
+@pytest.mark.parametrize("fault", [re.error, RecursionError, OverflowError])
+def test_work_pattern_guard_hides_exception_text(monkeypatch, fault):
+    def refuse(*args, **kwargs):
+        raise fault("secret@host")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(cs.re, "compile", refuse)
+        policy, faults = cs.work_naming_policy({"work_naming": _BLOCK})
+    assert policy is None and len(faults) == 1
+    assert "work_naming.backlog_id" in faults[0] and "secret" not in faults[0]
+
+
+@pytest.mark.parametrize(
+    "key, marker",
+    [("campaign_id", r"^CMP\-"), ("slice_id", "(?P<m>"), ("campaign_id", "(?<!")],
+)
+@pytest.mark.parametrize("fault", [re.error, RecursionError, OverflowError])
+def test_generated_work_grammar_is_guarded(monkeypatch, key, marker, fault):
+    compile_ = re.compile
+
+    def refuse(pattern, *args, **kwargs):
+        if marker in pattern:
+            raise fault("secret@host")
+        return compile_(pattern, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(cs.re, "compile", refuse)
+        policy, faults = cs.work_naming_policy({"work_naming": _BLOCK})
+    assert policy is None and len(faults) == 1
+    assert "work_naming." + key in faults[0] and "secret" not in faults[0]

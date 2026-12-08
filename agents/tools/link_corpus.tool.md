@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Link corpus
 kind: tool
 layer: cross-cutting
@@ -9,7 +10,7 @@ tags: [tool, corpus, links, entity, AXI]
 summary: Add deterministic keyword/entity link edges to wiki/corpus.json in place; writes.
 id: tool-link-corpus
 created: 2026-06-17
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 tool_command: python3 scripts/jobs/link_corpus.py --corpus wiki/corpus.json

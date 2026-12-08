@@ -1,6 +1,8 @@
 ---
+schema: keel-doc/1
 title: Deterministic checks (the template linter)
 kind: doc
+form: reference
 layer: n/a
 status: template
 owner: TBD
@@ -8,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---
@@ -31,14 +33,15 @@ CI) call them. Each script is self-describing (`--help`) and safe to re-run.
 ```bash
 make check        # fast structural gate — runs anywhere, incl. Python 3.6
 make check-all    # the full deterministic suite (needs the project interpreter)
-make verify       # check-all + lint + typecheck + test + trace + eval + test-fe (the everything gate)
+make verify       # preflight + check-all + secret-scan + lint + typecheck + test + trace + eval + test-fe + test-sh (the everything gate)
 ```
 
 Wire them once and forget:
 
 ```bash
-pip install pre-commit && pre-commit install   # run the fast checks on every commit
-# CI already runs `make check-all` (.github/workflows/ci.yml)
+pip install -e ".[dev]" && pre-commit install   # install pre-commit checks and the commit-msg subject hook
+make secrets-install                           # build the pinned secret scanner, once per machine
+# CI already runs `make check-all` and `make secret-scan` (.github/workflows/ci.yml)
 ```
 
 ## Two interpreters, on purpose
@@ -62,20 +65,26 @@ everything and therefore expect the project interpreter.
 
 | Check | Script | Gate? | Interpreter | What it guarantees |
 |-------|--------|:-----:|-------------|--------------------|
-| Structure & frontmatter | `scripts/check_structure.py` | error | 3.6-safe | Labels, taxonomy, package boundaries, tool/agent governance, project facts, agent-rules symlinks, owned-exception & frozen-config boundaries, naked-tensor domain warn, lint/type ruleset parity, template twin parity, Makefile help parity, cross-reference resolution, check-catalogue parity, rosters, practice mechanisms, policy reachability, writer rerun declarations, make-target effect labels, child-process environment, ADR number spaces, work naming (checks A–Z), then the project's own checks (`structure.project_checks`) |
+| Reference and changelog fragments | `scripts/assemble_fragments.py --check` | error | project | Unreleased equals its configured category entries. Dated history stays byte-identical. Every configured reference equals its head, sorted per-table entry files and fixed tail. Assembly retains the output's `updated:` stamp. Malformed, misnamed or duplicate entries and unregistered folders fail. Every mode refuses complete entry line runs already in the newest dated section, naming the files and version. Delete those already released entries before assembling again. Keel configures both sets. Generated projects list none and edit references by hand. |
+| Structure & frontmatter | `scripts/check_structure.py` | error | 3.6-safe | Labels, taxonomy, package boundaries, tool/agent governance, project facts, agent-rules symlinks, owned-exception & frozen-config boundaries, naked-tensor domain warn, lint/type ruleset parity, template twin parity, Makefile help parity, cross-reference resolution, changelog heading grammar, check-catalogue parity, rosters, practice mechanisms, policy reachability, writer rerun declarations, make-target effect labels, child-process environment, ADR number spaces, work naming (checks A–Z), then the project's own checks (`structure.project_checks`) |
 | Interpreter floor | `scripts/check_python_version.py` | error | any | `$(PY)` satisfies `pyproject.toml`'s `requires-python`, said plainly before a newer-syntax check fails with a traceback — runs first in every target whose recipe needs the project interpreter, as a prerequisite or, in `audit-project`, as the recipe line after its usage checks; `tests/integration/test_gate_scope.py` derives which targets need it from the recipes and fails one that does not reach it. `PY` defaults to `.venv/bin/python` when it exists, else `python3` |
+| Venv holds the declared packages | `scripts/check_venv.py` | error | >=3.8 | every requirement of `pyproject.toml`'s core dependencies, of config/project.json `venv.extras` and of the extra each enabled transport names in `transports.extras` is installed at a version its specifier allows, judged from installed metadata with no network — the first prerequisite of `make check-all`, which is `make verify`'s first goal, so a venv older than `pyproject.toml` fails with the pip command before a gate fails late or a test skips; `tests/unit/scripts/test_check_venv.py` |
 | Corpus integrity | `scripts/jobs/check_corpus.py` | error | ≥3.7 | the fresh build is a valid, acyclic, reproducible graph whose edge kinds are from the closed set (`keyword`, `link`, `citation`, `mention`, `semantic`) **and** the local `wiki/corpus.json` (what agents query) is current when present — absent is a loud pass, stale is an error naming `make site-data` (ADR-K-0008) |
-| OpenAPI drift | `api/rest_fastapi/export_openapi.py --check` | error | FastAPI | Committed `openapi.json` matches the live routes |
+| OpenAPI drift | `api/rest_fastapi/export_openapi.py --check` | error | FastAPI | Committed `openapi.json` matches the live routes; `make openapi` regenerates it (`[tree]`) |
 | AAD schema drift | `scripts/agent_surface/generate_aad_schema.py --check` | error | pydantic | Committed AAD JSON Schema matches the model |
-| Code-doc drift | `scripts/cdmon_sync.py --check` | error* | any | cdmon code↔doc drift — the CONVENTIONS §9 worked example of a thin adapter over an external tool (*a stated skip, exit 0, until `cdmon` is on PATH **and** `config/cdmon/cdmon.yaml` exists; cdmon is not on PyPI). Reached from `check-all` via `make check-cdmon` |
+| Code-doc drift | `scripts/cdmon_sync.py --check` | error* | any | cdmon code↔doc drift — the CONVENTIONS §9 worked example of a thin adapter over an external tool (*a stated skip, exit 0, until `cdmon` is on PATH **and** `config/cdmon/cdmon.yaml` exists; cdmon is not on PyPI). Reached from `check-all` via `make check-cdmon`. It has no regenerate target: the adapter run without `--check` still lints, so `tests/integration/test_check_regenerates.py` excuses it by name |
 | Exit-code table | `scripts/exit_code_table.py --check` | error | ≥3.10 | The exit-code table in `docs/guides/limits-and-troubleshooting.md` is what `scripts/exit_codes.py` `ExitCode` and the scripts `make verify` runs say: a member with no row, a row with no member and a script row naming other codes each fail it. Reached from `check-all` via `make check-exit-codes`; `make exit-codes` regenerates |
-| Accountability | `scripts/accountability_report.py` | report | ≥3.7 | Lists corpus nodes that resolve to no owner (informational; rides `make advise`) |
-| Doc review | `scripts/jobs/review_docs.py` | report | any (git) | Freshness — every governed document's `updated:` is no earlier than its last commit, and a document modified in the working tree carries today's date (gated by `tests/integration/test_doc_freshness.py`, `--strict`) — and the advisory that stays advisory: backticked repository paths that resolve to nothing. No git is a stated skip. The fix it names is `make restamp-docs` (`scripts/jobs/restamp_docs.py`) |
+| Packaged child-environment copy | `scripts/child_env_copy.py --check` | error | ≥3.10 | The copy of the child-environment helper under `packaged_child_env.path` is the six files the writer would write: a file missing, edited, stale against the live helpers or the manifest, or an entry the writer did not write fails it, naming the file. No declared path is a stated pass. Reached from `check-all` via `make check-child-env-copy`; `make child-env-copy` writes it |
+| Accountability | `scripts/accountability_report.py` | report | ≥3.7 | Lists corpus nodes that resolve to no owner, and counts apart those on the default owner and those with a real owner (informational; rides `make advise`) |
+| Doc review | `scripts/jobs/review_docs.py` | report | any (git) | Freshness — every governed document's `updated:` is no earlier than the author date of its last commit, and a document modified in the working tree carries today's date (gated by `tests/integration/test_doc_freshness.py`, `--strict`) — and the advisory that stays advisory: backticked repository paths that resolve to nothing. No git is a stated skip. The fix it names is `make restamp-docs` (`scripts/jobs/restamp_docs.py`) |
 | Generic-solution advisor | `scripts/check_generic.py` | report | 3.6-safe | Distinctive literals asserted as golden in tests **and** hardcoded in `src/` logic (the "answer-key" overfit smell, §18). Advisory only — never fails the build |
 | Coding-practices advisor | `scripts/check_practices.py` | report | 3.6-safe | Coding-practice smells (a provider constructed inline instead of injected, a ≥3-branch `isinstance` chain, a `# hot-path` class without `__slots__`, a resource acquired outside a `with`). Reads `config/practices.json`; advisory only — never fails the build (see [coding-practices](coding-practices.md)) |
 
-All gates exit **0 = clean, 1 = failure**. Warnings (e.g. a missing `owner`)
-print but never fail the build.
+Judged errors exit **1 = FAILURE** and a clean run exits **0 = SUCCESS**.
+The structure gate refuses a loader-refused project or practices file with
+**14 = CONFIG**, or **2 = USAGE** for a conflict hunk.
+A practices section or numeric Python floor part outside `[0-9]{1,4}` also exits CONFIG.
+Warnings (e.g. a missing `owner`) print but never fail the build.
 
 ---
 
@@ -87,7 +96,31 @@ print but never fail the build.
   `test-docs/**` markdown, and `agents/**/*.tool.md` has the required keys with
   valid `kind` / `layer` / `status` / `visibility`; `id` is unique; a path-like
   `canonical` resolves; `deprecated` and `superseded` both require
-  `superseded_by` (one rule, two lifecycle vocabularies).
+  `superseded_by` (one rule, two lifecycle vocabularies). A document that
+  states a `visibility` less restrictive than a `README.md` above it, such as
+  `public` under a `confidential` `README.md`, is an error naming that
+  `README.md`: the corpus gives every node the most restrictive visibility on
+  its chain (CONVENTIONS §1), so the looser level would be overridden in
+  silence. A `.md` file reached by more than one path is judged once, at the
+  path build_corpus keeps for it, the first in a sorted walk
+  (`kept_markdown`), against `served_chain`, which build_corpus ranks the node
+  by: the chain of every path the walk reaches the file by and of the file it
+  really is, so the level is the strictest of them whichever directory sorts
+  first. The message names that path, the level the corpus serves it at and
+  the `README.md` that states that level. A `README.md` in a directory the
+  walk skips (`IGNORE_DIRS`, such as `build/`) is met only on the chain of a
+  file linked in from there, and a directory named `README.md` is never a
+  walked file. check A reads each such `README.md` on the chain of every
+  governed file, one that states no level included, through
+  `scripts/check_structure.py` `read_readme`, the one reader build_corpus also
+  ranks a node by, so it judges the linked file by the level the corpus
+  serves it at. That reader decodes `utf-8-sig`, so a BOM-saved `README.md`
+  states the level it shows. A dangling or looping link, a directory, a file
+  the run may not open or one that is not valid UTF-8 is a `cannot read`
+  error naming the `README.md`, where
+  the corpus serves every node below it as `unreadable-readme`; a value outside
+  the vocabulary, such as `secret`, is the invalid-visibility error naming it,
+  as for a walked `README.md`.
 - **B. Closed taxonomy** — every non-hidden top-level directory is a §2 row or
   declared in `config/project.json` `structure.extra_toplevel` (§15); a
   declaration names a directory that exists and is not already a row; every
@@ -101,20 +134,65 @@ print but never fail the build.
   defining `__all__`.
 - **D. `__init__` is the API** — no absolute import of another package's
   `_private` module, and no `from pkg import _sub` of a private submodule or
-  subpackage from outside `pkg/`; a relative import that climbs out of the
-  package is judged as its absolute twin would be.
+  subpackage from outside `pkg/`, including attribute chains such as `pkg._sub`
+  after `import pkg` (also aliases and dotted imports). The attribute root is
+  resolved by its import binding, including an import whose other bindings
+  are only literal constants (`None`, a string, bytes, a number, a bool or
+  `...`) assigned in except handlers. Other bindings, including
+  calls, parameters and other names, leave the root unresolved.
+  Rebinding (`q = pkg; q._sub`) is not followed.
+  Calls such as `getattr(pkg, "_sub")` are not followed.
+  Names supplied only by star imports are not resolved.
+  A private data folder without `__init__.py` counts as a submodule only in
+  the attribute form. For attribute chains, only a private `.py` submodule or
+  directory on disk counts, so private attributes alone are outside this rule.
+  A relative import that climbs out of the package is judged as its absolute
+  twin would be. A `.py` file that any check
+  reading Python cannot parse is one error, naming the file, however many
+  checks read it. The one exception is a `SyntaxError` under an interpreter
+  older than the floor of `config/project.json` `layers.backend.python`, as the
+  pre-commit hook's host `python3` can be: newer syntax cannot be told from a
+  broken file there, so the run prints one warning that counts those files and
+  names both versions; `make check-all`, and so `make verify`, which reach `check-python` first (which refuses an interpreter below the floor),
+  judge them. `make check` runs `PY`, which is host `python3` when there is no
+  `.venv`, so it can defer them too. With no floor to read, the file is the
+  error. Major and minor floor parts fully match `[0-9]{1,4}` before integer
+  conversion. Superscript, non-ASCII and overlong numeric parts produce one
+  `layers.backend.python` finding and exit CONFIG through refusal provenance.
 - **E. Authored coverage** — every `__all__`-exported symbol defined in-file has
   a docstring: the corpus's symbol summaries (error since ADR-K-0008).
-- **F. Tool specs governed** (error) + **accountability** (warn) — valid
+- **F. Tool specs governed** (error) + **accountability** (error) — valid
   `kind: tool` frontmatter with a resolvable `public_api`, a `tool_effect` from
-  the closed set, a `tool_command` that invokes the script; and the body
+  the enum of the owner file `config/tool_spec/tool-spec.schema.json`
+  (`tool_spec.schema`; a missing or malformed file is an error naming the key), a `tool_command` that invokes the script; and the body
   contract of CONVENTIONS §10: the seven sections in order, `## Side effects`
-  opening with the word for the declared effect (`READ-ONLY` / `WRITES` /
-  `MODEL-CALL` — the body and the frontmatter are read by different agents and
-  must not disagree), and at least one `- NOT ...` bullet under `## When to
+  opening with the declared effect in upper case (the body and the frontmatter
+  are read by different agents and must not disagree), and at least one `- NOT ...` bullet under `## When to
   use` — the negative-scope line that names the sibling this tool is not.
+  Accountability: check_F reads `config/project.json`
+  `accountability.default_owner` through `scripts/config_loader.py` on every
+  run, and a value outside the CONVENTIONS §12 owner grammar, or `TBD` or the
+  word `null` in any letter case, is an error naming the key, whether or not a
+  document needs the default. A `kind: tool` or `kind: agent` document whose frontmatter
+  `owner` is `TBD`, in any letter case, inherits the default; with no default
+  set (absent or `null`, the loader's default) each such document is an error
+  naming it and the key, with no warning first, and with a refused value the
+  error says the value was refused. An owner outside the grammar
+  `[A-Za-z0-9._@-]+`, such as `"TBD"`, `"alice"` or `TBD # later`, is an
+  error naming the document and the grammar in every governed document and
+  `README.md`, whatever its `kind`, so a quoted or commented owner is never
+  read as no owner in silence; outside tools and agents nothing else about the
+  owner is judged. A written null, `null` in any letter case or `~`, is an
+  error naming the document, which the default does not cover: YAML reads both
+  as null, so neither names an owner, and `null` would otherwise pass the
+  grammar as an owner called "null". Any other owner is never judged; a
+  missing or empty `owner` is a warning. `scripts/jobs/build_corpus.py` reads
+  the same key the same way, so such a `TBD` document is an
+  `owner_source: default` node in the corpus (CONVENTIONS §12).
 - **G. Tool↔agent binding** — `tools.md` ↔ each spec's `## Used by` agree.
-- **H. Project facts** — `config/project.json` agrees with the tree (§15).
+- **H. Project facts** — `config/project.json` agrees with the tree (§15). `structure.excluded_trees` names a git-ignored tree under a code home, such as a vendored checkout or a build output, with a reason; every walk of the source tree then leaves it out, so one commit judges the same in a fresh clone and where the tree exists. check_H refuses an entry git tracks anything at or under, git does not ignore, whose reason is blank or whose shape is wrong, and a refused entry leaves nothing out.
+  An absent `config/project.json` is an error: copier never prunes it, so a
+  tree without it has none of its facts judged.
   Among those facts, `layers.app` (the composition root `make run` runs) must
   name, by `path`, a package with `__main__.py` or a `.py` file, and by
   `module`, the dotted form of that path's trailing components; each problem is
@@ -139,7 +217,9 @@ print but never fail the build.
   `extend_select` family is selected, every mypy flag is enforced, no `deferred`
   (policy-off) family is selected. Reads `pyproject.toml` as text (no `tomllib`
   on 3.6); multi-line arrays, dotted-key/header forms, `# practice-ok` all handled.
-  Also enforces the two declarations that used to have no consumer: every ruff
+  An absent `pyproject.toml` is an error while `rulesets` is declared, since
+  copier never prunes it.
+  Also enforces two declarations that would otherwise have no consumer: every ruff
   `per-file-ignores` pattern must be declared in `rulesets.ruff.per_file_ignores`
   (one `"**/*.py"` line could otherwise silence a family corpus-wide), and every
   `[[tool.mypy.overrides]]` relaxation of a flag the ruleset declares — `strict`,
@@ -167,7 +247,10 @@ print but never fail the build.
   `build_corpus` reads (pinned by a parity test, not a shared import — this
   script stays 3.6-safe). Without them the corpus falls back to
   filename/first-prose-line and labels the result `authored`, and an
-  undocumented module is silently dropped from the index (ADR-K-0008).
+  undocumented module is silently dropped from the index (ADR-K-0008). A
+  shell file under the same roots carries the same two lines in the comment
+  block that opens it (CONVENTIONS §1), found by `scripts/shell_gate.py`'s
+  `kind` and skipped when `shell.excluded_paths` covers it.
 - **P. Makefile help parity** — every target line carrying a `## ` annotation
   is one the `help` recipe's own grep pattern lists. The pattern is read out of
   the recipe (`grep -hE '<pattern>' $(MAKEFILE_LIST)`), not restated in the
@@ -184,7 +267,7 @@ print but never fail the build.
   regex, which Python cannot run), `-F`, a second selecting grep, a variable or
   wildcard include, a pattern variable it cannot expand — is a WARN that says
   *unverified*, never a pass. Silent without a `help` target.
-- **Q. Cross-references resolve** — every relative Markdown link in prose
+- **Q. Cross-references and changelog headings** — every relative Markdown link in prose
   (`[text](path)`, `![alt](path)`, a directory, a `#anchor`) names something
   that exists, and every `§N` citation names a numbered `## N.` heading. The
   citation grammar is closed on purpose: a bare `§N` **always** cites
@@ -209,10 +292,24 @@ print but never fail the build.
   `<a id>`/`<a name>` anchors. Absent is not silent here: a citation to a
   missing `CONVENTIONS.md` is an error, because the file ships verbatim into
   every generated project. What this buys: renumbering `CONVENTIONS.md`, or
-  moving a doc, now fails with the full list of citations to update instead of
-  leaving the knowledge graph pointing at the wrong sections at exit 0. Lands
-  as an error, not the ADR-K-0008 release-long WARN: the tree had no dead
-  reference on arrival, so there was nothing to give anyone time for.
+  moving a doc, fails with the full list of citations to update instead of
+  leaving the knowledge graph pointing at the wrong sections at exit 0. It is
+  an error, not the ADR-K-0008 release-long WARN: keel's tree carries no dead
+  reference, so there is nothing to give anyone time for.
+  check_Q requires `CHANGELOG.md` and exactly one depth-one title wherever
+  `config/project.json` declares a `changelog` block or the file exists;
+  a tree with neither owes no changelog rule, as check_Z is silent in a
+  tree with neither a `work_naming` block nor a plan doc.
+  Depth-two headings match `changelog.headings.unreleased` or the full
+  `changelog.headings.release_pattern` from `config/project.json`.
+  The shipped release texts are `[Unreleased]` and `[x.y.z] — YYYY-MM-DD`.
+  Depth-three headings belong to `changelog.headings.categories`: `Added`,
+  `Changed`, `Deprecated`, `Removed`, `Fixed` and `Security`.
+  check_Q refuses every deeper heading with its file and line.
+  The shared anchor scanner gives setext headings their depth and ignores
+  headings inside fenced code and HTML blocks.
+  `scripts/assemble_fragments.py` reads the same release pattern for its
+  newest-release replay check.
 - **R. Check catalogue parity** — this file's checks table and the triggers
   that run the checks agree on one membership: every catalogued script exists;
   a row at the `error`/`error*` tier is reachable from `make check-all` (a gate
@@ -229,16 +326,19 @@ print but never fail the build.
   catches a row that claims the error tier while `check-all` never runs it.
   Silent without this file; a checks table or Makefile it cannot read is a
   WARN that says *unverified*.
-- **S. Roster parity** — a README that declares `## What ships here` is held
-  to its directory: a pipe table follows the heading, its first column is
+- **S. Roster parity** — a README `config/project.json` `rosters.readmes`
+  lists is held to its directory: a pipe table follows the heading, its first column is
   `Member` (each cell a backticked path relative to the README's directory,
   directories with a trailing `/`), every member appears exactly once and
   nothing that is not a member appears (labels and packaging — `README.md`,
   `AGENT.md`, `CLAUDE.md`, `__init__.py`, `__pycache__` — hidden entries,
   ignored dirs and `.jinja` twins are not members), and a `Not for` column exists with every
-  cell filled. Opt-in by the heading, so no README is retro-failed; keel
-  declares rosters for `agents/`, `agents/tools/`, `docs/guides/`, `mcp/`,
-  `scripts/` and `scripts/jobs/`. The `Not for` cell is the point: it states
+  cell filled. The list, not the heading, is the switch: a listed README
+  without the heading errors, and so does a README carrying the heading that
+  the list does not name, so renaming the heading cannot turn the check off;
+  an absent `rosters` block lists nothing, so every roster README errors. The
+  list is in `config/project.json`, which `agents.protected_paths` keeps out of
+  an agent's edit. Keel's list is `config/project.json` `rosters.readmes`. The `Not for` cell is the point: it states
   what a reader must not reach for that member to do and names the sibling
   that does — the discriminator between two things that look alike
   (`rebuild_index.py` and `build_corpus.py` both say "index"; the roster says
@@ -247,11 +347,20 @@ print but never fail the build.
   twin, so a generated project's roster matches its pruned tree — the
   generation tests run this check inside every generated project.
 - **T. Practice mechanisms resolve** — every `config/practices.json` entry
-  carries `enforced_by`, a list in a closed grammar (`check:<LETTER>`,
+  carries `enforced_by`, a list in a closed grammar (`check:CHECK-<LETTER>`,
   `script:<path>`, `test:<path>`, `make:<target>`, `doc:<path>[ §N]`,
-  `ruff:<CODE>`, `mypy:<flag>`), and every reference resolves: the check letter
-  is defined here, the script/test/doc exists (and has that numbered section),
-  the make target is a rule. `ruff:`/`mypy:` codes are accepted as written —
+  `ruff:<CODE>`, `mypy:<flag>`), and every reference resolves: the check id
+  is registered in `scripts/checks_data.py` `CHECKS`, the script/test/doc exists
+  (and has that numbered section), the make target is a rule.
+  A bare check letter is refused with the id spelling to write.
+  Mechanism values are stripped of surrounding whitespace before section
+  validation and resolution.
+  A section fully matches `[0-9]{1,4}` before integer conversion; any other
+  section text gives one finding and a CONFIG exit. A missing check, file,
+  target or valid numeric section stays a FAILURE finding. Non-string practice
+  ids are refused with one FAILURE finding even when they can be displayed.
+  Non-string references give grammar findings before text conversion.
+  `ruff:`/`mypy:` codes are accepted as written —
   the tools themselves reject an unknown one. `mechanism` stays as prose for a
   reader; this is the same claim a machine can hold. Silent without a
   registry.
@@ -267,6 +376,8 @@ print but never fail the build.
   this repository names a document; fenced code does not, being an illustration.
   A `doc:` path absent from the tree is `check_T`'s finding and is not reported
   twice here. Silent without a practices registry or without a root `AGENT.md`.
+  A non-list `enforced_by` is left to check_T's list finding. Non-string ids
+  and references give grammar findings; a run reports each shared fault once.
   The live instance this closed: `docs/guides/doc-style.md` shipped as the
   canonical statement of how documentation is written, was cited by four
   practices, and was named by nothing an agent reads by default.
@@ -275,7 +386,9 @@ print but never fail the build.
   `tool_effect` vocabulary, reused rather than re-invented) and says what
   re-running it does (`rerun:` from `fixed-point` / `append-only` / `unsafe`); a
   `fixed-point` claim names a `rerun_proof:` in the same closed grammar
-  `check_T` holds `enforced_by` to. Every doer here already reached a fixed
+  `check_T` holds `enforced_by` to. Python and shell proof sections fully match
+  `[0-9]{1,4}`; a bad section gives one FAILURE finding, without practices
+  CONFIG provenance. Every doer here already reached a fixed
   point when it was measured — generation, the corpus, both schemas, the static
   snapshot — and nothing held it there: the property was a habit, and a habit is
   exactly what a generated project does not inherit. The detector resolves the
@@ -286,7 +399,9 @@ print but never fail the build.
   is a WARN reading *unverified*, never a silent pass and never an error, since
   the honest declaration must not be the one that fails the build. `check_V`
   proves the claim was made; `tests/integration/test_idempotence.py` re-runs the
-  doers that claim it. See [idempotency](idempotency.md).
+  doers that claim it. A shell script outside `tests/` declares the same
+  fields in the comment block that opens it, and states `effect:` every
+  time, because no detector reads shell. See [idempotency](idempotency.md).
 - **W. Make targets declare their effect** — every `## `-annotated target opens
   its help with one bracketed label from `local`, `tree`, `read`, `cost`,
   `write` (comma-joined in that order, no duplicates, `local` alone, one
@@ -333,7 +448,7 @@ print but never fail the build.
   `HOME` and each kept value, and raises if it does not. `run` and `smoke` are in that sweep, and only the targets
   `make_targets.effect_proof_skip` names, each with its reason, are not. See [`docs/adr/keel/K-0011-make-target-effect-labels.md`](../adr/keel/K-0011-make-target-effect-labels.md) and, for the exemption and the converse, [`docs/adr/keel/K-0015-write-shape-exemptions-and-guarded-recipe-converse.md`](../adr/keel/K-0015-write-shape-exemptions-and-guarded-recipe-converse.md).
 - **X. Child processes get an allowlisted environment** — every `subprocess`
-  (`run`, `Popen`, `call`, `check_call`, `check_output`) or `asyncio`
+  (`run`, `Popen`, `call`, `subprocess.check_call`, `subprocess.check_output`) or `asyncio`
   (`create_subprocess_exec`, `create_subprocess_shell`) spawn passes `env=`
   built by `build_child_env` from `scripts/child_env.py`, either directly or
   through a name bound only to that call and afterwards only read (`env=`,
@@ -344,9 +459,19 @@ print but never fail the build.
   except `tests/`, hidden directories, `IGNORE_DIRS` and a symlinked directory,
   so an undeclared directory is scanned too. A spawn with no `env=`, one whose
   `env=` is anything else, and one with `**kwargs` (which cannot be proven) are
-  errors; so are `os.system`, `os.popen`, `os.exec*`, `os.spawn*`,
-  `os.posix_spawn*`, `os.forkpty`, `pty.spawn` and `subprocess.getoutput`,
-  which cannot take an allowlisted environment the gate can verify. A spawn API
+  errors. The environment argument of `os.execve`, `os.execvpe`,
+  `os.posix_spawn`, `os.posix_spawnp`, `os.spawnve` and `os.spawnvpe` is
+  judged as `env=` is, and a `*args` at or before it is an error because the
+  argument cannot be read. `os.system`, `os.popen`, `os.forkpty`, an
+  `os.exec*` or `os.spawn*` with no environment argument (`os.execle` and
+  `os.execlpe` included, whose environment is last), `pty.spawn` and
+  `subprocess.getoutput` are errors, because none of them takes an
+  allowlisted environment the gate can verify. Every shell script that
+  `scripts/shell_gate.py` classes as a script, under a code home or a spawn
+  root, has `REEXEC_LINE` from `scripts/child_exec.py` as its first command,
+  whole and alone but for a trailing comment, so it re-runs itself under
+  the allowlist; the exit-code helper `exit_codes.sh` is the one file
+  skipped, and a shell file at the repo root is not walked. A spawn API
   referenced without being called (assigned, passed to `functools.partial`,
   used as a default or put in a list) is an error, because the `env=` it is
   later called with cannot be read; a type annotation and an
@@ -374,7 +499,7 @@ print but never fail the build.
   check refuses any allowlist source that would copy one anyway: `names`, a
   `prefixes` entry (`GIT_`), `make_targets.unattended_vars` or `gate_vars`,
   and any `models.credential_env` list. The message names the source and the
-  fix, for example `child_env.names lists GIT_DIR, which
+  fix, for example `child_env.names lists "GIT_DIR", which
   child_env.repo_context_names marks as bound to the repository the parent was
   started in -- ...; remove them from child_env.names (a child that must act
   on the parent's repository passes build_child_env(repo_context=True))`. The
@@ -436,7 +561,15 @@ print but never fail the build.
   its own file. A missing `adr` block is an error once any Markdown document in
   the tree declares `kind: adr`; a malformed one (a missing or unknown key, the
   two directories equal, a prefix that starts with a digit, a non-integer digit
-  count) is always an error naming the key. Both spaces empty is a WARN. A
+  count) is always an error naming the key. Before compiling patterns or
+  allocating a shape, check_Y bounds `adr.number_digits` by each space's
+  file-name byte limit, subtracting the encoded template prefix in that space
+  and the minimum `-a.md` suffix in both. The limit comes from the nearest
+  existing ancestor of each directory; an unavailable or unknown limit uses
+  the common NAME_MAX of 255 bytes. A width that leaves no room for `-a.md`
+  within that fallback limit is refused. Width and pattern compilation faults give
+  one key-naming FAILURE finding without CONFIG provenance, pattern text or
+  exception text. Both spaces empty is a WARN. A
   template ADR the project edited and `copier update` retired is kept by
   `scripts/jobs/keep_edited_retired.py`; the kept copy shares its `id:` with
   the template's file, which check_A reports as a duplicate id. See
@@ -462,7 +595,10 @@ print but never fail the build.
   tree holds a plan doc, the message naming the doc; a malformed block (a
   missing or unknown key, a template without `<n>` or `<m>`, a `slice_id`
   that does not extend `campaign_id`, a `backlog_id` that does not compile) is
-  always an error naming the key. A plan doc that declares no slice is a WARN.
+  always an error naming the key. Configured pattern compilation guards catch
+  syntax, recursion and overflow faults, producing one key-naming FAILURE
+  finding without CONFIG provenance, pattern text or exception text.
+  A plan doc that declares no slice is a WARN.
   Commit trailers are judged by `tests/integration/test_work_trailers.py`,
   because check_structure reads no git (ADR-K-0009).
 
@@ -506,7 +642,7 @@ the scheme or a lettered check, and then updates **both** this script and
 
 **Purpose.** `wiki/corpus.json` is the generated "one-brain" index (CONVENTIONS
 §11). This check validates the graph — unique `node_id`s, resolvable
-`parent`/`children`/`links`, valid `kind`/`owner_source`/`visibility` and a link `kind` from the closed set, owner
+`parent`/`children`/`links`, valid `kind`/`owner_source` (`frontmatter`, `marker`, `inherited`, `default` or `none`)/`visibility` and a link `kind` from the closed set, owner
 coherence, sorted tags, **acyclic** parent chains — and proves the build is
 **deterministic** (builds twice, asserts byte-identical output). It also gates
 the **local** corpus — the file the agents actually query: absent is a loud
@@ -514,6 +650,12 @@ pass (a fresh clone, CI, and a day-one generated project have none), while
 present-but-stale is an **error** naming `make site-data`. Staleness is judged
 on the *deterministic projection* — `index_enforcer`'s `"generated"` summary
 fills and semantic links are enrichment, not rot (ADR-K-0008).
+
+A node below a `README.md` that build_corpus cannot read (a decode fault, a
+dangling or looping link, or a link to a directory) has the visibility
+`unreadable-readme`, which this check refuses as an invalid visibility. One
+such `README.md` therefore blocks every doc, section, module and symbol in its
+directory and below until it is repaired (CONVENTIONS §1).
 
 **When to run.** In CI, and after any change to the corpus builders or to
 content that feeds the corpus.
@@ -555,7 +697,15 @@ have drifted from the code they describe.
 ### 6. Accountability report — `scripts/accountability_report.py`
 
 **Purpose.** A *report*, not a gate: lists corpus nodes that resolve to no owner
-(CONVENTIONS §12), so ownership gaps are visible. Does not fail the build.
+(`owner_source: none`, CONVENTIONS §12), so ownership gaps are visible. On its
+own line it counts the nodes that answer to `accountability.default_owner`
+(`owner_source: default`), listed by the `TBD` each answers to, since writing
+the real owner there repairs every node under it. Another line counts, and
+lists, the nodes that name no owner source (missing, null, or outside the
+CONVENTIONS §12 set): their owner is unknown, which is not `none`. build_corpus
+writes that where a `README.md` above the node cannot be read, so the line
+says to repair that `README.md`, or state an owner on the node, then rebuild. A last line counts the nodes with a real owner. `--json` lists the unowned nodes only, the shape
+`agents/index_enforcer` reads as its owner gaps. Does not fail the build.
 
 **Run.** `python scripts/accountability_report.py`
 
@@ -564,10 +714,10 @@ have drifted from the code they describe.
 **Purpose.** The deterministic documentation review: what a rule can decide
 about the docs but `check_structure.py` cannot reach without git. Today that is
 **freshness** — a governed document (git-tracked Markdown whose frontmatter has
-`updated:`) is stamped no earlier than the date of its last commit, and a
-document modified in the working tree is stamped today or later. `updated:`
-means *touched*: it is a cache of the git date, kept in the file so the corpus
-can rank by recency without git (CONVENTIONS §1). The remedy is always one
+`updated:`) is stamped no earlier than the author date (`%as`) of its last
+commit, and a document modified in the working tree is stamped today or later.
+`updated:` means *touched*: it is a cache of the git author date, kept in the
+file so the corpus can rank by recency without git (CONVENTIONS §1). The remedy is always one
 line, the report says which, and every stale finding names `make restamp-docs`.
 That target runs `scripts/jobs/restamp_docs.py`, the writer half of this rule.
 It reads the stamp through the same grammar (`review_docs.updated_span`) and
@@ -581,11 +731,50 @@ and for the same reason (ADR-K-0009): a check that shells to git does not belong
 in the 3.6 pre-commit hook. The work-naming rule has the same git half:
 `tests/integration/test_work_trailers.py` judges each commit's `Slice:` and
 `Backlog:` trailers after `work_naming.adoption_boundary`, and check_Z judges
-the plan docs. The shipped-doc rule has a pytest half too:
+the plan docs.
+The same test module judges every non-merge commit subject after
+`commit_subject.adoption_boundary` with `scripts/commit_subject.py`.
+The subject shape is `<type>(<scope>)!: <description>`.
+The scope and `!` are optional.
+`commit_subject.types` supplies the closed type vocabulary.
+`commit_subject.scope_chars` supplies the literal scope characters.
+The description is non-empty and neither starts nor ends with a space.
+The history gate counts merge commits separately without judging their subjects.
+A valid trailer does not excuse a bad subject.
+A range with no trailers still receives subject checks.
+Commits reachable from the boundary are excluded; `null` judges every commit.
+A boundary that cannot resolve or is not an ancestor of HEAD fails closed.
+A range with zero judged commits is a refusal that names the count.
+The message-file CLI reads policy from the current project directory.
+It skips leading blank and `#` comment lines before judging the first remaining line.
+The CLI installs no hook.
+The shipped-doc rule has a pytest half too:
 `tests/integration/test_doc_drift.py` refuses, in a shipped document's prose,
 a concrete campaign or slice id, a `doc_drift.forbidden_phrases` pattern, a
-loopback port no non-Markdown file declares, and a citation of a document
-copier.yml never ships (CONVENTIONS §15, `doc_drift`). The same test holds the
+loopback port no non-Markdown file declares, while its excluded-path rule scans every shipped text source for paths under unconditional `docs/` exclusions only, including history, tables and fences (other exclusions, including Copier defaults, generated views and template-only tools, and conditional entries are outside this rule), and exempts only a test module with the module-level copier-absent `pytest.mark.skipif` guard using `_TEMPLATE_ONLY` (CONVENTIONS §15, `doc_drift`). It also refuses a cited
+check that does not run: a `check_<LETTER>` or a prose "check H", "checks A–Z"
+whose letter `scripts/check_structure.py` `CHECKS` does not hold, and any other
+`check_<name>` that is neither a Python file stem nor a function or class the
+tree defines. `check_` and one capital, then a character that is not a
+letter, digit or underscore, is a letter; `check_` and two capitals, or a
+capital and then a letter, is a name. The check-name sentence in `docs/guides/doc-style.md` states the citation
+marks and spacing held by the test; qualified attributes and keyword
+assignments are exempt as that sentence specifies.
+A thought that opens with a config/project.json `change_comments.phrases`
+phrase, the list the Python comment gate reads, is not this test's: a past
+participle or "now" at an opener is as often a present claim ("2. Now run `make
+verify`", "Removed entries are reported", a `fixed-point` cell) as a report
+(`Now runs X`). `scripts/jobs/review_docs.py` reports each one, in a paragraph,
+list item, heading, table cell or sentence, as an `OPENER` line that fails no
+mode, and `make doc-review` sends it to the doc reviewer to judge; a phrase in
+mid-sentence is read by neither. The period after a step's number quoted or
+parenthesised in prose, the "2." of `("2. Now run X")`, ends no sentence. A
+heading's or a table cell's own number, as in `## 3. Removed checks`, is not
+its first word, and a sentence that ends in a number ("added in 2024.") ends
+there. A count stated in prose ("six
+places in this tree") has no rule: the narrowest pattern measured on keel's
+tree found three true counts and about eight false ones, so review judges it
+too. Fences are exempt from every prose rule, and `.md.jinja` twins are read. The same test holds the
 newcomer documents `doc_drift` names: each `one_hop` entry document links
 directly to its listed documents, the README tree under `layout_heading` lists
 every top-level directory that ships, each `roster` row names its audiences,
@@ -730,10 +919,25 @@ pytest's collection does.
 **Purpose.** Two gates hold one rule: a process ends through
 `scripts/exit_codes.py`, with a code from its `ExitCode` enum.
 `tests/integration/test_exit_gate.py` reads the syntax tree of every Python
-file `scripts/check_structure.py` walks. It fails `sys.exit`, `os._exit`, an
+file `scripts/check_structure.py` walks. It fails `sys.exit`, an
 argparse `.exit(...)`, `raise SystemExit`, a SystemExit subclass, the builtins
 `exit` and `quit`, and an import that renames one of them, anywhere but in the
-helper. It fails an entry block whose `finish(...)` is handed anything
+helper. `os._exit` is accepted only as a call inside the child branch of a fork: in
+the body of `if pid == 0:`, `if 0 == pid:` or `if not pid:`, or in the
+non-empty `else` of `if pid:`, `if pid != 0:`, `if 0 != pid:`, `if pid > 0:`
+or `if 0 < pid:`, in the same function (or module body) as an earlier
+assignment of `os.fork()`, `os.forkpty()` or `pty.fork()` to `pid` (the first
+name of a pair), with `pid` bound nowhere else there or in anything nested in
+it, and `os` bound only by plain imports made in the module's own scope (`import
+os`, `import os as <name>`, `import os.<sub>`; no star import in the module). The
+gate still fails the early-return form, the parent branch, a fork in another
+function, a `pid` bound twice, an `os._exit` in a def, lambda, class or helper
+the branch calls, an `import os` made only inside a def or class, a bare
+reference such as `f = os._exit`, `from os import _exit`, and every other exit
+form, the child branch included; a nested def with its own local or parameter
+named `pid` is refused on purpose. It does not judge the argument of
+`os._exit`; the full statement is in `docs/guides/limits-and-troubleshooting.md`.
+It fails an entry block whose `finish(...)` is handed anything
 `scripts/exit_code_table.py` `read_script` cannot follow to a member: a bare
 integer, a failure member returned without `report`, a function that can
 reach its end without returning. It fails a `report` or `fail` call that
@@ -742,6 +946,40 @@ a `fail` or `finish` call outside the entry block of a module another project
 module imports, because only an entry point may end the process; config/project.json
 `import_layers.may_end_the_process` names the one module that may, with its
 reason, and a stale entry fails. `passthrough` ends nothing and is allowed.
+The same test reads every shell script `scripts/shell_gate.py` finds, less
+`scripts/exit_codes.sh`: it fails one that does not source that helper, an
+`exit` with a number, `$?` or nothing, an `exit_fail` with `SUCCESS` or a
+blank part, an `exit_passthrough` of a number or a member, an
+`exit_passthrough` or `return` that renames a status, a `return` of a number
+or of nothing, and an ending that needs the helper on a line before the one
+that sources it, each at its file and line; it reads `"exit"`, `\exit`,
+`$'exit'`, `command exit` and `builtin exit` as `exit`, and fails a command
+named by an expansion (`$x 3`, `"$cmd" 3`) or an `eval` wherever it could
+end the script, because it cannot judge them. `exit_passthrough "$?"`, or
+of a name a bare assignment statement binds before it and that is otherwise
+only read as `$name` or `${name}`, is the shell `passthrough`. Only
+`name=$?`, alone or after `local` and its kin, as a whole simple command in
+the main shell and earlier in the text than the ending, binds;
+`echo name=$?`, `(name=$?)`, `name=$? | cat` and `name=$? true` do not. Any other
+mention of that name, a word that names the variable (`let`, `(( ))`,
+`${name:=...}`, `printf -v`, `read`, an argument of a function the script
+defines), is a finding at its own line; an argument of a command that names
+no variable, as in `git status` or `ls a.rc`, is none, and text the reader
+places in no word fails closed. Those held-status findings warn and never
+fail, in the template and in a generated project alike: the test hands them
+to `scripts/expiring_tier.py` as the check `exit-held-status`, which
+`scripts/expiring_tier_data.py` `WARN_ONLY` lists, because the rule still
+flags ordinary scripts. It judges an ending inside a subshell,
+`$(...)`, backquotes or a process substitution `<(...)` or `>(...)` as it
+judges one at the top, and reads a comment, a quoted word, a here-document
+body, a `case` subject or pattern and the elements of an array assignment
+`a=(...)` as no command, while a command in a `case` clause body is judged. A line that ends with a carriage return is the
+file's one finding: it says where the carriage return sits (the `#!` line, a
+word, a comment, a quoted string or a here-document body) and to save the
+file with LF line endings. No shell script is a failure unless
+config/project.json `shell.no_scripts` gives the reason or
+`shell.enabled` is false; every other finding holds whatever
+`shell.enabled` says.
 `scripts/exit_code_table.py --check` compares the region between the
 `<!-- exit-codes:begin -->` and `<!-- exit-codes:end -->` lines of
 `docs/guides/limits-and-troubleshooting.md` with what it would write: one row
@@ -752,7 +990,13 @@ runs.
 sees a blank literal, not a vague one, and `report` refuses a blank value at
 run time. It does not see an exit reached through `getattr`, `os.abort`,
 `os.kill` or an uncaught exception, argparse's own `--help` (exit 0) and
-usage (exit 2) exits, or a `python -c` line in a makefile. The hand-written
+usage (exit 2) exits, a `python -c` line in a makefile, or a shell
+`set -e`, `trap`, `exec`, `kill` or `sh -c` string, a pathname or brace
+expansion in a command name, or a shell script that falls off its end after
+some other ending. It does not see a held name spelled in pieces (`r""c`,
+`r\c`, `$'r\x63'`), a binding that runs after the ending though the text puts
+it first, as one in a function body can, or that a compound command piped
+on (`{ rc=$?; } | cat`) runs outside the main shell. The hand-written
 table below the generated region is compared with nothing.
 
 **Run.** `make check-exit-codes` · `make exit-codes` · `pytest tests/integration/test_exit_gate.py`
@@ -761,7 +1005,7 @@ table below the generated region is compared with nothing.
 
 ### 13. Tree-wide source gates — `tests/source_tree.py`
 
-**Purpose.** Three gate tests judge every Python file the structure gate
+**Purpose.** Five gate tests judge the Python files the structure gate
 walks, through one shared reader, `tests/source_tree.py`, so no two of them
 disagree about which files are the project's, what an import points at, or
 what a comment is. None is a `scripts/check_structure.py` letter, because
@@ -777,13 +1021,163 @@ the letters A to Z are taken; `make test` runs them.
   an `except Exception` or `except BaseException` with no `raise` whose body
   only passes, continues, breaks, or returns or assigns a fixed value such
   as `None`, `-1` or `[]`, unless a `# noqa: BLE001` or `# noqa: E722` on
-  its clause gives a reason after its codes. It fails
-  every such suppression whose reason is blank.
+  its clause gives a reason after its codes. Its tier check
+  `dropped-error-narrow` fails an `except` of a narrower type whose body only
+  passes, continues, breaks or holds a bare constant, or only returns or
+  assigns a fixed value, `None` included, in place of the error, and its tier
+  check `dropped-error-call` fails a `contextlib.suppress(...)` call and any
+  call given `ignore_errors=True`, unless a `# noqa: DROP001`, `DROP002` or
+  `DROP003` on a line the construct spans gives a reason. Both run through
+  `scripts/expiring_tier.py`, so keel is red at once and a generated project
+  warns until config/project.json `expiring_tier.expires`. It fails every
+  suppression of a code it owns whose reason is blank.
 - `tests/integration/test_change_comment_gate.py` fails a comment that opens a
   thought with a config/project.json `change_comments.phrases` phrase as a
   whole word, and skips one that opens with a `change_comments.directives`
   entry. It reads comments through tokenize, so a `#` inside a string is never
   one.
+- `tests/integration/test_config_reads_gate.py` walks the directories
+  config/project.json `config_reads.roots` names and the Python helpers directly
+  under `config_reads.test_helpers_root` (`tests`), except `conftest.py` and
+  `test_*.py`, which read and write config to build fixtures. It leaves
+  `scripts/config_loader.py` out and fails an open or read of a file the
+  loader's `PROJECT_READS` declares and a read of a variable the config declares,
+  outside the loader.
+  It follows a path through constants, names bound to them, a starred split,
+  a path constant of another project module (read as `mod.NAME` or imported
+  with `from mod import NAME`) and a helper of the same module. A file that
+  still reads directly is excused only by a `config_reads.allowed` entry with
+  a reason; a stale entry is red, and the test's `_CEILING` caps the count.
+  In the template repository, which holds `copier.yml`, a finding is red; in a
+  generated project, the three finding tests judge through
+  `scripts/expiring_tier.py` as `config-reads-file`, `config-reads-variable` and
+  `config-reads-shell`. A finding in `expiring_tier.baseline` warns until
+  `expiring_tier.expires`; any other finding is red.
+  `docs/adr/keel/K-0022-one-config-loader.md` is the decision.
+- `tests/integration/test_assertion_quality_gate.py` reads every test function
+  under config/project.json `test_quality.assertions.roots` through
+  `tests/assertion_quality.py` and reports its file, line and function.
+  It fails a test with no assertion, any tautology in its body or a reachable
+  helper, or a handler in its body that only passes, continues or holds `...`.
+  A real assertion elsewhere never cancels a tautology.
+  The expression judge detects truthy literals, non-empty collection literals,
+  boolean expressions decided true by a constant operand, and truthy constant
+  arithmetic, comparisons and boolean operations.
+  Constant folding uses only literal values and operators from the syntax tree;
+  it never uses `eval` or executes names, attributes or calls.
+  It bounds intermediate integer sizes, collection lengths, powers, shifts and
+  repetitions; unsupported, invalid or over-bound operations stay unknown.
+  Known false expressions remain real failing checks.
+  When truth is unknown, structurally identical adjacent operands compared by
+  `==`, `is`, `<=` or `>=` are tautologies if neither operand contains a call.
+  Membership (`in`) is not reflexive.
+  An assertion is an `assert`, a `pytest.fail` call, a call of a method named
+  `assert_*`, or `assert<Upper...>` / `fail` on a receiver of a
+  `unittest.TestCase` subclass (including aliases and local inheritance).
+  The receiver is the first positional parameter of a function defined directly
+  in the class body, whatever its name, with no default and no `staticmethod`
+  or `classmethod` decorator, and no other binding of that name in its scope.
+  A name bound exactly once by `=` or `:=` to such a receiver also counts.
+  A `for` or comprehension target bound exactly once over a tuple or list
+  display of receivers counts too; a display containing another value does not.
+  Any other binding, or two bindings even to the same receiver, rejects the name.
+  A called nested helper resolves receivers and generator aliases through its
+  nearest enclosing function bindings, skipping class bodies.
+  A local binding hides an enclosing receiver; an uncalled helper earns no credit.
+  Bindings include assignments (also augmented and annotated assignments and
+  walrus targets), parameters, `for` and comprehension targets, `with ... as`,
+  `except ... as`, imports, function and class definitions, pattern captures
+  and `del` targets. A nested function's writes declared `nonlocal` or `global`
+  count against the owning function or module; reading a name does not bind it.
+  A `pytest.raises` or `pytest.warns` expectation counts when entered as a
+  `with` item or called with a positional callable after the expected type.
+  TestCase raises and warns expectations follow the same rule, with a regex
+  pattern before the callable for regex methods.
+  TestCase log expectations count only when entered as a `with` item.
+  Constructing an expectation alone checks nothing.
+  Positional `assertTrue`, `assertFalse` and `assertEqual` arguments share the
+  expression judge; other TestCase assertions count without expression analysis.
+  Helpers are functions in the test's module or imported modules under the
+  roots, resolved by `tests/source_tree.py` in the caller's lexical scope chain
+  (including import aliases and dotted modules).
+  A comprehension's targets bind only inside it, so a call through a name
+  they bind is never followed as a helper call
+  (`tests/source_tree.py` `shadowed_calls`); an assertion method called
+  through such a name, as in `[m.assert_called_once() for m in mocks]`, still
+  counts as an assertion.
+  A call through any other name in a running comprehension's iterables,
+  conditions or elements counts for the test, and a walrus target there binds
+  in the enclosing scope.
+  Its first iterable runs before its own targets bind, so a call there
+  resolves in the enclosing scope; every other part sees all its targets,
+  even a condition written before the generator that binds the name; a
+  nested comprehension's first iterable runs inside the outer one, so a name
+  the outer targets bind is still theirs.
+  A generator expression runs only its first iterable when constructed.
+  Its element, conditions and later iterables count only when consumed: by a
+  running `for` statement or list, set or dict comprehension, a tuple or list
+  assignment target (including a starred target), a `*` or
+  `yield from` operand, or an iterable of another consumed generator expression.
+  A name bound exactly once to a generator and consumed in one of those places
+  counts the same; two bindings are never followed through control flow.
+  A call to an unrebound bare name in config/project.json
+  `test_quality.assertions.consumers` consumes its generator argument only in
+  the configured position: `only` requires a sole argument, while `first`
+  permits further positional arguments.
+  Any binding in the test's scope rejects the consumer name, including uses
+  in called nested helpers. Bindings in nearer enclosing functions reject it too;
+  class bodies are skipped. A custom consumer
+  may have exactly one module binding, a function definition or import; any
+  further module binding rejects it. A Python builtin name is rejected by any
+  module binding, because its policy describes the builtin.
+  A consumer credits a generator's deferred body only when both are synchronous
+  or both are asynchronous: synchronous consumers cannot iterate async
+  generators, and asynchronous consumers cannot iterate sync generators.
+  A generator expression is async when it has an `async for` clause or an
+  `await` in its element, conditions or iterables after the first.
+  An eager async comprehension there also suspends the generator and makes it async.
+  An `await` in the first iterable runs in the enclosing scope and does not
+  make the generator async; an `await` in the body of a nested lambda, function,
+  class or generator does not make it async either.
+  Lambda defaults and a nested generator's first iterable run in the enclosing
+  scope, so an `await` there counts toward that enclosing generator's protocol.
+  Any keyword argument or `*` or `**` argument unpacking rejects the call shape.
+  The defaults map `all`, `any`, `dict`, `frozenset`, `list`, `max`, `min`, `set`,
+  `sorted`, `sum` and `tuple` to `only`, and `next` to `first`.
+  `sum` can reject a string start before iterating, so it is not `first`;
+  both `sum(gen, 0)` and `sum(gen, "")` count as nothing.
+  Calls through attributes or callees absent from the map do not consume for
+  this gate; add a project's own consuming function to the map by bare name.
+  A deferred call in an unconsumed generator counts as no assertion,
+  expectation or helper call.
+  Helpers are followed at most `test_quality.assertions.helper_depth` calls
+  deep and once round a cycle; repeated paths report a tautology's source once
+  per test, retaining the calling test's exemption id.
+  A comparison of two calls is a determinism check, never a tautology.
+  A test that passes by not raising and has no result to assert is let through
+  by a `test_quality.assertions.exempt` entry with its reason.
+  An entry whose test the gate does not fail is red.
+  Each configured root must exist and yield a test file.
+  Invalid policy values raise `SourceTreeError`, preserving the loader's
+  diagnostic lines and key names.
+- `tests/integration/test_realness_gate.py` tiers every test function under
+  config/project.json `test_quality.realness.roots` through
+  `tests/realness.py` and fails one whose tier is `mock`, naming its file,
+  line, function and the signal that put it there.
+  A test's tier is the lowest among its signals: `mock`, `fake`,
+  `in_process`, `real`, or `unknown` when it has none.
+  A signal is a use of a name an import binds to a library
+  `tests/realness_data.py` `LIBRARIES` tiers, or of a class `NAMES` tiers.
+  Each fixture a test requests, by parameter or `@pytest.mark.usefixtures`,
+  resolves as pytest resolves it: the test's module first, then each
+  `conftest.py` from its directory up to the root, nearest wins.
+  The gate follows the fixtures a fixture requests, once round a cycle, and
+  adds every autouse fixture of that chain, because an autouse fixture
+  replaces the dependency for every test under it.
+  A plugin fixture is tiered by `PLUGIN_FIXTURES`; a control fixture such as
+  `tmp_path` or `caplog` never demotes.
+  A test that may mock is let through by a `test_quality.realness.exempt`
+  entry with its reason; an entry whose test is not `mock` is red.
 
 Each fails, never passes, on a malformed config block, a walk with no Python
 file, and a walk with nothing to judge.
@@ -791,44 +1185,631 @@ file, and a walk with nothing to judge.
 **What it does not prove.** The layer gate cannot see an import made through
 `importlib`, `__import__` or a `sys.path` entry no search root names. The
 swallowed-error gate judges a handler by its body's shape, so a handler that
-does work but never looks at the error, and `contextlib.suppress`, pass. The
+does work but never looks at the error passes. The
 comment gate is a heuristic: a phrase in mid-sentence, or a change reported in
-other words, passes.
+other words, passes. The config-reads gate is a heuristic too: a path handed in
+as a parameter, an attribute of a module imported inside a function or
+relatively, a function of another module that opens what it is given, a
+method called through an object, a variable name held in a variable, and a
+read through `subprocess` or `importlib` pass. It leaves `conftest.py`,
+`test_*.py` and nested modules under `config_reads.test_helpers_root` out of
+the helper walk because they build fixtures. The assertion-quality gate reads
+the syntax tree and runs nothing: an assertion on a branch that never executes and a
+handler that swallows inside a helper can pass. It does not follow helpers
+through fixtures or variables, or into modules outside the roots; a test whose
+only assertion is reached that way fails as having no assertion. A bare
+`isinstance` counts as an assertion. The realness gate also reads the syntax
+tree: a class-level `usefixtures`, a `pytest_plugins` module and a fixture
+defined in a class are not read, a library or fixture absent from
+`tests/realness_data.py` contributes nothing, and a test whose tier is
+`unknown` or `in_process` passes without reaching real infrastructure.
 
-**Run.** `pytest tests/integration/test_import_layers_gate.py tests/integration/test_swallowed_error_gate.py tests/integration/test_change_comment_gate.py`
+**Run.** `pytest tests/integration/test_import_layers_gate.py tests/integration/test_swallowed_error_gate.py tests/integration/test_change_comment_gate.py tests/integration/test_config_reads_gate.py tests/integration/test_assertion_quality_gate.py tests/integration/test_realness_gate.py`
 
 ---
+
+### 14. Toolchain versions and lockfiles — `scripts/check_toolchain.py`
+
+**Purpose.** A lockfile is the dependency tree one npm, under one Node, resolved
+for one `package.json`. CI that installs without it, or under another Node
+major, installs a tree nobody tested. So each version has one home,
+config/project.json `toolchain`, and three checks hold the tree to it:
+
+- `scripts/check_toolchain.py node` runs `node --version` and exits 1 when its
+  major is not `toolchain.node_major`, or when node is absent, exits non-zero
+  or prints no `v<major>.<minor>.<patch>`. `make fe-install` runs it before
+  any `npm install`, and only when the Makefile's `FE_APPS` names an app.
+  `scripts/check_toolchain.py versions` prints `node=<toolchain.node_major>`
+  and `python=<toolchain.python>`; every workflow job that installs either
+  runs it first as the step with id `toolchain`, appending to
+  `$GITHUB_OUTPUT`.
+- `tests/integration/test_toolchain_gate.py` fails a workflow job whose
+  `runs-on` is not in `toolchain.runner_images` (a `-latest` label, which
+  moves under the project, is refused there by the loader), a setup-node or
+  setup-python step whose version is not `${{ steps.toolchain.outputs.node }}`
+  or `${{ steps.toolchain.outputs.python }}` from an earlier `toolchain` step
+  of the same job, a `toolchain.python` below `layers.backend.python` or
+  `pyproject.toml` `requires-python` (judged by `packaging`, the specifier
+  library pytest depends on), and an `fe-install` recipe that reaches
+  `npm install` before the Node check; it then runs `make fe-install` in a
+  scratch copy against a stub `node` of the wrong major and of the configured
+  one, and holds that the first never reaches npm.
+- `tests/integration/test_frontend_lockfile_gate.py` asks git, through
+  `git ls-files`, for every `package.json` the Makefile's `FE_APPS` glob names
+  and fails one whose `package-lock.json` is untracked or absent, whose
+  `lockfileVersion` is below 2, or whose root entry `packages[""]` records
+  other `dependencies`, `devDependencies`, `optionalDependencies` or
+  `peerDependencies` than the manifest; a set `layers.frontend.stack` git
+  tracks no app for is a fault too.
+
+Each gate test also judges planted faults, so a check that judges nothing
+cannot pass. The checker is not in the catalogue table above: `make check-all`
+does not run it, because it judges the host's Node, which `make fe-install`
+needs and the tree's gate does not.
+
+**What it does not prove.** The checker compares the major only, so another
+minor or patch passes. The toolchain gate reads the workflow files; a version
+set inside a reusable workflow or an action passes. The lockfile gate compares
+the manifest with the lockfile's root entry, not with the resolved tree below
+it, and it skips in a tree outside any git repository, and in a project with no
+frontend app and no stack, saying which.
+
+**Run.** `make fe-install` · `python3 scripts/check_toolchain.py versions` · `pytest tests/integration/test_toolchain_gate.py tests/integration/test_frontend_lockfile_gate.py`
+
+---
+
+### 15. Committed secrets: the keyed gate and the scanner — `tests/integration/test_committed_secrets_gate.py`, `scripts/scan_secrets.py`
+
+**Purpose.** A credential that reaches a commit is exposed to everyone who can
+read the repository, and deleting it later leaves it in history. Two layers
+judge what a commit carries, and each is for what the other cannot see.
+
+- **The keyed gate** is keel's own rule, with no outside tool.
+  `tests/integration/test_committed_secrets_gate.py` takes its secret names
+  from the `scripts/config_loader.py` `KEYS` rows marked `secret=True`, reads
+  every file a commit could carry (`scripts/git_tree.py` `candidate_files`:
+  tracked, staged, and untracked but not ignored, a force-added ignored file
+  included) and judges a basename matching config/project.json
+  `secrets.json_files` as JSON at any depth and one matching
+  `secrets.dotenv_files` as `KEY=VALUE` lines, the work-tree copy and the index
+  copy both. A value under a secret name is red, naming the file, the line and
+  the key and never the value. The empty value is the only placeholder,
+  because `.env.example` ships a secret name with nothing after it: in a
+  dotenv file `changeme` or `${OTHER}` is a value, and in JSON only `""` and
+  `null` pass. A leading byte order mark, which a Windows editor writes and
+  a dotenv loader skips, hides no key, and a bare CR ends a line as LF does.
+  A committed symlink is judged at its target's own path, never as the link's
+  text. It also fails a `models.credential_env` name with no secret
+  row, so a new credential cannot pass by having no row. It is **not** for a
+  credential's shape: a value under a name no row declares, or in a file type
+  it does not parse, is the scanner's.
+- **The scanner** is a thin adapter behind that rule.
+  `scripts/scan_secrets.py` is the gitleaks adapter: it runs the gitleaks
+  release `make secrets-install` installed and recorded, and refuses any other
+  config/project.json `secrets.scanner.name` with exit 14, because its flags, rules file and
+  report fields are gitleaks's own. Another scanner is a second adapter, not
+  an edit to the gate test. It judges shapes, such as an access-key prefix and
+  its alphabet, whatever the name or the file. It is **not** for a value whose
+  shape no rule knows: the keyed gate judges names.
+
+The scanner runs in three places, each running the one recorded program
+(`tests/integration/test_gate_scope.py` holds all three to config):
+
+| Where | Command | What it judges |
+|-------|---------|----------------|
+| every commit | the `.pre-commit-config.yaml` hook `secret scan (staged, or every commit when nothing is staged)`: `python3 scripts/scan_secrets.py --staged-or-history` | the staged diff, in the index git hands the hook (`GIT_INDEX_FILE`, so `git commit -a` is judged too); under `pre-commit run --all-files`, which stages nothing, every commit `secrets.scanner.history_log_opts` reaches |
+| `make verify` | `make secret-scan`: `scripts/scan_secrets.py --history` | every commit `secrets.scanner.history_log_opts` (`--all`) reaches |
+| CI | `make secrets-install`, then `make secret-scan`, before `make test` | the same, over the full-history checkout |
+
+The adapter fixes the scanner's flags in code, because each one closes a way
+past it: `--redact`, so no report holds a value; `--ignore-gitleaks-allow`,
+so an inline allow comment in the file under judgement excuses nothing; an
+empty ignore directory and a rules file that only extends the default rules,
+so a file in the tree cannot change what is judged; and a finding status of
+`secrets.scanner.leak_exit_code` with a JSON report, so the scanner's own
+crash cannot read as a clean scan or as a finding. A scan beside a file named in
+`secrets.scanner.refused_files` (the scanner's own config and ignore file) is
+exit 14 before the scanner runs. Every scan runs the recorded program only,
+never one found on PATH: `make secrets-install` records its path, rev and
+sha256 in the git-ignored `secrets.scanner.record_file`, and no record,
+another rev, a path that is gone or a changed digest is exit 11 naming
+`make secrets-install`, never a skip.
+
+**Install.** `make secrets-install` runs `scripts/install_scanner.py`, which
+needs no Go toolchain and no build. It picks this platform's entry in
+`secrets.scanner.release_assets` (the key is the lowercased
+`<system>-<machine>`, such as `linux-x86_64`), fetches that file name joined to
+`secrets.scanner.release_url`, and installs the archive's one program under
+`secrets.scanner.install_root`, a per-user directory outside the checkout, only
+when the archive's sha256 is the pinned one; the pins are copied from the
+vendor's checksums file for `secrets.scanner.rev`. The archive stays beside the
+program, so a second run proves the program from bytes whose sha256 is the
+pin: it fetches nothing and rewrites nothing only when the kept archive's
+sha256 is the pinned one and the program is that archive's member, byte for
+byte, and otherwise installs again (`tests/unit/scripts/test_install_scanner.py`).
+A `secrets.scanner.rev` or `secrets.scanner.name` that is not one path part,
+and a program path a link leads into the checkout, are exit 14 before any
+fetch; a local file the installer cannot read or write is exit 2 naming it.
+An unlisted platform is exit 14 naming the platforms the map lists; a sha256
+that differs is exit 1 and installs nothing. A host that cannot reach the
+vendor points `secrets.scanner.release_url` at a mirror holding the same files
+(an https URL, or `file:///` for a directory the host already holds); the
+sha256 check does not change.
+
+**Exclusions.** A fake credential kept on purpose, such as a test fixture, is
+a `secrets.scanner.exclusions` entry: one exact repo-relative path mapped to
+one rule id and a non-empty reason. A glob, a `..` part or an absolute path is
+refused (exit 14), and an entry the history scan did not use is exit 14, so a
+stale one cannot sit there waiting for a real value. An entry excuses every
+finding of that rule in that file, a later real one included: keep fixtures
+in a file of their own.
+
+**Exit codes.** 0: clean, or every finding excused. 1: a finding, one
+`file:line rule` line each (a history finding with its commit after it), and
+nothing else, so 1 always means "rotate or excuse a value". 2: a git command
+that ran and failed, or a bad command line. 11: no scanner, no matching
+record, or a scanner whose status and report disagree, so it gave no verdict.
+13: no repository, no commit, `git log` options that reach no commit, or a
+`--staged` scan of a stage that adds or changes no file, because a scan over
+zero files or commits proves nothing. 14: a config fault, an unused exclusion
+or a scanner name with no adapter included. `docs/guides/limits-and-troubleshooting.md` gives each script's
+codes and each message's fix.
+
+**What each layer does not catch.** Each row but the one marked "not tried"
+and the two marked "unit-tested" was tried in a generated project against the
+real scanner (gitleaks v8.30.1), and is caught, refused, or not caught and
+accepted; the two are tried by `tests/unit/scripts/test_install_scanner.py`
+against a fixture archive:
+
+| Way past | Outcome |
+|----------|---------|
+| `git commit --no-verify`, or `SKIP=secret-scan` | the staged hook does not run; `make secret-scan` in `make verify` and in CI is red on the commit |
+| `git commit -a` of an edited tracked file | caught: the hook judges the index git hands it |
+| an inline `gitleaks:allow` comment | caught: `--ignore-gitleaks-allow` |
+| a `.gitleaksignore` or `.gitleaks.toml` in the tree | refused, exit 14, before the scanner runs |
+| an access key base64-encoded in a source file | caught by the scanner's decoding |
+| an access key split across two string literals | not caught: no rule sees the joined value |
+| a weak password under a name no secret row declares (`db_password = "<value>"`) | not caught: no rule knows its shape and no secret row its name |
+| an access key under a non-secret JSON key | caught by the scanner; the keyed gate does not see it |
+| a secret name with a value in a `.env.production` added with `git add -f` | caught by the keyed gate |
+| an access key in a file the scanner's default allowlist skips (`package-lock.json`, `go.sum`, `*.svg`, `*.pdf`, under `node_modules/`) | not caught |
+| an exclusion naming a file and rule | excuses every later finding of that rule in that file |
+| a program named like the scanner, first on PATH, that writes an empty report | caught: no scan runs a program from PATH, and `make secrets-install` installs only the archive whose sha256 config pins |
+| the record file edited by hand to name another program | not caught: the record is git-ignored and per machine, so it proves the program has not changed since it was recorded, not who recorded it; CI installs its own |
+| the installed program swapped, with a note beside it forged to match | unit-tested, caught at the next `make secrets-install`: it proves the program from the kept archive, whose sha256 must be the config pin, and installs again |
+| a user who can write `secrets.scanner.install_root` (or the record) swaps the program after the install | unit-tested, not caught until `make secrets-install` runs again: a scan checks the program against the record's sha256, not against the archive, so whoever can write both runs their own program; the install root is per user for that reason, and CI installs its own |
+| a commit pushed with CI skipped (`[skip ci]`) | not tried, because it is the CI provider's behaviour: CI does not run on that commit, and `make verify` on any clone, and the next CI run, scan it |
+| a value already pushed | the history scan is red, and the value stays exposed: rotate it (`docs/guides/limits-and-troubleshooting.md`, "A credential was committed") |
+
+The keyed gate also cannot see a value already in history, which is the
+history scan's, or a file outside both basename patterns.
+
+**Cost.** The first `make secrets-install` on a machine fetches one release
+archive of a few megabytes and installs one program; later runs with the same
+pins fetch nothing. The history scan of a project's own history takes seconds. The scanner
+is not in the catalogue table above, and `make check-all` does not run it,
+because it needs the recorded build, which a fresh clone does not have.
+
+**Run.** `make secrets-install` · `make secret-scan` · `pytest tests/integration/test_committed_secrets_gate.py tests/integration/test_secret_scan.py`
+
+---
+
+### 16. Dependency audit and accepted risks — `scripts/audit_dependencies.py`
+
+**Purpose.** `npm audit` reports every advisory against an app's locked
+dependency tree, and some stay open for a reason: the only fix is a breaking
+downgrade, or the vulnerable code never sees outside input. A reason kept in a
+note expires silently, and a fixed advisory leaves the note behind.
+config/project.json `dependency_audit.accepted` is where the reason lives, and
+`make fe-audit` judges every app's audit against it on every run. It runs
+`npm audit --json` in each app the Makefile's `FE_APPS` names, under the
+allowlisted child environment and `dependency_audit.timeout_seconds`, and it
+fails, listing every failure before one closing line, on four things:
+
+- a finding at or above `dependency_audit.fail_at` (`high` by default, so a
+  critical or a high) that no row names with the same advisory id and the
+  same package;
+- a row whose `review_by` day has passed, judged on the date
+  `scripts/run_date.py` `today` reads (the gate run's date when it is set,
+  else the clock);
+- a row whose `review_by` is more than `dependency_audit.max_review_days`
+  (90 by default) days after that date: a parked acceptance, renewed rather
+  than set far out;
+- a row whose advisory and package the app's audit no longer reports, or
+  whose app is not one the run audits: a stale acceptance, removed rather than
+  kept.
+
+A moderate or low finding no row covers is listed on stdout and does not
+fail. That is the rule the frontend audit's queue rows already follow: a
+weaker finding is tracked as owned work with its own row, not as a red gate,
+and `dependency_audit.fail_at` lowers the floor for a project that wants it
+red. A covered finding is listed with its reason and day.
+
+**How to accept a risk.** Run `make fe-audit`, take the advisory id and the
+package from the failing line, and add a row under the app's directory name:
+
+```json
+"dependency_audit": {
+  "accepted": {
+    "astro": {
+      "GHSA-rj75-hqrm-r3gf": {
+        "package": "postcss-selector-parser",
+        "reason": "the only fix is a breaking downgrade; the parser reads the project's own stylesheets",
+        "review_by": "2027-01-21"
+      }
+    }
+  }
+}
+```
+
+The reason says why the finding stays open, in terms a reviewer can check.
+`review_by` is the last day the acceptance holds; from the next day the row
+fails as expired. To keep it, look again and write a new date; to drop it,
+fix the package and delete the row, which the stale rule otherwise forces.
+The date may be at most `dependency_audit.max_review_days` days after the
+run's date: exactly that many passes, one more fails, so keel's own row,
+written 90 days out, passes the default cap on the day it was written. The
+loader refuses a row that is not exactly `package`, `reason` and `review_by`,
+an id not written `GHSA-xxxx-xxxx-xxxx`, a blank reason and a date not
+written `YYYY-MM-DD`, with exit 14.
+
+A generated astro project inherits keel's accepted row and its `review_by`
+date, so on or after that day the project's own `make fe-audit` fails until
+its owner renews the row or fixes the advisory; that is intended, because an
+acceptance is a per-owner decision.
+
+**What it does not prove.** It judges the advisories the registry knows on the
+day it runs, so a pass today can fail tomorrow with no change in the tree; that
+is why `make verify` does not run it. It judges `npm audit`'s own reading of
+the lockfile and does not inspect `node_modules`. It reads a finding's
+severity from the report and never weighs whether the vulnerable code is
+reached; the reason is the human's claim, not a proof. It refuses a report it
+cannot trust rather than pass it: one that is not JSON or not `npm audit
+--json` version 2, a `via` item that is neither an advisory nor the name of
+another entry, `metadata.vulnerabilities` counts that disagree with the
+entries, and a `metadata.dependencies.total` of 0 or none while the app's
+`package.json` declares a dependency, which is what an empty or root-only
+lockfile audits as. A `package.json` declares one when any of `dependencies`,
+`devDependencies` or `optionalDependencies` is non-empty, when
+`peerDependencies` names a peer that `peerDependenciesMeta` does not mark
+`optional: true`, or when `workspaces` names a package glob, as a list or as
+an object's `packages` list. When `workspaces` names one, the refusal's next
+step names a pattern that matches no directory beside `make fe-install`, since
+either leaves the report empty. Such a report is exit 2 from a saved `--report` file and
+exit 11 from a run, as is npm exiting 1 with no finding, and npm that cannot
+start, overruns the timeout, exits other than 0 or 1 or answers an `error`
+object is exit 11; none of these is a pass. An exit 11 line carries npm's own
+diagnostic: the `error` object's `message` or `summary`, else the top-level
+`message` npm 11 writes, with `error` left blank, when the registry cannot be
+reached or refuses the request (a 401 adds `statusCode`, `uri` and `headers`
+beside it), else npm's last stderr line other than its `A complete log of
+this run can be found in:` pointer. That diagnostic is first cut to
+`dependency_audit.max_shown_chars` characters (500 by default); the word the
+cut lands in is dropped, because a token's fragment can be too short for the
+last rule below, and the line ends `<cut to N characters>`. The next step is
+chosen from the whole diagnostic, not the cut one. A registry or proxy writes
+this text, so every redaction pattern bounds a character run unless a literal
+fixes where it starts or it is the whole pattern;
+`tests/unit/scripts/test_audit_dependencies.py` fails when redacting a
+16 000-character line takes a second, which the unbounded key rule took nine
+times over, and so does a 50 000-character one such as `token` repeated,
+which took four seconds while each glued key opened a clause that read to
+the line's end. A key followed by a letter or digit opens no clause, and
+that is what keeps such a line fast. A clause word is also read at most 300
+characters at a time, so its runs are bounded as every other pattern's are;
+`tests/unit/scripts/test_audit_dependencies.py` fails when that cap is
+raised. A longer word is judged in 300-character parts, so a part after the
+first shows when it is a vocabulary word or up to three marks, and a part
+that is a secret word, `Bearer` or `Basic` opens its own clause, as one after
+a space does, a scheme name's realm included. So `password` then 300 `x` and
+`required` reads `password <hidden>required`, with `token` in place of
+`required` it reads `password <hidden>token`, and with `Basic realm="<value>"`
+it reads `password <hidden>Basic realm="<value>"`, the realm kept as the
+scheme rule below keeps one. The line is redacted by structure, not by a list
+of token shapes, because a list leaks every shape it does not name; each rule
+rewrites only its own span, so the cause (`ENOTFOUND`, `E401`, `Unable to
+authenticate`) stays readable.
+
+- **A URL** keeps its scheme, host and port, a bracketed IPv6 host included,
+  and loses its userinfo: everything before the authority's last `@`, so a
+  raw `@` in a password shows no part of it. A port is at most five digits,
+  and whatever follows the host and port, a longer number included, becomes
+  `<path hidden>` unless it opens with a comma or semicolon, which end the
+  URL. The path runs up to a space, quote, `<` or `>`, so a query or a token
+  glued on past a `)` goes with it: npm masks only a userinfo password, and a
+  registry token can sit in the userinfo or the path. A URL's scheme is one
+  npm reaches: `http` and `https` (npm-registry-fetch), `socks`, `socks4`,
+  `socks4a`, `socks5` and `socks5h` (socks-proxy-agent), `git`, `git+http`,
+  `git+https`, `git+ssh`, `git+file` and `file` (npm-package-arg) and `ssh`
+  (hosted-git-info), listed in `_NPM_SCHEMES`. Text glued before a scheme is
+  no part of it. After any other `://` the userinfo and path are hidden the
+  same way and the name before it stays.
+- **An `Authorization`, `Bearer` or `Basic` scheme** keeps its name and its
+  `realm="..."` and loses its value. `Bearer` and `Basic` are then keys as a
+  secret word is, so the words after the hidden value are judged by the next
+  rule: `Bearer <value> <value>` shows neither. A `realm=` parameter right
+  after `Bearer` or `Basic`, quoted or not and up to 256 characters, is kept
+  as written, so npm-registry-fetch's `Unable to authenticate, need: Basic
+  realm="Sonatype Nexus Repository Manager"` reads in full, and the words
+  after it are judged. An unquoted realm longer than 256 characters shows its
+  first 256 and the rest is judged as a word glued to it, so a realm of
+  letters reads its first 256 and then `<hidden>`. A quoted one whose closing
+  quote lies past 256 characters is read as an empty unquoted realm: `realm=`
+  is kept and the clause after it is judged, so a quoted word there is hidden
+  to its closing quote (`realm=<hidden>`) and a secret word opening it starts
+  its own clause (`realm="password <hidden>`). Inside a kept realm no secret
+  word is read, in prose, after `:` or after `=`: `realm="password <value>"`,
+  `realm="password: <value>"` and `realm="password=<value>"` show the value.
+  Only the last rule below reaches inside a kept realm, so a run of 20 or more
+  token characters there that mixes letters and digits is hidden, and an
+  unquoted realm of that shape longer than 256 characters is hidden whole
+  (`Basic <hidden><hidden>`).
+- **A secret word** (`auth`, `token`, `password`, `passwd`, `secret`, `key`,
+  `credential` or `cookie`, in any case, inside a longer key too) hides the
+  value after it, by how the value is stated. After `=` or `:`, up to two
+  linking words before it allowed, the value is an assignment and is hidden
+  whatever it is: a value another rule already hid, or a scheme name with
+  its `realm=` parameter, is kept, and the rest of the value is still hidden
+  (`auth=<hidden> <value>` reads `auth=<hidden>`). It runs to the end of the
+  line or to the next `name=` after
+  a space, through any quote, comma, `;` or `name:` inside it, because a
+  passphrase has spaces and any of those can sit in one; a `name=` after `; `
+  or `, ` is a cookie's next pair and is hidden with it, and a quoted value is
+  hidden at least to its closing quote. After whitespace or any mark
+  (`password,`, `password's`, `[token]:`, `(password)`, `password/`, a dash)
+  the secret word is prose. The clause after it runs to the end of its
+  sentence or of the line. A sentence ends at `!`, `?` or a period, with any
+  closing quote or bracket, when the next word opens with a capital or the
+  line ends; a period after a single letter (`e.g.`, `i.e.`, `a.m.`) and a
+  word of marks alone end none. The clause is read word by word against a closed
+  vocabulary in `scripts/audit_dependencies_data.py`: `LINKING_WORDS`
+  (`is`, `was`, `set`, `to`, `for`, `the`, `not`, ...) and `CAUSE_WORDS`
+  (`required`, `expired`, `invalid`, `incorrect`, `missing`, `denied`,
+  `self-signed`, `forbidden`, ...), each cause word mapped to the npm or
+  Node.js message it was read from, which holds it (the unit test checks
+  that). The cause words include the HTTP
+  methods `GET`, `HEAD`, `POST`, `PUT`, `PATCH` and `DELETE`, because
+  npm-registry-fetch writes an HTTP error as `status statusText - METHOD uri`
+  and the secret word `auth` inside `Unauthorized` opens a clause there, so
+  `401 Unauthorized - POST <url>` keeps its method. A word in the vocabulary, matched
+  without case and without the punctuation around it, is kept, so
+  `password required`, `PASSWORD REQUIRED` and `the token is invalid` read
+  as written. A word of three marks or fewer, such as npm-registry-fetch's
+  ` - ` separator, is kept too, and so is a word that starts with a URL the
+  first rule wrote. That word ends where the URL does: at a space, quote,
+  `<` or `>`, or at a comma or semicolon right after its host and port, and
+  up to three marks after it stay with it. So text glued before the URL, or
+  after that comma or semicolon (`https://host:8080,<value>`), is a word of
+  its own and is judged as any word is. The URL's host is kept only when it
+  is a named host: a dotted name whose last label is letters, an IPv4
+  address or a bracketed IPv6 address. Any other host there, a single label
+  such as `localhost` included, is `<hidden>`, so `password https://<value>`
+  reads `password https://<hidden>`.
+  Every other word is hidden, a run of them as one `<hidden>`, so
+  `the password was set to <value>` and `the password for bob is <value>`
+  show neither name nor value. A quoted word is a value whatever it says and
+  is hidden to its closing quote, and another secret word, `Bearer` or
+  `Basic` starts its own clause. A `<hidden>` another rule wrote is kept and
+  the clause goes on after it, so `password <hidden> and <value>` shows no
+  value. The clause judges at most `CLAUSE_WORDS` (16) words one at a time,
+  three more than npm's longest such clause, and hides the rest of a longer
+  sentence whole. A quoted value with no closing quote, which is what the cut
+  leaves when it lands inside one, is hidden from its quote to the end of the
+  line. The costs:
+  - A cause word the vocabulary lacks is hidden, so a new npm message after a
+    secret word reads less well until its word is added.
+  - A password that is a vocabulary word is shown.
+  - A secret of three marks or fewer is shown.
+  - A value written as the `realm=` parameter right after `Bearer` or
+    `Basic` is shown, as the registry's realm is.
+  - A value written as a URL's named host after a secret word
+    (`password https://<value>.example`) is shown, and a single-label
+    registry host after one (`token for http://localhost:4873/`) is hidden.
+  - A value that opens with a capital after a real sentence end is read as
+    the next sentence and is shown.
+  - A value joined by `-`, `.`, `_` or nothing to a key word (`auth`,
+    `token`, `password`, `passwd`, `secret`, `key`, `credential`, `cookie`,
+    `Bearer`, `Basic` or `Authorization`), as in `password-<value>` and
+    `Bearer<value>`, reads as part of the key's name and is shown, unless the
+    last rule hides the joined run.
+  - A secret word inside a longer word (`monkey`, `Unauthorized`, `Basically`) opens a
+    clause, so the words after it are hidden unless the vocabulary holds them.
+  - Cause text after an assignment on the same line is hidden with its value.
+
+  The next step is chosen from the raw text, so the advice is the same either
+  way.
+- **A scheme-less userinfo**, `user:pass@` or a bare `user@` before a
+  host as the next bullet defines one, a bracketed IPv6 host included
+  (`<value>@[::1]:4873/x`), loses everything before its last `@`.
+- **A host with no scheme**, as a `.npmrc` key or a fetch line writes one,
+  loses its path as a URL does. It is a dotted name whose last label is
+  letters, an IPv4 address, a bracketed IPv6 address with its zone id if it
+  has one, or any name with a port, at the start of a word or
+  after `//` or a userinfo's `@`. A file path whose first part has no dot,
+  such as `src/frontend/astro/package-lock.json`, and a host with nothing
+  after its `/` are kept.
+- **Last, any remaining run of 20 or more token characters** that mixes
+  letters and digits is `<hidden>`: that catches a bare token of any shape,
+  and it also hides an integrity hash or a timestamped log name, a cost the
+  script takes to fail closed. A URL's scheme, one of npm's, and its port
+  stay.
+
+A host is judged as one run where one sits: a URL's host with any `+`, `=` or
+`%`-escape in it, the host a scheme-less path was hidden after, and the
+operand after `ENOTFOUND` or `getaddrinfo` up to a space, quote, comma,
+semicolon, `<` or `>`, since a token split at a symbol has pieces too short
+for the last rule. The host stays whole when it is a DNS name, two or more
+dot-separated labels with at most one trailing dot, or one label, where every
+label is letters, digits and hyphens, is no UUID (npm's legacy token shape),
+and whose parts that are no word, joined by their hyphens and taken
+together, are no run this rule would hide. A word part is two or more
+letters, one outside a to f, so a fragment of a hex token is no word; a word
+excuses only itself, so a token behind or between word parts, such as a
+vendor's token prefix and then random characters cut by hyphens, is
+`<hidden>` with the whole host. One run shape
+is a name's and stays: one word and then digits and hyphens only, which turns
+from letters to digits once, where a random token's characters turn many
+times. So `my-domain-111122223333.d.codeartifact.invalid` stays through its
+word parts, `acme2024-111122223333.d.codeartifact.invalid` and a dotless
+`nexus3` or `artifactory2` stay as a word and then a number, and a mixed run
+that turns back to letters, opens with digits or opens with one letter is
+`<hidden>`. The cost of that line: a secret that is a word and then a long
+number is shown when it stands as a host; in prose the last rule still hides
+it. A bracketed address stays, but a zone id longer than 15 characters once a
+leading `%25` escape is dropped, which no Linux interface name can be, is
+`%<hidden>`, whatever its length, and the host before it stays; no other
+`%`-escape is decoded, so a raw `%A1A1...` is judged as written. `%eth0`
+stays. Any other host that mixes letters and digits is
+`<hidden>` whole; one that mixes in no digit, such as `localhost`, stays.
+
+The next step follows the cause: npm's `ERR_INVALID_URL` or `Invalid URL`,
+which it writes before any request when the registry setting is no URL, says
+to check the registry URL in `.npmrc` or npm config is a full `http://` or
+`https://` URL; else a 401 or 403 status, `E401`, `E403` or "authenticate"
+says to check the registry credentials in `.npmrc` (values not shown); else
+`ENOTFOUND`, `ECONNREFUSED` or `ETIMEDOUT` says to check the registry is
+reachable.
+npm runs with `--include=dev --include=optional --include=peer`, which npm
+lets win over a user or project `.npmrc` `omit=`; an `.npmrc` can still change
+the registry it asks, and the audit trusts that registry's answer. It writes
+nothing in the tree; npm writes its own per-user log and cache.
+
+**Cost.** One registry request per app, seconds each. The script is not in the
+catalogue table above, and `make check-all` does not run it, because it reads
+the network. `tests/unit/scripts/test_audit_dependencies.py` judges saved
+reports through `--report NAME=FILE` and never runs npm.
+
+**Run.** `make fe-audit` · `python3 scripts/audit_dependencies.py src/frontend/astro --report astro=audit.json` · `pytest tests/unit/scripts/test_audit_dependencies.py`
+
+---
+
+## Playbook copies
+
+`playbooks/` holds byte-exact copies of vault playbooks. Nothing in the project
+edits them: `scripts/playbook_copies.py sync` writes them and the lock
+`playbooks/playbooks.lock.json`, and `check` compares them with it.
+
+- **Pin.** A project pins a playbook in `config/project.json`
+  `playbook_copies.pins`, by id, with the vault digest and the file names to
+  copy. `copies_dir` and `lock` name where copies and lock live.
+- **Sync.** `make sync-playbook-copies VAULT=<vault checkout> PLAYBOOK=<id>` is
+  a `[write]` target with no default for either variable. It copies only the
+  pinned files, refuses a vault file that is not the pinned bytes before it
+  writes any, and a second run with the copies right changes no byte.
+- **Check.** `make check-playbook-copies` is `[local]`, reads no vault and
+  fails when a recorded file differs, is missing or is not pinned, and when no
+  pin is configured at all. `make check-all` does not run it yet: the target
+  joins `check-all` with the first pinned playbook, because a project that has
+  not pinned one is red under it; a project that keeps no copies then removes
+  the target from its own `check-all`.
+- **What a recorded copy is excused from.** The skip is keyed to the lock's
+  records, never to the `playbooks/` prefix. The exit-code gate, the
+  import-layer gate, `restamp_docs` and `stamp_docs` leave a recorded file
+  alone, because rewriting it would break the byte-exact contract. Every other
+  gate still reads it, `check_X` (a child process gets an allowlisted
+  environment) included, and a file under `playbooks/` the lock does not record
+  is judged like any other file. A lock that cannot be read refuses the
+  rewriters and the two gates rather than skipping nothing.
+- **The roster.** `playbooks/README.md` lists its members for check_S. After
+  the first sync the lock and each copy folder are members, so the README gains
+  a row for each in the same change.
 
 ## How the hooks are wired
 
 ### Pre-commit (event trigger)
 
 `.pre-commit-config.yaml` runs the fast, dependency-light checks on every
-commit (each hook is a thin trigger that calls a `scripts/` doer):
+commit at the `pre-commit` stage.
+The `commit-subject` hook judges the message at the `commit-msg` stage.
+Each local hook is a thin trigger that calls a `scripts/` doer:
 
 | Hook id | Calls |
 |---------|-------|
+| `commit-subject` | `python3 scripts/commit_subject.py --message-file`, with the message path appended by pre-commit at `commit-msg` |
 | `structure` | `python3 scripts/check_structure.py` |
 | `openapi` | `python3 api/rest_fastapi/export_openapi.py --check` (skips if FastAPI absent) |
 | `aad-schema` | `python3 scripts/agent_surface/generate_aad_schema.py --check` (skips if pydantic absent) |
 | `cdmon` | `python3 scripts/cdmon_sync.py --check` (a stated skip until cdmon and its config exist) |
 | `doc-review` | `python3 scripts/jobs/review_docs.py --strict` (stale stamps fail; mentions advisory; no git is a stated skip) |
 | `eslint` / `ruff` / `ruff-format` | frontend lint + Python lint + Python formatting |
+| `secret-scan` | `python3 scripts/scan_secrets.py --staged-or-history`, running the recorded scanner over the index the commit would carry, or over every commit when `pre-commit run --all-files` stages nothing; pre-commit skips it when a commit adds or changes no file (section 15), and it is exit 11 until `make secrets-install` has run |
 
-Enable once: `pip install pre-commit && pre-commit install`.
+Enable once: `pip install -e ".[dev]" && pre-commit install` installs both hook types, then `make secrets-install` records the scanner.
+A checkout with hooks installed before the subject hook re-runs `pre-commit install` once.
+`default_stages: [pre-commit]` keeps the other hooks off the message stage.
+The subject hook exempts a merge when `MERGE_HEAD` is beside the message file.
+It also exempts subjects starting `fixup! `, `squash! ` or `amend! ` so autosquash commits can reach rebase.
+The history gate still judges any autosquash commit that lands unsquashed.
+A `Revert "…"` subject needs a declared type like any other subject.
 
 ### CI (event trigger)
 
-`.github/workflows/ci.yml` runs under Python 3.11 and Node 22:
+Every GitHub workflow, including those copied into generated projects, uses
+setup-python with `cache: pip` and `cache-dependency-path: pyproject.toml`
+for its editable install.
+The cache stores pip downloads only: the install line still runs on every job,
+a cache hit included.
+`tests/integration/test_pip_cache_gate.py` derives all workflow files through
+the YAML reader in `tests/integration/test_toolchain_gate.py` and fails a
+setup-python step without pip caching, an absent or unread cache input, an
+unkeyed install input, a conditional install, or zero setup-python steps.
+If an install adds requirements or constraints files, include every file it
+reads in `cache-dependency-path` as well.
+Caching changes no gate step: `tests/integration/test_ci_pipeline_gate.py`
+fails a workflow that drops or reorders a configured step.
 
-```yaml
-- run: make check-all   # structure, python floor, corpus, openapi, aad, cdmon
-- run: make lint
-- run: make typecheck
-- run: make test
-- run: make trace       # every requirement is named by a test or a documented gap
-- run: make eval        # replay every eval suite; no network, no credential
-```
+config/project.json `ci_pipeline.steps` is the one list of what CI runs: the
+editable install, `make secrets-install`, `make secret-scan`,
+`make fe-install`, `make check-all`, `make lint`, `make typecheck`,
+`make site-data`, `make test`, `make trace`, `make eval`,
+`make fe-browsers`, `make test-fe` and `make test-sh`, in that order. A step
+is a shell line, `run`, and an optional `env` map; `make test` declares
+`KEEL_REQUIRED_EXTRAS`, so a surface the install brought cannot skip.
+
+Each file `ci_pipeline.adapters` names runs that list for one CI service:
+`.github/workflows/ci.yml` for GitHub, `.gitlab-ci.yml` for GitLab. The copier
+answer `ci_pipeline` (`github`, `gitlab` or `both`) picks which ship, and keel
+itself ships GitHub's, with GitLab's as the `.gitlab-ci.yml.jinja` twin. The
+adapters are written by hand, not generated.
+`tests/integration/test_ci_pipeline_gate.py` holds each one to the list
+through `tests/ci_adapters.py`, and fails an adapter that drops, adds,
+reorders or changes a step or its env, and an empty list.
+
+The GitLab judge guards whether keel's `test` job runs and exactly what it
+runs, never where it runs or what else the project runs. It compares with
+keel's file the `test` job, the top-level keys GitLab applies to every job
+(`after_script`, `before_script`, `cache`, `default`, `image`, `include`,
+`services`, `variables`, `workflow`), and any other top-level key the `test`
+job reads through a YAML anchor or merge, `extends` or `!reference`; every
+other top-level key, `stages` or a job or hidden job only the project's own
+jobs read, is the project's own and is not compared. In the `test` job,
+`interruptible`, `retry`, `stage`, `tags` and `timeout` may be set, `image`
+may take the long form `{name: ...}` naming the same image, and every other
+key, `rules`, `when`, `needs`, `allow_failure`, `variables` and `script` among
+them, is compared. A variable compares as GitLab reads it: a number is its
+string, so `GIT_DEPTH: 0` equals `"0"`.
+
+The first line of each adapter keel writes is its marker,
+`ci_pipeline.marker` filled with the adapter's name (`# keel-adapter: github`,
+`# keel-adapter: gitlab`). The gate fails an adapter keel ships without it.
+A `copier update` whose answer declines an adapter removes the file only when
+that line is in it, so a CI file a project wrote itself is kept
+(`docs/guides/generate-and-upgrade.md` lists the migration).
+
+`ci.yml` runs under the Python and the Node major config/project.json
+`toolchain.python` and `toolchain.node_major` name, which its `toolchain` step
+prints for setup-python and setup-node (section 14).
+
+GitLab has no setup step, so `.gitlab-ci.yml` names an image that must carry
+both toolchains: `ci_pipeline.gitlab_image` filled from `toolchain`, which the
+gate compares with the file's `image:` line. Keel has verified no public image
+that carries both, so the default names a host under `.invalid`, which never
+resolves, and the job cannot pull until the owner points the key, and the
+file's `image:` line, at an image that does. The file sets the GitLab variable
+`GIT_DEPTH` to `"0"`, for the same reason `ci.yml` checks out with
+`fetch-depth: 0`: copier resolves a template by git ref, and a shallow clone
+carries no tags. The gate fails any other value. Keel has not run the GitLab
+adapter on a GitLab runner.
 
 ### Scheduled (time trigger)
 
@@ -845,10 +1826,35 @@ does.
 `make verify` leaves one file saying what it judged: which gate ran, on which
 commit, with what result. Something outside the repository, such as
 project-jarvis, can read that file instead of scraping a log. The verify
-recipe runs `scripts/gate_evidence.py`, which runs each goal (`check-all`,
-`lint`, `typecheck`, `test`, `trace`, `eval`, `test-fe`) as its own make, in order. The writer then
+recipe runs `scripts/gate_evidence.py`, which runs each goal (`preflight`, `check-all`,
+`secret-scan`, `lint`, `typecheck`, `test`, `trace`, `eval`, `test-fe`, `test-sh`) as its own make, in order. The writer then
 writes the record to `<evidence.dir>/<gate>.json`: `.evidence/verify.json`,
 with config/project.json `evidence.dir` = `.evidence`.
+
+`make preflight` refuses missing local installs before those goals run. Its
+frontend guard is shared with `make test-fe-unit`, `make test-fe-e2e` and
+`make fe-browsers`: each app must have `node_modules/.package-lock.json`,
+the marker npm writes at the end of an install. A directory without that
+marker is missing or incomplete, and the refusal names the app and
+`make fe-install`. If Node times out, preflight names the limit in seconds
+without the probe command; if Node cannot start, it names the exception.
+Both advise checking `node` on `PATH`. If the browser
+probe exits nonzero or returns empty output, preflight names
+`scripts/preflight.py` `_BROWSER_PATH`, the installed Playwright version
+(or says it is unreadable), and the first stderr line starting with an error
+class and colon (optionally a ` [CODE]` before the colon) or `error:` in any
+case, else the first non-blank line.
+The [browser registry probe limits](limits-and-troubleshooting.md#browser-registry-probe-limits)
+section documents the keys, types, bounds, defaults, effects, configuration
+refusal code and stderr cut rules.
+Only these probe refusals advise updating the probe or setting
+`layers.frontend.journey.browser_executable` to an installed browser.
+
+In `tests/integration/test_gate_scope.py`,
+`test_every_frontend_app_wires_both_suites` checks each frontend app the
+Makefile's `FE_APPS` glob (`src/frontend/*/package.json`) finds for a
+`playwright.config.ts` containing `journey` and a property access for every
+declared `layers.frontend.journey` key not starting with `_`.
 
 **What it holds.** `config/evidence/gate-record.schema.json` (config/project.json
 `evidence.schema`) defines every field and describes each one, and
@@ -860,7 +1866,7 @@ it.
 | `schema`, `schema_version` | The schema the record follows, and its version. The schema's `schema_version.const` is the version's only owner. |
 | `gate` | The gate's name, as `--gate` gave it. |
 | `result`, `reasons` | `pass` exactly when the writer exits 0. A `fail` lists its reasons from a closed vocabulary: `target-failed`, `zero-targets`, `no-test-report`, `zero-tests`, `tests-failed`, `tree-changed`, `checks-unavailable`, `incomplete`, `writer-error`. |
-| `source` | `commit` (HEAD's sha), `dirty` (git listed any path before the goals ran), `tree_digest` (a sha256 over what git listed, each path's status and content, from `scripts/git_tree.py`), and `tree_changed` (what git lists differed after the goals). |
+| `source` | `commit` names HEAD's sha. `dirty` says whether git listed any path before the goals ran. `tree_digest` is the sha256 from `scripts/git_tree.py` over HEAD's commit and branch, the index entries of paths `git status` lists, their status, working content and mode, and nested repository identity. `tree_changed` says whether that snapshot differed after the goals. |
 | `targets` | Each goal in run order, with `result` (`pass`, `fail` or `not-run`), its `returncode` and its test counts. |
 | `tests` | `passed`, `failed`, `skipped` and `errors`, summed from pytest's own junit report, each test case counted once. A goal that writes no junit report, such as `trace`, `eval` or `test-fe`, adds no counts: its exit code alone sets its `result`. |
 | `checks` | Every `scripts/check_structure.py` check letter, and each project check that reported, with its sorted errors and warnings, the repository root stripped from each message. |
@@ -935,9 +1941,10 @@ An unknown value is `null`, never `0`. Outside git, `commit`, `dirty` and
 the ledger across runs and repositories is a consumer's, such as
 project-jarvis, which ingests the record
 (`docs/adr/keel/K-0017-gate-evidence-record.md`). It is unsigned and sits in a writable directory, so it is evidence, not
-attestation (`docs/guides/limits-and-troubleshooting.md`). CI runs `check-all`, `lint`,
-`typecheck`, `test`, `trace` and `eval` as separate steps and never `test-fe`
-(`.github/workflows/ci.yml`), so CI writes no record and runs no frontend suite.
+attestation (`docs/guides/limits-and-troubleshooting.md`). CI runs `secrets-install`,
+`secret-scan`, `check-all`, `lint`, `typecheck`, `test`, `trace`, `eval`,
+`test-fe` and `test-sh` as separate steps (`.github/workflows/ci.yml`), so CI writes no
+record.
 
 **How a consumer reads it.**
 
@@ -1154,8 +2161,16 @@ gate finds on the real update resolved both ways (git's own `merge-file
 - 2: a usage error, a refusal (DEST is not a keel project), a template render
   error (DEST's answers included, when one has the wrong type), a failed
   `copier update` of the scratch copy (copier's last lines, the scratch path
-  shown as `<scratch>`) other than a migration refusing over conflicts the
-  update leaves, or a missing `template` extra.
+  shown as `<scratch>`) other than a migration the real update stops at too,
+  or a missing `template` extra. A migration stops the real update too when
+  it refuses over files the update leaves conflicted, or when copier names it
+  as the failed task (with `--finish-with`, which only a migration passes) and
+  what it prints holds verbatim the message of a letter error the audit
+  reports as owed (the
+  first migration runs the project's `child_env`, so a project that lists
+  `GIT_DIR` in `child_env.names` stops there). The audit names that
+  migration under not checked with the command that finishes the update, and
+  exits 0 or 1 on its findings.
 
 DEST is a keel project when every one of these holds:
 - it is a directory, and not this checkout;

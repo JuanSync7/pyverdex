@@ -5,7 +5,9 @@ layer: n/a
 summary: The pure half of the copier migration that keeps a project green when `copier update` brings `layers.app` to a project that had deleted its composition root. `settle` rewrites config/project.json as text, so every byte it does not mean to change stays: `layers.app` becomes null, each smoke marker is declared in `make_targets.empty_test_selections` and each run target added to `make_targets.effect_proof_skip`, an entry already there is kept as written, and the result parses to exactly the intended manifest or it raises. A second settle changes nothing. `runner_targets` reads the targets whose recipe runs scripts/run_app.py from the Makefile and `module_markers` the bare marks of a test module's `pytestmark`, so neither name is written into the job. `needs_settling` acts only when the declared path is absent and the pre-update manifest had no `layers.app`.
 """
 
+import errno
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -14,7 +16,9 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
+import conflict_guard  # noqa: E402
 import declare_no_app as dna  # noqa: E402
+from exit_codes import ExitCode  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -85,6 +89,27 @@ def test_settle_changes_no_other_byte():
 def test_settle_is_a_fixed_point():
     once = _settled()
     assert _settled(once) == once
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[" * 2000 + "0" + "]" * 2000,
+        _TEXT.replace('"_comment":', '"unrelated": {"app": {"x": "}"}}, "_comment":'),
+    ],
+)
+def test_settle_decode_refusal_names_manifest_and_repair(text):
+    with pytest.raises(dna.SettleError, match=r"config/project.json.*repair"):
+        _settled(text)
+
+
+def test_head_decode_refusal_names_manifest_and_repair(monkeypatch):
+    replies = iter(
+        [b"sha", b"config/project.json", ("[" * 2000 + "0" + "]" * 2000).encode()]
+    )
+    monkeypatch.setattr(dna, "_git", lambda *args: next(replies))
+    with pytest.raises(dna.GitError, match=r"config/project.json.*repair"):
+        dna.head_manifest("unused")
 
 
 def test_an_entry_already_declared_is_kept_as_written():
@@ -178,3 +203,315 @@ def test_needs_settling_only_for_an_introduced_and_absent_root(tmp_path):
     assert not dna.needs_settling({"layers": {}}, before, root)
     (tmp_path / "src" / "app").mkdir(parents=True)
     assert not dna.needs_settling(manifest, before, root)
+
+
+def test_external_output_preserved(escaped, monkeypatch):
+    root, outside = escaped
+    (root / "config").symlink_to(outside, target_is_directory=True)
+    sentinel = outside / "project.json"
+    before = json.dumps(
+        {
+            "layers": {"app": {"path": "src/app"}},
+            "make_targets": {"empty_test_selections": {}, "effect_proof_skip": {}},
+        }
+    ).encode()
+    sentinel.write_bytes(before)
+    monkeypatch.setattr(dna, "head_manifest", lambda root: {})
+    rc = dna.main(["--root", str(root)])
+    assert sentinel.read_bytes() == before
+    assert rc == ExitCode.USAGE
+
+
+def test_internal_parent_link(tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    real = root / "real"
+    real.mkdir(parents=True)
+    (root / "config").symlink_to(real, target_is_directory=True)
+    manifest = real / "project.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "layers": {"app": {"path": "src/app"}},
+                "make_targets": {"empty_test_selections": {}, "effect_proof_skip": {}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(dna, "head_manifest", lambda root: {})
+    assert dna.main(["--root", str(root)]) == ExitCode.SUCCESS
+    assert json.loads(manifest.read_text(encoding="utf-8"))["layers"]["app"] is None
+
+
+@pytest.mark.parametrize(
+    "finish", [None, "/opt/py 3/bin/python"], ids=["plain", "under-update"]
+)
+def test_a_manifest_that_cannot_be_written_is_reported_not_a_traceback(
+    tmp_path, monkeypatch, capsys, finish
+):
+    """An OSError from the write is a report naming the file and the next step,
+    never a traceback; under an update the next step is the finish command."""
+    root = tmp_path / "project"
+    (root / "config").mkdir(parents=True)
+    manifest = root / "config" / "project.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "layers": {"app": {"path": "src/app"}},
+                "make_targets": {"empty_test_selections": {}, "effect_proof_skip": {}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    before = manifest.read_bytes()
+    monkeypatch.setattr(dna, "head_manifest", lambda root: {})
+
+    def refuse_write(*_args, **_kwargs):
+        raise PermissionError(13, "Permission denied", str(manifest))
+
+    monkeypatch.setattr(dna.tempfile, "mkstemp", refuse_write)
+    flags = ["--finish-with", finish] if finish else []
+
+    status = dna.main(["--root", str(root), *flags])
+
+    err = capsys.readouterr().err
+    assert status == ExitCode.FAILURE
+    assert "Traceback" not in err and "config/project.json" in err, err
+    assert "Permission denied" in err, err
+    assert manifest.read_bytes() == before
+    if finish:
+        assert conflict_guard.finish_rerun(finish) in err, err
+    else:
+        assert "run the job again" in err and "finish_update" not in err, err
+
+
+_BRANCH = {
+    "root": ("the root is not an existing directory", ExitCode.USAGE),
+    "manifest": ("the manifest cannot be used", ExitCode.CONFIG),
+    "conflict": ("the manifest cannot be used", ExitCode.USAGE),
+    "git": ("git could not show the manifest", ExitCode.USAGE),
+    "unsettlable": ("could not be edited", ExitCode.FAILURE),
+    "escape": ("manifest escapes its root", ExitCode.USAGE),
+}
+
+
+@pytest.mark.parametrize(
+    "finish", [None, "/opt/py 3/bin/python"], ids=["plain", "under-update"]
+)
+@pytest.mark.parametrize(
+    "case", ["root", "manifest", "conflict", "git", "unsettlable", "escape"]
+)
+def test_a_refusal_names_the_finish_command_under_an_update(
+    tmp_path, monkeypatch, capsys, case, finish
+):
+    """Under an update the next step is the finish command, because copier
+    stops at the first failed migration; elsewhere it is the job's own words."""
+    root = tmp_path / "project"
+    (root / "config").mkdir(parents=True)
+    manifest = root / "config" / "project.json"
+    text = {"manifest": "{not json", "conflict": _CONFLICTED}.get(case, "{}")
+    manifest.write_text(text, encoding="utf-8")
+    if case in ("unsettlable", "escape"):
+        monkeypatch.setattr(dna, "head_manifest", lambda _root: {})
+        # A manifest settle can change, so the escape case reaches confined_path.
+        manifest.write_text(
+            json.dumps(
+                {
+                    "layers": {"app": {"path": "src/app"}},
+                    "make_targets": {
+                        "empty_test_selections": {},
+                        "effect_proof_skip": {},
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        def refuse(*_args, **_kwargs):
+            if case == "unsettlable":
+                raise dna.SettleError("cannot edit")
+            raise dna.PathEscape("escapes")
+
+        monkeypatch.setattr(
+            dna, "settle" if case == "unsettlable" else "confined_path", refuse
+        )
+    if case == "git":
+
+        def refuse(_root):
+            raise dna.GitError("no repository")
+
+        monkeypatch.setattr(dna, "head_manifest", refuse)
+    target = root / "missing" if case == "root" else root
+    flags = ["--finish-with", finish] if finish else []
+
+    status = dna.main(["--root", str(target), *flags])
+
+    err = capsys.readouterr().err
+    # Each case must answer from its own branch, never through another one.
+    words, code = _BRANCH[case]
+    assert words in err, err
+    assert status == code, (status, err)
+    if finish:
+        assert conflict_guard.finish_rerun(finish) in err, err
+    else:
+        assert "finish_update" not in err, err
+
+
+# Spelled as repetitions: a literal marker line in this file would be read as a
+# conflict by the leftover-marker scans.
+_CONFLICTED = "{\n" + "<" * 7 + " a\nx\n" + "=" * 7 + "\ny\n" + ">" * 7 + " b\n}\n"
+
+
+class _HalfWritten:
+    """A file object that takes eight bytes and then fails, as a full disk does."""
+
+    def __init__(self, fh):
+        self._fh = fh
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        self._fh.close()
+        return False
+
+    def write(self, data):
+        self._fh.write(data[:8])
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+
+def _project_with_a_manifest_to_settle(tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    (root / "config").mkdir(parents=True)
+    manifest = root / "config" / "project.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "layers": {"app": {"path": "src/app"}},
+                "make_targets": {"empty_test_selections": {}, "effect_proof_skip": {}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(dna, "head_manifest", lambda root: {})
+    return root, manifest
+
+
+def test_a_write_that_fails_midway_leaves_the_manifest_byte_for_byte(
+    tmp_path, monkeypatch, capsys
+):
+    """The rerun the message promises is only safe if the failed write left the
+    manifest parseable: the new text replaces the file in one rename, so eight
+    bytes written and then a full disk change nothing in it."""
+    root, manifest = _project_with_a_manifest_to_settle(tmp_path, monkeypatch)
+    before = manifest.read_bytes()
+    real = dna.os.fdopen
+    monkeypatch.setattr(
+        dna.os, "fdopen", lambda fd, *args, **kw: _HalfWritten(real(fd, *args, **kw))
+    )
+
+    status = dna.main(["--root", str(root)])
+
+    err = capsys.readouterr().err
+    assert status == ExitCode.FAILURE
+    assert "No space left on device" in err, err
+    assert manifest.read_bytes() == before
+    assert not [p for p in os.listdir(str(manifest.parent)) if p.endswith(".tmp")]
+    monkeypatch.undo()
+    monkeypatch.setattr(dna, "head_manifest", lambda root: {})
+    assert dna.main(["--root", str(root)]) == ExitCode.SUCCESS
+    assert json.loads(manifest.read_text(encoding="utf-8"))["layers"]["app"] is None
+
+
+def test_the_write_keeps_the_manifests_mode(tmp_path, monkeypatch):
+    root, manifest = _project_with_a_manifest_to_settle(tmp_path, monkeypatch)
+    manifest.chmod(0o640)
+
+    assert dna.main(["--root", str(root)]) == ExitCode.SUCCESS
+
+    assert manifest.stat().st_mode & 0o777 == 0o640
+
+
+def test_a_temporary_that_cannot_be_removed_is_named_beside_the_write_error(
+    tmp_path, monkeypatch, capsys
+):
+    root, manifest = _project_with_a_manifest_to_settle(tmp_path, monkeypatch)
+    before = manifest.read_bytes()
+    real = dna.os.fdopen
+    monkeypatch.setattr(
+        dna.os, "fdopen", lambda fd, *args, **kw: _HalfWritten(real(fd, *args, **kw))
+    )
+    real_unlink = os.unlink
+
+    def refuse(path, *args, **kwargs):
+        if str(path).endswith(".tmp"):
+            raise PermissionError(13, "Permission denied", str(path))
+        return real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(dna.os, "unlink", refuse)
+
+    status = dna.main(["--root", str(root)])
+
+    err = capsys.readouterr().err
+    assert status == ExitCode.FAILURE
+    left = [p for p in os.listdir(str(manifest.parent)) if p.endswith(".tmp")]
+    assert len(left) == 1, left
+    assert err.index("No space left on device") < err.index(left[0]), err
+    assert "could not be removed" in err, err
+    assert manifest.read_bytes() == before
+
+
+def _unlink_cleanup_case(monkeypatch, tmp_path, unlink_error):
+    """Fail the write after the temporary exists, make os.path.exists answer
+    False for it (a refused stat does), and make the removal raise
+    *unlink_error*; returns the target and the error _write_atomic raises."""
+    doc = tmp_path / "a.md"
+    doc.write_bytes(b"old")
+
+    def refuse(_src, _dst):
+        raise OSError(28, "No space left on device")
+
+    real_exists = os.path.exists
+    real_unlink = os.unlink
+
+    def blind(path):
+        return False if str(path).endswith(".tmp") else real_exists(path)
+
+    def unlink(path, *args, **kwargs):
+        if str(path).endswith(".tmp"):
+            raise unlink_error
+        return real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(dna.shutil, "copymode", refuse)
+    monkeypatch.setattr(dna.os.path, "exists", blind)
+    monkeypatch.setattr(dna.os, "unlink", unlink)
+    with pytest.raises(OSError) as caught:
+        dna._write_atomic(str(doc), "new")
+    return doc, caught.value
+
+
+def test_a_temporary_whose_stat_is_refused_is_still_named(tmp_path, monkeypatch):
+    """os.path.exists answers False when the stat itself is refused, so the
+    cleanup must try the removal directly: the failed removal is named after
+    the write's own error, which stays the cause."""
+    doc, error = _unlink_cleanup_case(
+        monkeypatch, tmp_path, PermissionError(13, "Permission denied", "x.tmp")
+    )
+
+    message = str(error)
+    left = [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")]
+    assert len(left) == 1, left
+    assert message.startswith("[Errno 28] No space left on device"), message
+    assert left[0] in message and "could not be removed" in message, message
+    assert error.__cause__.errno == 28
+    assert doc.read_bytes() == b"old"
+
+
+def test_a_temporary_already_gone_leaves_no_leftover_to_name(tmp_path, monkeypatch):
+    """A removal that finds the temporary missing is a clean cleanup: the
+    write's own error is raised unchanged."""
+    _doc, error = _unlink_cleanup_case(
+        monkeypatch, tmp_path, FileNotFoundError(2, "No such file", "x.tmp")
+    )
+
+    assert str(error) == "[Errno 28] No space left on device"
+    assert "could not be removed" not in str(error)

@@ -1,13 +1,15 @@
 ---
+schema: keel-doc/1
 title: Guides
 kind: doc
+form: index
 layer: n/a
 status: template
 owner: TBD
 summary: User guides, engineering guides, runnable how-tos.
 id: docs-guides-readme
 created: 2026-06-17
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---
@@ -38,6 +40,7 @@ code is written); reach for the rest when you are building the thing they name.
 | `idempotency.md` | adopter | How a doer that writes into the tree is built so that running it twice changes nothing the first run did not: the `effect:` / `rerun:` / `rerun_proof:` header `check_V` gates, the six rules for reaching a fixed point (derive don't accumulate, write whole files, sort what reaches the output, serialize canonically, keep the clock out, replace atomically), the ladder of proofs, and the honest declarations for the writers that cannot reach one | Writing the claim DOWN in prose — which property is meant and how it reads — that is `doc-style.md` §6, its twin (this guide makes the property true; that one governs the sentence); nor what `check_V` proves next to the other checks, which is `deterministic-checks.md` | CONVENTIONS §7 (doers) and §10 (the `tool_effect` vocabulary it reuses); root `AGENT.md`; `scripts/AGENT.md` ("safe to run twice") |
 | `limits-and-troubleshooting.md` | adopter | What adopting costs, the residual risks of the rails, the checks that pass by skipping, what no gate sees, every waiver, every gate exit code, and a symptom-to-fix list | Generating or upgrading a project (`generate-and-upgrade.md`); what each check proves (`deterministic-checks.md`) | ADR-K-0011; ADR-K-0012; ADR-K-0014 |
 | `python-style.md` | adopter | The canonical statement of how Python is written here — the judgment half above the gated floor: the priority order (readable, robust, fast enough), the `title:`/`summary:` module header the corpus reads, docstrings say what and comments say why, silence is the defect (absent vs broken, a check that writes is not a check, exit codes are the contract), plain over clever, how a code agent works, and the same contract from a one-off script to a full product | Which rule enforces what, at which tier, or how to enable a domain profile — that is `coding-practices.md` (this file names `check_O`/`check_E`/ruff only to mark where the gate stops and judgment starts); nor the process discipline of slices, TDD and pass caps (`dev-loops.md`) | Root `AGENT.md` ("Write Python to the house pattern"); ADR-K-0008; the doc-tier entries `readability-over-speed` and `absent-vs-broken` in `config/practices.json` |
+| `shell-style.md` | adopter | The canonical statement of how a shell script is written here — when to write shell at all, a sample script that passes every gate (drift-tested by `tests/integration/test_shell_style_sample.py`), the `title:`/`summary:`/`effect:` opening comment block, the child-environment re-exec line as the first command, every ending through `scripts/exit_codes.sh`, a configured value through `scripts/config_get.py`, the lint, format and test targets behind `scripts/shell_gate.py`, and what each of those gates cannot see | How Python is written (`python-style.md`, its twin); the full reach of each gate, which `deterministic-checks.md` lists | Root `AGENT.md` ("Write Python to the house pattern"); ADR-K-0012; ADR-K-0022 |
 
 A guide that ships only with an optional surface says so in its row, and
 its row leaves with it: this file is a template twin, rendered per answer.

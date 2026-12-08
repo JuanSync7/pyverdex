@@ -2,7 +2,7 @@
 title: Unit — launch (where a long script runs, decided from what is true now)
 kind: tests
 layer: n/a
-summary: The launcher's decision core as pure functions, with every fact injected and no disk, process or network. Each row of the decision table decides and explains itself in one exact line that names no host and no absolute path. The host kind fails closed to shared for an absent, unreadable, malformed, empty or unmatched own-hosts file, and a farm job wins over a match. An unknown script length stays distinct from a short one, and only a run that succeeded can prove a script short. The launch key drops variable assignments and absolute paths. An unknown load or cpu count is not spare. After a farm submission a status passes through, falls back here when spare, or stops. Placeholder rendering takes only the closed set. The config loader refuses each malformed key by its path and loads keel's own block. The farm interface builds an argv adapter's submit words and environment from config alone and reads its reserved statuses; the none adapter is never asked to submit. A run record is made and read by one rule: a signal is spelled the shell's way, only a measured outcome carries seconds, an attempt that measured nothing keeps a measured record over the threshold, the durations text is whole canonical JSON with one entry per key, and a credential the environment holds reaches a launch only when config names it for that key. The launcher and long_scripts.py parse on the oldest supported interpreter and import only the standard library and their scripts/ siblings.
+summary: The launcher's decision core as pure functions, with every fact injected and no disk, process or network. Each row of the decision table decides and explains itself in one exact line that names no host and no absolute path. The host kind fails closed to shared for an absent, unreadable, malformed, empty or unmatched own-hosts file, and a farm job wins over a match. An unknown script length stays distinct from a short one, and only a run that succeeded can prove a script short. The launch key drops variable assignments and absolute paths. An unknown load or cpu count is not spare. After a farm submission a status passes through, falls back here when spare, or stops. Placeholder rendering takes only the closed set. The config loader refuses each malformed key by its path and loads keel's own block. The farm interface builds an argv adapter's submit words and environment from config alone and reads its reserved statuses; the none adapter is never asked to submit. A run record is made and read by one rule: a signal is spelled the shell's way, only a measured outcome carries seconds, an attempt that measured nothing keeps a measured record over the threshold, the durations text is whole canonical JSON with one entry per key, and a credential the environment holds reaches a launch only when config names it for that key. The launcher and long_scripts.py parse on the oldest supported interpreter and import only the standard library and their scripts/ siblings. Oversized integer load thresholds are named refusals; ordinary loads, boolean refusals, non-finite floats and range refusals retain their behavior.
 """
 
 import ast
@@ -26,7 +26,7 @@ pytestmark = pytest.mark.unit
 _LAUNCHER = _ROOT / "scripts" / "launch.py"
 # The bare-name siblings the launcher may import: each is stdlib-only and
 # 3.6-safe, which _old_python_safe walks into and checks for itself.
-_SIBLINGS = {"child_env", "exit_codes", "git_tree"}
+_SIBLINGS = {"child_env", "config_loader", "exit_codes", "git_tree"}
 # A planted host name: placeholder only, never a real host.
 _HOST = "h1.example.com"
 _OWN = json.dumps({"own_hosts": ["*.example.com"]})
@@ -72,9 +72,9 @@ _SHORT = "make lint"
 def _facts(host_case, length_case, cfg):
     """(host, length) as the pure functions derive them from planted facts."""
     host = {
-        "in-farm-job": launch.host_kind(_HOST, None, True),
-        "own": launch.host_kind(_HOST, _OWN, False),
-        "shared": launch.host_kind(_HOST, None, False),
+        "in-farm-job": launch.host_kind(_HOST, None, inside_job=True),
+        "own": launch.host_kind(_HOST, _OWN, inside_job=False),
+        "shared": launch.host_kind(_HOST, None, inside_job=False),
     }[host_case]
     seconds = cfg.long_after_seconds
     durations = {
@@ -196,7 +196,7 @@ def test_each_branch_of_the_decision_table_decides_and_explains_itself():
 def test_explain_keeps_one_line_for_a_key_with_a_newline_or_a_quote():
     cfg = _cfg()
     key = launch.script_key(["python3", "-c", 'print("a")\nprint(1)'], _ROOT_DIR)
-    host = launch.host_kind(_HOST, None, False)
+    host = launch.host_kind(_HOST, None, inside_job=False)
     length = launch.script_length(key, cfg, {})
     said = launch.explain(launch.decide(host, length, cfg, key), host, length)
     assert "\n" not in said and "\r" not in said, said
@@ -205,7 +205,7 @@ def test_explain_keeps_one_line_for_a_key_with_a_newline_or_a_quote():
 
 def test_an_explicit_farm_state_replaces_the_derived_one():
     cfg = _cfg()
-    host = launch.host_kind(_HOST, None, False)
+    host = launch.host_kind(_HOST, None, inside_job=False)
     length = launch.script_length(_UNKNOWN, cfg, {})
     decision = launch.decide(host, length, cfg, _UNKNOWN)
     said = launch.explain(decision, host, length, "did not allocate within 900 s")
@@ -265,28 +265,30 @@ _SHARED_CASES = [
 def test_host_kind_fails_closed_to_shared():
     reasons = []
     for text, kwargs in _SHARED_CASES:
-        kind, reason = launch.host_kind(_HOST, text, False, **kwargs)
+        kind, reason = launch.host_kind(_HOST, text, inside_job=False, **kwargs)
         assert kind == "shared", (text, kwargs, reason)
         assert _HOST not in reason and "example" not in reason, reason
         reasons.append(reason)
     assert len(set(reasons)) >= 6, reasons
-    assert launch.host_kind("", _OWN, False)[0] == "shared"
-    assert launch.host_kind("H1.Example.COM", _OWN, False)[0] == "own"
-    assert launch.host_kind("h1.example.com.", _OWN, False)[0] == "own"
+    assert launch.host_kind("", _OWN, inside_job=False)[0] == "shared"
+    assert launch.host_kind("H1.Example.COM", _OWN, inside_job=False)[0] == "own"
+    assert launch.host_kind("h1.example.com.", _OWN, inside_job=False)[0] == "own"
     upper = json.dumps({"own_hosts": ["*.EXAMPLE.com"]})
-    assert launch.host_kind(_HOST, upper, False)[0] == "own"
-    assert launch.host_kind(_HOST, _OWN, True)[0] == "in-farm-job"
-    assert launch.host_kind(_HOST, None, True)[0] == "in-farm-job"
+    assert launch.host_kind(_HOST, upper, inside_job=False)[0] == "own"
+    assert launch.host_kind(_HOST, _OWN, inside_job=True)[0] == "in-farm-job"
+    assert launch.host_kind(_HOST, None, inside_job=True)[0] == "in-farm-job"
     # A pattern language, chosen on purpose: `?` and `[...]` mean what fnmatch
     # says, and a pattern is never a substring search.
     assert (
         launch.host_kind(
-            "box7.example.com", '{"own_hosts": ["box?.example.com"]}', False
+            "box7.example.com", '{"own_hosts": ["box?.example.com"]}', inside_job=False
         )[0]
         == "own"
     )
     assert (
-        launch.host_kind("xbox7.example.com", '{"own_hosts": ["box7"]}', False)[0]
+        launch.host_kind(
+            "xbox7.example.com", '{"own_hosts": ["box7"]}', inside_job=False
+        )[0]
         == "shared"
     )
 
@@ -322,7 +324,7 @@ def test_script_length_keeps_unknown_distinct_from_short():
         "x",
         {"outcome": "succeeded"},
         _record("succeeded", -1),
-        _record("succeeded", True),
+        _record("succeeded", seconds=True),
         _record("won", 1),
     ):
         assert launch.script_length("k", cfg, {"k": bad})[0] == "unknown", bad
@@ -440,7 +442,11 @@ _REFUSALS = [
         "spare.max_load_per_cpu",
     ),
     ("wait 0", _set(("farm", "wait_seconds"), 0), "farm.wait_seconds"),
-    ("long_after bool", _set(("long_after_seconds",), True), "long_after_seconds"),
+    (
+        "long_after bool",
+        _set(("long_after_seconds",), value=True),
+        "long_after_seconds",
+    ),
     ("adapter not listed", _set(("farm", "adapter"), "nowhere"), "farm.adapter"),
     (
         "unknown kind",
@@ -507,6 +513,51 @@ def test_load_launcher_config_refuses_each_malformed_key(name, edit, where):
     assert where in str(refused.value), (name, str(refused.value))
 
 
+@pytest.mark.parametrize(
+    "threshold",
+    [
+        10**400,
+        -(10**400),
+        True,
+        False,
+        float("nan"),
+        float("inf"),
+        -float("inf"),
+        0,
+        -1,
+        65,
+    ],
+    ids=[
+        "huge-positive",
+        "huge-negative",
+        "true",
+        "false",
+        "nan",
+        "inf",
+        "negative-inf",
+        "zero",
+        "negative",
+        "above-range",
+    ],
+)
+def test_load_threshold_faults_are_named_refusals(threshold):
+    manifest = _manifest()
+    manifest["launcher"]["spare"]["max_load_per_cpu"] = threshold
+    with pytest.raises(launch.LauncherConfigError) as refused:
+        launch.load_launcher_config(manifest)
+    assert "launcher.spare.max_load_per_cpu" in str(refused.value)
+    assert "above 0 and at most 64" in str(refused.value)
+
+
+@pytest.mark.parametrize("threshold", [0.25, 1, 64, 64.0])
+def test_ordinary_load_thresholds_keep_their_value(threshold):
+    manifest = _manifest()
+    manifest["launcher"]["spare"]["max_load_per_cpu"] = threshold
+    cfg = launch.load_launcher_config(manifest)
+    assert cfg.max_load_per_cpu == threshold
+    assert type(cfg.max_load_per_cpu) is float
+
+
 def test_the_shipped_block_loads_and_an_absent_block_is_refused():
     cfg = launch.load_launcher_config(_manifest())
     block = _manifest()["launcher"]
@@ -569,7 +620,7 @@ def test_the_slurm_adapter_builds_its_argv_and_env_from_config_only():
 
     # What a runner is handed: one list, the submit words then the command, and
     # never a shell string.
-    host = launch.host_kind(_HOST, None, False)
+    host = launch.host_kind(_HOST, None, inside_job=False)
     length = launch.script_length(_LISTED, cfg, {})
     decision = launch.decide(host, length, cfg, _LISTED)
     assert decision.where == "farm"

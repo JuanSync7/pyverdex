@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Wiki
 kind: wiki
 layer: n/a
@@ -9,7 +10,7 @@ tags: []
 summary: Generated browsable knowledge/index site over the repo.
 id: wiki-readme
 created: 2026-06-17
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---

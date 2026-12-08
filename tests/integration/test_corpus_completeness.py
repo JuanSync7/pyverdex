@@ -34,8 +34,7 @@ def _disk_modules():
         base = _ROOT / croot
         if not base.is_dir():
             continue
-        for dirpath, dirnames, filenames in os.walk(str(base)):
-            dirnames[:] = [d for d in dirnames if d not in cs.IGNORE_DIRS]
+        for dirpath, _dirnames, filenames in cs.walk(str(base)):
             for f in filenames:
                 if f.endswith(".py"):
                     out.add(os.path.relpath(os.path.join(dirpath, f), str(_ROOT)))
@@ -48,7 +47,8 @@ def test_the_corpus_scope_is_the_gates_scope():
     query while make verify stayed green — from the initial commit onward.
     One list, imported."""
     assert list(bc.CODE_ROOTS) == list(cs.CODE_ROOTS)
-    assert set(bc.IGNORE_DIRS) == set(cs.IGNORE_DIRS)
+    # The walk, and the IGNORE_DIRS it skips, is the gate's own function.
+    assert bc.sorted_walk is cs.sorted_walk
 
 
 def test_every_module_on_disk_is_a_corpus_node(fresh_nodes):

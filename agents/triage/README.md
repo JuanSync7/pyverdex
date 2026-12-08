@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Triage agent
 kind: agent
 layer: backend
@@ -9,7 +10,7 @@ tags: [agent, example, llm]
 summary: Example LLM 'brain' that triages an event payload into a short summary.
 id: agents-triage-readme
 created: 2026-06-17
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---

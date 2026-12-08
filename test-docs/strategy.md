@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Test strategy
 kind: test-doc
 layer: n/a
@@ -7,7 +8,7 @@ owner: TBD
 summary: What we test at each level and why.
 id: test-docs-strategy
 created: 2026-06-17
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---

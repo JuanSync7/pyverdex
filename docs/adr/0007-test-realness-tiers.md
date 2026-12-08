@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: "ADR-0007: Test realness tiers (mock / fake / in-process / real)"
 kind: adr
 layer: backend
@@ -7,7 +8,7 @@ owner: Juan.Kok
 summary: statically tier every test by its dependency-replacing signals (mocks, fakes, in-process clients, real infra; time/input controls stay neutral) and grade covered boundaries real_covered vs mock_only — demotion only on positive evidence of dependency replacement.
 id: adr-0007
 created: 2026-07-18
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: public
 canonical: true
 ---

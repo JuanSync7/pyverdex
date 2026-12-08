@@ -1,14 +1,16 @@
 ---
+schema: keel-doc/1
 title: Generate and upgrade
 kind: doc
+form: guide
 layer: n/a
 status: template
 owner: TBD
 tags: [copier, generate, update, migrations, adoption, guide]
-summary: How a project is generated from keel, what arrives and what never does, what `make new` refuses, how to adopt keel into an existing repository, and how `copier update` pulls template changes — with one checklist row per task and migration an update runs, and how to finish an update a migration stopped.
+summary: How a project is generated from keel, what arrives and what never does, what `make new` refuses, how to adopt keel into an existing repository, and how `copier update` pulls template changes — with checklist rows for public tasks and migrations an update runs, how to finish an update a migration stopped, and how keel's release canary proves a fresh project and an updated one pass their own `make verify`.
 id: docs-guides-generate-and-upgrade
 created: 2026-10-09
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---
@@ -17,8 +19,8 @@ canonical: true
 
 A keel project is made by `copier` from the keel template and kept current by
 `copier update`. This guide covers both, in the order you meet them.
-`tests/integration/test_doc_drift.py` holds this guide to `copier.yml`: the
-exclusion table names every `_exclude` entry; the update checklist gives every
+`tests/integration/test_doc_drift.py` holds the template's source guide to
+`copier.yml`: its exclusion table names every `_exclude` entry; its update checklist gives every
 `_tasks` and every `_migrations` entry a row of its own, in the order copier
 runs them, with each script's exit codes; and the copier version floor below is
 the template's `_min_copier_version`.
@@ -37,8 +39,11 @@ copier copy --trust gh:JuanSync7/project-keel my-project
 copier asks for the project name, whether to keep the bundled showcase demo
 (`showcase`), the frontend stack (`react-vite`, `astro` or `none`; `astro`
 needs the showcase), the backend's minimum Python (`backend_python`), the
-optional transports (`grpc`, `edge_nginx`) and the domain profiles (`ai`,
-`cuda`, `langgraph`). `--defaults` takes every default without asking, and
+Python release CI installs (`toolchain_python`, which must satisfy
+`backend_python`, or copier refuses the pair before writing a file), the
+optional transports (`grpc`, `edge_nginx`), the domain profiles (`ai`,
+`cuda`, `langgraph`), and the CI service that runs the gate (`ci_pipeline`:
+`github`, `gitlab` or `both`, default `github`). `--defaults` takes every default without asking, and
 `--data name=value` answers one question on the command line:
 
 ```bash
@@ -53,18 +58,45 @@ a task unless you pass `--trust`
 copier accepts any git URL or local path in place of `gh:JuanSync7/project-keel`.
 
 With a frontend stack, run `make fe-install` and then `make fe-browsers` before
-the first `make verify`. A fresh project has no `node_modules`, so
-`make test-fe` exits 2 naming the app and `make fe-install` rather than pass
-over tests that never ran, and the browser journey fails until
+the first `make verify`. The shared frontend guard requires each app's
+`node_modules/.package-lock.json`, the completion marker npm writes at
+the end of installation. A fresh project or interrupted install lacks
+that marker, so `make preflight` and `make test-fe` exit 2 naming the app
+and `make fe-install`. The browser journey fails until
 `make fe-browsers` has downloaded its browser. With `frontend_stack` `none`,
 `make test-fe` exits 0 and says nothing.
 `tests/integration/test_copier_generation.py` generates each stack and checks
 both behaviours.
 
+Commit the project, then run `make secrets-install`, before the first
+`make verify`. Its history scan judges commits, so before the first one
+`scripts/scan_secrets.py --history` exits 13 (`NOTHING_JUDGED`); with no
+recorded scanner it exits 11 (`BACKEND_ABSENT`) naming `make secrets-install`,
+never a skip. The README Quickstart runs both in that order, and
+`tests/integration/test_copier_generation.py` checks the order under every
+frontend answer.
+
 ## What arrives and what never does
 
-Every template file arrives except the ones below. An entry with a condition is
-left out only when the answer matches it.
+The table below lists public exclusions; the template also leaves out its own
+private documents and run records. An entry with a condition is left out only
+when the answer matches it.
+`tests/integration/test_copier_shipping.py` holds the template's source table
+to what copier does. It judges every file git tracks, and every untracked file git does not
+ignore, with copier's own path matcher under each answer set
+`tests/integration/test_reference_drift.py` enumerates: both values of a yes/no
+question, each choice of a select, no choice, each choice alone and every
+choice of a multiselect, and the default of a free-text question, kept where
+`copier.yml`'s validators accept the combination. A file left out of a project
+needs a row in the source table with a reason in its Why cell. A row that names no `_exclude`
+entry fails, because the file it explains in fact arrives. An entry that leaves
+out no file under any of those answer sets fails too, unless a `.gitignore`
+line spells its path, a leading or trailing `/` aside, or it is one of
+copier's own defaults that `copier.yml` re-lists. A `.gitignore` glob or parent
+directory that merely covers the path does not count, so a stale or misspelled
+entry under `build/` or `config/*.local.*` still fails. `tests/integration/test_copier_generation.py`
+renders three answer sets with copier and checks that each project holds
+exactly the files this judgment says arrive.
 
 | Path | Arrives | Why |
 |------|---------|-----|
@@ -77,23 +109,34 @@ left out only when the answer matches it.
 | `.DS_Store` | never | operating-system clutter |
 | `.svn` | never | another tool's metadata |
 | `.venv` | never | the template's own interpreter |
-| `tmp` | never | scratch space |
-| `docs/design/keel-hardening-plan.md` | never | the template's own plan |
-| `docs/design/documentation-quality.md` | never | the template's own design note |
-| `docs/design/downstream-feedback.md` | never | the template's own design note |
+| `/tmp` | never | a person's scratch at the root, ignored by `.gitignore`; the entry keeps a force-added file out of every generated project, and a `tmp` directory deeper in the tree still ships |
+| changelog fragment folder at the template root | never | keel-only unreleased sources; projects edit their own changelog by hand |
+| `settings.d` under `docs/reference` | never | keel-only settings sources; generated projects edit the assembled `settings.md` by hand |
+| `features.d` under `docs/reference` | never | keel-only feature sources; generated projects edit the assembled `features.md` by hand |
 | `wiki/corpus.json` | absent; `make site-data` builds it | a generated view of the tree |
 | `wiki/llms.txt` | absent; `make site-data` builds it with the showcase | a generated view of the corpus |
 | `wiki/llms-full.txt` | absent; `make site-data` builds it with the showcase | a generated view of the corpus |
 | `wiki/.runtime` | never | runtime state |
 | `api/rest_fastapi/openapi.json` | absent; `api/rest_fastapi/export_openapi.py` writes it | generated from the app |
 | `tests/integration/test_copier_*.py` | never | tests of the template itself |
+| `tests/render_cache.py` | never | serves only a test of the template itself |
+| `tests/unit/test_render_cache.py` | never | its test |
 | `scripts/audit_project.py` | never | runs from a template checkout only |
 | `tests/unit/scripts/test_audit_project.py` | never | its test |
+| `scripts/canary.py` | never | renders the template checkout, so it runs from one only |
+| `scripts/template_snapshot.py` | never | serves only the audit and the canary |
+| `tests/unit/scripts/test_canary.py` | never | its test |
+| `tests/unit/scripts/test_template_snapshot.py` | never | its test |
+| `tests/integration/test_canary_wiring.py` | never | a test of the template itself |
+| `.github/workflows/canary.yml` | never | runs `make canary`, which a project answers with a stub |
 | `src/frontend/react-vite` | only when `frontend_stack` is `react-vite` | the stack you did not choose |
 | `src/frontend/astro` | only when `frontend_stack` is `astro` | the stack you did not choose |
 | `src/frontend` | not when `frontend_stack` is `none` | no frontend |
 | `.github/workflows/pages.yml` | only when `frontend_stack` is `astro` | publishes the Astro site |
+| `.github/workflows/ci.yml` | not when `ci_pipeline` is `gitlab` | the GitHub CI adapter |
+| `.gitlab-ci.yml` | not when `ci_pipeline` is `github` | the GitLab CI adapter |
 | `api/grpc` | only when `transports` has `grpc` | an optional transport |
+| `tests/unit/api/test_grpc_server.py` | only when `transports` has `grpc` | the test of that transport's server |
 | `api/edge_nginx` | only when `transports` has `edge_nginx` | an optional transport |
 | `src/backend/showcase` | only with `showcase` | the showcase demo |
 | `api/rest_fastapi/showcase_api.py` | only with `showcase` | the showcase demo |
@@ -102,6 +145,8 @@ left out only when the answer matches it.
 | `tests/unit/backend/test_showcase.py` | only with `showcase` | the showcase demo |
 | `tests/integration/test_showcase_repo.py` | only with `showcase` | the showcase demo |
 | `tests/integration/test_showcase_api.py` | only with `showcase` | the showcase demo |
+| `tests/unit/scripts/test_export_showcase_static.py` | only with `showcase` | the showcase demo |
+| `tests/unit/scripts/test_build_llms_txt.py` | only with `showcase` | the showcase demo |
 | `tests/e2e/test_showcase_journey.py` | only with `showcase` | the showcase demo |
 | `docs/guides/showcase-site.md` | only with `showcase` | the showcase demo |
 
@@ -156,12 +201,31 @@ step on top of the last:
    `rulesets.mypy.ratchet` and `rulesets.mypy.scope` in `config/practices.json`
    rather than switching a rule off.
 
-Four settings exist for an adopting project: `structure.extra_toplevel` for
-your own top-level directories, `work_naming.adoption_boundary` for commits
+Five settings exist for an adopting project: `structure.extra_toplevel` for
+your own top-level directories, `structure.excluded_trees` for a git-ignored
+tree under a code home, a vendored checkout or a build output, that every walk
+leaves out (each entry has a reason, git must ignore it, and the entry stops
+working when git tracks the tree; a tree declared inside a package you ship is
+invisible to every gate, check_X included, so declare only a tree you do not
+ship), `work_naming.adoption_boundary` for commits
 made before keel, `make_targets.empty_test_selections` for a marker with no
 tests yet, and `make_targets.effect_proof_skip` for a target the effect sweep
 cannot run. `agents/practice_refactor/` brings existing code toward one named
 practice at a time. `limits-and-troubleshooting.md` lists every waiver.
+
+`structure.excluded_trees` does not reach the type check. A project that declares
+a tree under a mypy root also sets `exclude` for it in `[tool.mypy]`. If its own
+code imports the tree, it also adds a `[[tool.mypy.overrides]]` block with
+`follow_imports = "skip"` for the tree's modules; check_M reports nothing for
+either key. Ruff already skips a git-ignored path by default.
+
+Code under `src/` that starts a child process cannot import `scripts/child_env.py` once the project is installed, because `scripts/` is not a package of the wheel. A project declares a packaged copy instead:
+
+1. Set `packaged_child_env.path` in `config/project.json` to a directory inside an `import_layers.search_roots` entry, such as `src/<package>/<name>`.
+2. Run `make child-env-copy`, which writes six files there: the three helpers byte for byte, a frozen subset of the manifest, and two generated package files.
+3. Import the helper by the name derived from the path, the path below its search root with slashes turned into dots, and pass `env=build_child_env(...)` as before.
+
+check_X accepts that name only while `make check-child-env-copy` is clean, which is in `check-all`. A relative import of the copy stays a finding. Without `root` the copy reads the frozen file beside it, which verification holds equal to the live policy; a call that passes `root` makes it read the `config/project.json` at that root instead, an allowlist nothing verified, so check_X refuses a call through the copy that can pass `root`: the keyword, a third positional argument, `*args` or `**kwargs`. `scripts/child_env_copy.py` deletes nothing and refuses to read or write through a symbolic link anywhere under the declared directory, and refuses a declaration under `tests/` or `scripts/`, a search root that is absolute or has a `..` part, a search root at or inside the declared directory (each root read as written and by its real location), a second home for the same import name, a name an earlier search root shadows and a directory that a search root holding it would import under a name keel's own code imports: `scripts`, or `child_env`, `config_loader` or `module_identity`, bare or under `scripts.`. The wheel carries the frozen file through the `[tool.setuptools.package-data]` line in `pyproject.toml`, and a build that leaves it out makes every child start refuse. A working-folder run, or an editable install, reads the copy where it stands, so only a non-editable install proves the shipped file is present.
 
 If you keep your own `README.md`, as most projects do after its first update
 conflict, `tests/integration/test_doc_drift.py` holds it to keel's rules, and
@@ -202,6 +266,16 @@ file they import or a fixed project file they read, such as
 `config/project.json`. `--conflict rej` writes `.rej` files instead, and the
 migrations then run over edits that are still waiting there.
 
+A project that edited the first frontmatter key of a shipped document (usually
+`title:`) meets the template's `schema:` stamp line in the same hunk, so its next
+update leaves an ordinary conflict at the stamp line. The update names the
+file: `scripts/jobs/resolve_stamp_conflicts.py` writes `left <path>` on stderr,
+`scripts/jobs/stamp_docs.py` and `scripts/jobs/restamp_docs.py` each name it as
+conflicted, and the update still exits 0. Resolve it by keeping both lines with
+the stamp first, `git add` the file, then run `make restamp-docs`. The resolver's
+only rule is a conflict whose one hunk is the `updated:` date, which it resolves
+to the later date; it resolves no other conflict.
+
 `.copier-answers.yml` is tracked. Never edit it by hand; change an answer by
 re-answering it in `copier update`.
 
@@ -214,9 +288,23 @@ would delete. Inside a project, `make audit-project` prints that command.
 
 `tests/integration/test_exit_gate.py`, part of `make test`, reads every Python
 file the structure gate walks, and that includes the scripts you wrote. It
-fails, naming the file and line, a `sys.exit`, a `raise SystemExit`, an
-`os._exit`, the builtins `exit` and `quit`, and an argparse `.exit(...)`. No
-setting waives a file. A project whose scripts end on `sys.exit(main())` is
+fails, naming the file and line, a `sys.exit`, a `raise SystemExit`, the
+builtins `exit` and `quit`, and an argparse `.exit(...)`. `os._exit` is accepted only as a call inside the child branch of a fork: in
+the body of `if pid == 0:`, `if 0 == pid:` or `if not pid:`, or in the
+non-empty `else` of `if pid:`, `if pid != 0:`, `if 0 != pid:`, `if pid > 0:`
+or `if 0 < pid:`, in the same function (or module body) as an earlier
+assignment of `os.fork()`, `os.forkpty()` or `pty.fork()` to `pid` (the first
+name of a pair), with `pid` bound nowhere else there or in anything nested in
+it, and `os` bound only by plain imports made in the module's own scope (`import
+os`, `import os as <name>`, `import os.<sub>`; no star import in the module). The
+gate still fails the early-return form, the parent branch, a fork in another
+function, a `pid` bound twice, an `os._exit` in a def, lambda, class or helper
+the branch calls, an `import os` made only inside a def or class, a bare
+reference such as `f = os._exit`, `from os import _exit`, and every other exit
+form, the child branch included; a nested def with its own local or parameter
+named `pid` is refused on purpose. It does not judge the argument of
+`os._exit`; the full statement is in `docs/guides/limits-and-troubleshooting.md`.
+No setting waives a file the structure gate walks, and `structure.excluded_trees` leaves out only a git-ignored directory git does not track. A project whose scripts end on `sys.exit(main())` is
 therefore red after the update that brings `scripts/exit_codes.py`, until each
 script is moved:
 
@@ -248,8 +336,15 @@ member to `ExitCode` in `scripts/exit_codes.py` and run `make exit-codes`. A
 later update that changes the same lines conflicts in that file, and
 `limits-and-troubleshooting.md` has the row for what you then see.
 
-One number carries one fact, so a wrapper of yours can act on the number
-alone. `scripts/gate_evidence.py` exits `RED_RECORD` (10) when every goal
+One number carries one fact, so a wrapper of yours that runs a script itself
+can act on the number alone. A wrapper that runs make sees 2 for every
+failing code, because GNU make exits 2 for a failed recipe; the number is then
+only on make's error line for that recipe, `Error <N>`, and more output can
+follow it. Through `make verify` a failing goal leaves the outer make's line at
+`Error 2`, and the script's own code is on the goal's own make line, printed
+before it
+(`tests/integration/test_exit_codes_through_make.py`).
+`scripts/gate_evidence.py` exits `RED_RECORD` (10) when every goal
 passed and the record is red, and `scripts/run_evals.py` exits
 `BACKEND_ABSENT` (11) when the live backend did not answer. No keel script
 exits 3: a wrapper that tested `$? -eq 3` after either script must test 10 or
@@ -264,14 +359,33 @@ one. Give yours another value, then run `make exit-codes`.
 ### The frontend suites refuse an app they cannot run
 
 With a frontend app present, `make test-fe-unit` and `make test-fe-e2e` exit 2
-when `npm` or an app's `node_modules` is missing, naming the app and
-`make fe-install`, because a suite that ran nothing does not pass. Run
+when `npm` or `node` is missing or an app lacks
+`node_modules/.package-lock.json`, naming the app and `make fe-install`,
+because a suite that ran nothing does not pass. npm writes that marker
+when installation finishes; a non-empty directory without it is
+incomplete. `make preflight` and `make fe-browsers` share this guard. Run
 `make fe-install` and `make fe-browsers` after the update, before
 `make verify`. The update adds the `make test-fe`,
 `test-fe-unit` and `test-fe-e2e` entries to config/project.json
 `make_targets.effect_proof_skip`, because the effect sweep's fresh clone has
 no `node_modules`. Its CI workflow gains a `make fe-browsers` step and a
 `make test-fe` step after `make eval`.
+
+### `make verify` scans the history for committed secrets
+
+The update adds `make secret-scan` to `make verify` and a staged secret-scan
+hook to `.pre-commit-config.yaml`. An existing project's `make verify` is red,
+its `secret-scan` goal exiting 11 (`BACKEND_ABSENT`), until
+`make secrets-install` has installed the scanner config pins and recorded it.
+Run it once in each checkout after the update, before the next commit: the
+commit hook runs only the recorded program, so it exits 11 until then too. The pre-commit hook reads `.pre-commit-config.yaml` on every commit.
+Run `pre-commit install` once to install both the pre-commit checks and the
+commit-msg subject hook in a checkout that predates the subject hook. A finding in history is not fixed by an
+exclusion: `docs/guides/limits-and-troubleshooting.md`, "A credential was
+committed", is the procedure. The update adds `secret-scan` to
+config/project.json `make_targets.effect_proof_skip`, because the effect
+sweep's fresh clone has no record, and its CI workflow gains a
+`make secrets-install` step and a `make secret-scan` step before `make test`.
 
 ### A gate run has one date, and a git failure stops it
 
@@ -338,7 +452,12 @@ each message.
    continues, breaks, or returns or assigns a fixed value such as `None`,
    `-1` or `[]`, unless its `# noqa: BLE001` or `# noqa: E722` gives a reason
    after the codes; a second code is not a reason. A suppression you already
-   carry with no reason is red too.
+   carry with no reason is red too. A narrow `except` that only passes,
+   continues or breaks, or only returns or assigns a fixed value such as
+   `None` in place of the error, a `contextlib.suppress(...)` call and an
+   `ignore_errors=True` argument warn until config/project.json
+   `expiring_tier.expires` and are red after it, unless a `# noqa: DROP001`,
+   `DROP002` or `DROP003` on the construct gives a reason.
 4. **Change-reporting comments.** `tests/integration/test_change_comment_gate.py`
    fails a comment that opens with a `change_comments.phrases` phrase such as
    `now` or `fixed`. Rewrite it as the reason the code is as it is; add a
@@ -353,17 +472,14 @@ each message.
 check_D also fails `from pkg import _sub` of a private submodule from outside
 `pkg/`; import the name `pkg/__init__.py` exports instead.
 
-Each of these rules, like the exit gate above, fails your own code from the
-first `make test` after the update. No setting turns a finding into a warning
-for a period first. The maintainer has ruled that a project's own code warns
-before it fails, after a date set in config, but that tier is not built and
-its date is not chosen. A project's gate cannot tell a file keel ships from a
-file you wrote, because only `scripts/audit_project.py`, which runs from the
-template checkout, reads that from the template's git history, and copier
-does not ship it. Until the tier exists, run `make test` right after the
-update and fix each finding it names. `make audit-project` does not preview
-these findings: it judges the structure gate's letters, check_D among them,
-and runs none of the gate tests.
+Rule 2, and the exit gate's rule that a process ends through
+`finish(main())`, judge through the expiring tier the section "Your own gate
+findings warn until a date" below describes: a finding you record warns until
+a date. Rules 1, 3, 4 and 5 fail your own code from the first `make test` after
+the update, with no warning period; run `make test` right after the update and
+fix each finding they name. `make audit-project` does not preview these
+findings: it judges the structure gate's letters, check_D among them, and runs
+none of the gate tests.
 
 `make long-scripts` exits 13, `ExitCode.NOTHING_JUDGED`, when no recorded run
 carries a duration, which is a fresh clone's state; it exited 1 before, the
@@ -372,9 +488,205 @@ reads 13.
 [ADR-K-0021](../adr/keel/K-0021-imports-flow-up-a-configured-layer-order.md)
 is the decision.
 
+### Your config is read through one loader
+
+The update brings `scripts/config_loader.py`, the one reader of
+config/project.json, config/practices.json and the variables they declare, and
+the config/project.json `config_reads` block. You may meet it three ways.
+
+1. **Default lines on stderr.** A key with a declared default that your
+   config/project.json lacks is now named once per process, and the run goes
+   on with the default. A project that deleted `evidence.run_date` to switch
+   the date channel off sees `[using default] evidence.run_date = null`. The
+   exit code does not change. Set the key to silence the line; each defaulted
+   key's row in [settings.md](../reference/settings.md) quotes its line, and
+   `limits-and-troubleshooting.md` says what each kind of line means.
+2. **Exit 14 for a config fault.** A missing or wrong value read by
+   `scripts/gate_evidence.py`, `scripts/exit_code_table.py`,
+   `scripts/check_practices.py` or `scripts/run_evals.py` exits 14
+   (`CONFIG`) where it exited 2. A wrapper or CI step that tested for 2 tests
+   for 14 as well. `scripts/check_practices.py` also refuses a
+   config/practices.json it cannot parse, where it scanned with no practices
+   and exited 0.
+3. **Your own direct readers warn until a date.**
+   `tests/integration/test_config_reads_gate.py` walks the directories
+   `config_reads.roots` names for an open of either config file, or a read of a
+   variable the config declares, outside the loader. Its two finding tests
+   judge through the expiring tier the next section describes, so a direct
+   read is red until `make gate-baseline` records it, and then warns until
+   `expiring_tier.expires`. Move such a reader onto the loader before that day:
+   `read` the file, then pass `resolve` your own `Key` rows, built with the
+   type set `TYPES` and the default in the row.
+
+[ADR-K-0022](../adr/keel/K-0022-one-config-loader.md) is the accepted decision.
+
+### Your own gate findings warn until a date
+
+The update brings the config/project.json `expiring_tier` block,
+`scripts/expiring_tier.py`, `scripts/expiring_tier_data.py`,
+`scripts/record_gate_baseline.py` and the `make gate-baseline` target. Four
+gate tests judge their findings through the tier: the two finding tests of
+`tests/integration/test_config_reads_gate.py`, and the two of
+`tests/integration/test_exit_gate.py` that fail an exit outside the helper and
+a shared module that ends the process. Each judges by these rules.
+
+1. **Run `make gate-baseline` once after the update.** Until it runs, a
+   finding in your own code is red, and its line names the target. The target
+   runs those four gate tests and writes each finding they saw to the file
+   `expiring_tier.baseline` names (`config/gate-baseline.json`), stamped with
+   `.copier-answers.yml` `_commit`. Commit the file.
+2. **A recorded finding warns.** `make test` passes, and pytest's warnings
+   summary prints an `ExpiringTierWarning` that names each recorded finding
+   and the date. A finding is matched by its file and its message, not its
+   line number, so an edit above it does not turn it red. The same rule
+   means a recorded finding fixed and a new one of the same rule added in the
+   same file still warns; review holds that.
+3. **A new finding is red at once.** At the `_commit` the file records,
+   `make gate-baseline` refuses to add an entry and writes nothing; the file
+   grows only after the next `copier update` moves `_commit`. So fix a finding
+   your own change brought.
+4. **The file only shrinks.** An entry no finding matches is red, naming the
+   entry. Rerun `make gate-baseline`, or delete the entry, once you fix the
+   finding. Deleting the file does not reopen it: while git still holds the
+   file, `make gate-baseline` refuses and says to restore it with
+   `git checkout -- config/gate-baseline.json`.
+5. **The grace ends on a date.** From `expiring_tier.expires` every recorded
+   finding is red. You may set an earlier date. A date later than
+   `scripts/expiring_tier_data.py` `CEILING`, 2027-01-31, is red, and copier
+   rewrites that file on every update.
+
+In the template repository, which holds `copier.yml`, there is no tier: every
+finding is red, and `make gate-baseline` exits 2. Nothing stops a hand edit of
+the baseline or of `scripts/expiring_tier_data.py`; review holds both, and an
+edit of the data file shows as a diff on the next update.
+[ADR-K-0027](../adr/keel/K-0027-a-project-s-own-code-warns-until-a-hard-date.md)
+is the proposed decision.
+
+### Your shell scripts meet the shell gates
+
+The update asks a new question, `shell`, whose default is yes; taking the
+default, as `--defaults` does, answers yes. It writes `shell.enabled`, and
+the update brings `scripts/shell_gate.py` and four make targets: `make lint`
+gains `make lint-sh` and `make fmt-check-sh`, `make verify` gains
+`make test-sh`, and the CI workflow gains a `make test-sh` step. Keel installs
+none of the tools they run. Answered yes, a project that carries a shell
+script (a `shell.script_suffixes` suffix or a `shell.shebang_shells` shebang)
+meets three refusals, and `scripts/shell_gate.py` checks them in this order:
+
+1. **The arriving reason is stale.** The update writes `shell.no_scripts`,
+   the reason a fresh project has no shell file. Beside a shell file every
+   shell target exits 14 naming the files. Set it to `null`.
+2. **The scripts have no test.** `make test-sh` exits 13 while no file ends
+   in a `shell.test_suffixes` suffix (`.bats`). Add a test for the scripts.
+3. **The tools are missing.** `make lint` exits 11 naming the tool
+   `shell.linter` or `shell.formatter` names, and `make test-sh` the one
+   `shell.test_runner` names. Install it in the interpreter's directory or on
+   PATH.
+
+A vendored script goes in `shell.excluded_paths` with its reason instead of
+being edited. A project that wants no shell tool answers no
+(`--data shell=false`), or sets `shell.enabled` to `false` later: every shell
+target then says so and exits 0. The answer switches the tools only: the
+exit gate below still judges every shell script, and a project with no shell
+script then needs no `shell.no_scripts` reason. Turning shell on later is
+that one key, `shell.enabled` `true`: with no shell file and the arriving
+reason, `make lint-sh` and `make test-sh` print it and exit 0
+(`tests/integration/test_copier_generation.py` runs exactly that). A project with no shell file keeps the
+arriving reason and stays green.
+
+Whatever the answer, the update also brings `scripts/exit_codes.sh`, the shell form
+of the exit codes, which a shell script sources to end through
+`exit "$EXIT_<NAME>"`, `exit_fail` or `exit_passthrough`. It is generated
+from `scripts/exit_codes.py`: never edit it, and run `make exit-codes-sh`
+after a change to the enum, or `make check-exit-codes` fails. No shell tool
+judges it and it needs no `shell.excluded_paths` entry (`scripts/shell_gate.py`
+`HELPER_SH`), so it does not make the arriving `shell.no_scripts` reason stale.
+
+### Your Node, Python and runner images come from config
+
+The update brings the config/project.json `toolchain` block,
+`scripts/check_toolchain.py` and two gate tests. You may meet them three ways.
+
+1. **`make fe-install` checks Node first.** With a frontend app, it stops
+   before npm runs when the major of `node --version` is not
+   `toolchain.node_major`, naming both majors. Install that major, or set the
+   key to the one your lockfiles were resolved under and commit it.
+2. **Your workflows read the versions.** The shipped workflows gain a step
+   with id `toolchain` and read setup-node's and setup-python's versions from
+   it. `tests/integration/test_toolchain_gate.py` fails a workflow of your own
+   that spells a version, or uses a `runs-on` label
+   `toolchain.runner_images` does not list, and fails a `toolchain.python`
+   below your `layers.backend.python` or `requires-python`. The update asks
+   `toolchain_python`, the release it renders into `toolchain.python`, and its
+   validator refuses one your `backend_python` does not allow: a project that
+   raised its floor answers a release that satisfies it (under `--defaults`,
+   pass `--data toolchain_python=<release>`).
+3. **Your lockfiles are judged.** `tests/integration/test_frontend_lockfile_gate.py`
+   fails a frontend app whose `package-lock.json` is not committed or does not
+   record the dependencies its `package.json` names. Run `npm install` in the
+   app and commit the lockfile.
+
+### Your CI runs one step list
+
+The update asks a new question, `ci_pipeline`, whose default is `github`;
+taking the default keeps the `.github/workflows/ci.yml` you have. The update
+brings the config/project.json `ci_pipeline` block, whose `steps` list is
+what every CI adapter runs, in order, and
+`tests/integration/test_ci_pipeline_gate.py`, which fails an adapter that
+runs anything else. The update also adds the line `# keel-adapter: github` to
+the top of `ci.yml`. You may meet the change three ways.
+
+1. **You edited `ci.yml`.** The gate fails a step you added, dropped or
+   reordered, naming the adapter and both lists. Put the step in
+   `ci_pipeline.steps` and in every adapter you ship, or move it to a
+   workflow of its own.
+2. **You answer `gitlab` or `both`.** The update writes `.gitlab-ci.yml`.
+   Its image is `ci_pipeline.gitlab_image` filled from `toolchain`, and the
+   default names no real registry, so the job cannot pull until you point the
+   key, and the file's `image:` line, at an image that carries both
+   toolchains. Answering `gitlab` removes `ci.yml` only when it is byte-equal
+   to what keel rendered at the ref you generated from, and there are five
+   paths:
+   - **Unedited, marker line or not.** copier itself deletes it before any
+     migration runs, because the new render lacks it, and
+     `scripts/jobs/keep_edited_retired.py` leaves it deleted without a word.
+     A project generated before the `ci_pipeline` question has a `ci.yml`
+     with no marker line, and this is how it goes.
+   - **Edited, with the marker line.** The job puts it back, byte-identical,
+     and one stderr line says it carries the line, so keel wrote it, and that
+     you edited it.
+   - **Edited, without the marker line, from before the question.** The job
+     puts it back, and its stderr line says the file has no marker line
+     because keel wrote it before that line existed, and that the edit is why
+     it stays.
+   - **Edited, with the marker line removed.** Keel's render had the line and
+     yours does not, so the job puts it back and its stderr line says you
+     wrote the file or removed that line.
+   - **Not keel's file.** The job keeps a `ci.yml` the template you generated
+     from did not hold, and its stderr line says keel did not write it. It
+     keeps a `ci.yml` that is a symlink or not a regular file, and its line
+     says so.
+
+   Every kept line ends the same way: CI runs the file's github steps beside
+   the GitLab job until you remove it with the `git rm` command the line
+   names.
+3. **You wrote your own `.gitlab-ci.yml` before.** An update that does not
+   choose gitlab keeps it byte-identical. When the answer you had chose
+   `github`, keel never rendered a gitlab file, so the file is yours and the
+   job says nothing about it, even if its bytes equal keel's: it reads that
+   answer with `--answer-key ci_pipeline` from the answers file your last
+   commit holds, which copier has not yet rewritten. When that answers file
+   records no `ci_pipeline` answer, the job cannot tell, so it keeps the file
+   and its stderr line says `ci_pipeline does not choose gitlab`, never that
+   it no longer does. The gate does not judge the file unless it carries the
+   `# keel-adapter: gitlab` line. An update that chooses gitlab leaves the file
+   conflicted, yours above copier's `=======` line and keel's below it
+   (measured with copier 9.19), so resolve it as you would any conflict.
+
 ## Update checklist
 
-An update runs the steps below in this order. The task runs while copier renders
+An update runs the public steps below in this order; it also retires an old
+template-private plan. The task runs while copier renders
 the new files, before it merges them into your project; every other row is an
 after-migration, run once the merged files are written. A step with a condition
 runs only when it holds. `git checkout -- <path>`
@@ -382,22 +694,23 @@ brings back a file a step removed, as long as you committed it first.
 
 | Step | When | Effect | Exit | Recovery |
 |------|------|--------|------|----------|
-| task: `scripts/jobs/restamp_docs.py` | every generation and every update | stamps with the day the `updated:` of every document git would commit (every document where there is no git), in each copy copier renders | 0, 1, 2 | `make restamp-docs` |
-| `scripts/jobs/keep_edited_retired.py` | every update | keeps an edited copy of a template file the update retires or moves, and names it on stderr | 0, 2 | on 2, resolve each file it names, then run the command it prints, which finishes the update |
+| task: `scripts/jobs/restamp_docs.py` | every generation and every update | stamps with the day the `updated:` of every document git would commit (every document where there is no git), in each copy copier renders | 0, 1, 2, 14 | `make restamp-docs`; on 14, repair config/project.json and rerun |
+| `scripts/jobs/keep_edited_retired.py` | every update | keeps an edited copy of a template file the update retires or moves, and names it on stderr; when `ci_pipeline` declines an adapter (`.github/workflows/ci.yml` for `gitlab`, `.gitlab-ci.yml` for `github`), removes it only when it is byte-equal to what keel rendered, and otherwise keeps it and names it on stderr with what to do | 0, 2, 14 | on 2, resolve each file it names, then run the command it prints, which finishes the update; `git checkout -- <path>` brings back an adapter it removed; on 14, repair config/project.json and rerun |
 | `rm -rf src/frontend/react-vite` | `frontend_stack` is not `react-vite` | removes that stack | none | `git checkout -- src/frontend/react-vite` |
 | `rm -rf src/frontend/astro` | `frontend_stack` is not `astro` | removes that stack | none | `git checkout -- src/frontend/astro` |
 | `rm -rf src/frontend` | `frontend_stack` is `none` | removes the frontend | none | `git checkout -- src/frontend` |
 | `rm -f .github/workflows/pages.yml` | `frontend_stack` is not `astro` | removes the site workflow | none | `git checkout -- .github/workflows/pages.yml` |
 | `rm -rf api/grpc` | `transports` lacks `grpc` | removes the transport | none | `git checkout -- api/grpc` |
+| `rm -f tests/unit/api/test_grpc_server.py` | `transports` lacks `grpc` | removes the transport's test | none | `git checkout -- tests/unit/api/test_grpc_server.py` |
 | `rm -rf api/edge_nginx` | `transports` lacks `edge_nginx` | removes the transport | none | `git checkout -- api/edge_nginx` |
 | `rm -rf src/backend/showcase` | `showcase` is off | removes the showcase read model | none | `git checkout -- src/backend/showcase` |
-| `rm -f api/rest_fastapi/showcase_api.py` `scripts/jobs/export_showcase_static.py` `scripts/jobs/build_llms_txt.py` `tests/unit/backend/test_showcase.py` `tests/integration/test_showcase_repo.py` `tests/integration/test_showcase_api.py` `tests/e2e/test_showcase_journey.py` `docs/guides/showcase-site.md` | `showcase` is off | removes the showcase's files | none | `git checkout -- <path>` |
+| `rm -f api/rest_fastapi/showcase_api.py` `scripts/jobs/export_showcase_static.py` `scripts/jobs/build_llms_txt.py` `tests/unit/backend/test_showcase.py` `tests/integration/test_showcase_repo.py` `tests/integration/test_showcase_api.py` `tests/unit/scripts/test_export_showcase_static.py` `tests/unit/scripts/test_build_llms_txt.py` `tests/e2e/test_showcase_journey.py` `docs/guides/showcase-site.md` | `showcase` is off | removes the showcase's files | none | `git checkout -- <path>` |
 | `rm -f wiki/llms.txt` `wiki/llms-full.txt` | `showcase` is off | removes the agent front door | none | `make site-data` |
 | `rm -f tests/integration/test_copier_generation.py` `tests/integration/test_copier_generator_contract.py` `tests/integration/test_copier_update.py` | every update | removes tests of the template a project generated before they were excluded still has | none | none needed |
-| `rm -f docs/design/keel-hardening-plan.md` | every update | removes the template's plan from a project that still has it | none | none needed |
-| `scripts/jobs/declare_no_app.py` | every update | when the update introduces `layers.app` for a composition root the project removed, sets it to `null` and declares the smoke marker and run target that need it | 0, 1, 2 | on 1, make the edits its message names by hand; on 2 over a conflicted file, resolve each file it names, then run the command it prints, which finishes the update; on 2 otherwise, git could not read the pre-update manifest |
-| `scripts/jobs/resolve_stamp_conflicts.py` | every update | settles a conflict whose only difference is a document's `updated:` date, taking the later one, and names every other conflict on stderr | 0, 2 | on 0, resolve each conflict it names; on 2, resolve each file it names, then run the command it prints, which finishes the update |
-| `scripts/jobs/restamp_docs.py` | every update | restamps the documents the update changed | 0, 1, 2 | on 1, fix each stamp it names, then `make restamp-docs`; on 2, resolve each file it names, then run the command it prints, which finishes the update |
+| `scripts/jobs/declare_no_app.py` | every update | when the update introduces `layers.app` for a composition root the project removed, sets it to `null` and declares the smoke marker and run target that need it | 0, 1, 2, 14 | on 1, make the edits its message names by hand; on 2 over a conflicted file, resolve each file it names, then run the command it prints, which finishes the update; on 2 otherwise, git could not read the pre-update manifest; on 14, repair config/project.json and rerun |
+| `scripts/jobs/stamp_docs.py` | every update | gives each governed document of the project that has no `schema:` line the stamp the template ships, as the first frontmatter key, and names a document it cannot stamp (another `schema:` value, no frontmatter block, a conflict hunk) on stderr | 0, 1, 2, 14 | on 1, correct the `schema:` line it names, then `python3 scripts/jobs/stamp_docs.py`; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
+| `scripts/jobs/resolve_stamp_conflicts.py` | every update | settles a conflict whose only difference is a document's `updated:` date, taking the later one, and names every other conflict on stderr | 0, 2, 14 | on 0, resolve each conflict it names; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
+| `scripts/jobs/restamp_docs.py` | every update | restamps the documents the update changed | 0, 1, 2, 14 | on 1, fix each stamp it names, then `make restamp-docs`; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
 
 Every after-migration that is a script first checks the files it imports, and
 the fixed project files those modules declare reading (`PROJECT_READS`, read by
@@ -444,3 +757,97 @@ uses something it cannot replay as copier does: `_envops`,
 `command` and `when`, or a name the migration renders that it does not supply.
 In those cases, run the migrations by hand from the template's `copier.yml`.
 `tests/integration/test_finish_update.py` holds each of these to its exit.
+
+Every read made during an invocation uses the same manifest refusal path,
+including reads after `--today` or SOURCE_DATE_EPOCH supplied the date and
+reads in the copier jobs' entry guards. A refused existing
+config/project.json gives one stderr line naming the file: exit 2 for a
+merge-conflict hunk, or 14 for an unreadable file, invalid UTF-8, empty text,
+`null`, a non-object, a repeated key or invalid JSON. Repair the named file,
+then rerun the command. An absent manifest keeps each command's previous
+exit and message. The two Stop hooks under `scripts/hooks/` keep exit 14 for
+a hunk unless invoked with `--execute`. The API and MCP entries use the
+loader's classification before serving.
+
+## How keel proves an update works
+
+Before a release is pushed, keel checks that the projects it generates pass
+their own gate, fresh and after an update. In the keel template checkout,
+`make canary` runs `scripts/canary.py`. In a generated project, `make canary`
+prints the command to run in the template checkout and exits 2, because a
+project has no template to render. `make verify` never runs the canary:
+`tests/integration/test_canary_wiring.py` fails a `verify` recipe that names
+it.
+
+The canary snapshots the checkout as it stands, with its uncommitted and
+untracked files, and builds two projects from the snapshot for each answer set
+config/project.json `canary.answer_sets` lists. Each key of a set must be a
+question copier.yml asks: copier ignores any other key and renders that
+question's default, so the canary refuses such a key with exit 14 before it
+renders anything.
+
+1. **fresh**: `copier copy` of the snapshot, committed in a new git repository.
+2. **update**: `copier copy` of the previous release tag, committed, then
+   `copier update --conflict inline` to the snapshot with the set's answers
+   given again, committed, so a question the tag did not ask takes the set's
+   answer and not its default. The previous release is the newest dated
+   `## [X.Y.Z]` heading of `CHANGELOG.md` whose tag exists and is a strict
+   ancestor of `HEAD`, so a run on a commit that already carries the new tag
+   updates from the release before it. With no such tag the
+   canary exits 2 before it renders anything; `CANARY_FLAGS="--path fresh"`
+   runs the fresh path alone.
+
+Each project then runs `make fe-install` and `make fe-browsers`, which exit 0
+when the project's Makefile `FE_APPS` names no frontend app, `make secrets-install`,
+and then its own `make verify`. A step that runs past
+`canary.step_timeout_minutes` is killed and fails. Each set and path prints one
+line:
+
+```text
+default update fe-install fail /path/.canary/all-both/default-update.log 212s
+skeleton fresh verify pass /path/.canary/all-both/skeleton-fresh.log 404s
+```
+
+The six fields are the answer set, the path, the last step the project
+reached, `pass` or `fail`, that project's log, and the elapsed seconds. The
+step says what failed:
+
+| Step | A `fail` there means |
+|------|----------------------|
+| `copy` | copier could not render the snapshot or the tag with the set's answers |
+| `commit` | git could not initialise the project or commit it |
+| `update` | `copier update` failed, or it left a path git lists as unmerged or a file holding a conflict hunk |
+| `fe-install` | `scripts/check_toolchain.py node` refused the Node major, or npm could not install a frontend app |
+| `fe-browsers` | the browser the end-to-end suites drive could not be installed |
+| `secrets-install` | `scripts/install_scanner.py` could not fetch the pinned secret scanner release, its sha256 differed from the pin, or this platform has no pinned archive |
+| `verify` | the project's own `make verify` is red; every `pass` line names this step too |
+
+A passing project is deleted. A failing one is kept at
+`<scratch root>/<run>/<set>-<path>`, named on stderr with its log beside it,
+and the run exits 1 naming each kept project. Every set runs even after one
+fails. The scratch root is config/project.json `canary.scratch_root`, `.canary`
+in the checkout, which git ignores; `KEEL_CANARY_SCRATCH` moves it, for
+example onto a farm node's local disk. The canary refuses a scratch root under
+the system temporary directory, and one inside the checkout that git does not
+ignore.
+
+To rerun one failed project, run
+`make canary CANARY_FLAGS="--set <set> --path <path>"`. Its run directory is
+`<set>-<path>`, not the `all-both` of a full run, so the project kept by the
+full run stays. A run replaces its own run directory, so a second run with the
+same flags deletes the project the first one kept.
+
+Each line costs a whole project `make verify`. With keel's two answer sets,
+measured on the farm on 2026-10-17 with one job per set and
+`canary.workers` 1, each project took 404 to 494 seconds and the whole canary
+about 31 minutes. That is why the canary runs at three points and no other:
+CONTRIBUTING.md's Release steps run it before the push,
+`.github/workflows/canary.yml` runs it weekly and on demand, and a maintainer
+runs it by hand. The astro frontend stack is in no answer set, so no canary
+renders it; `tests/integration/test_frontend_lockfile_gate.py` checks its
+lockfile without installing it.
+
+`tests/integration/test_canary_wiring.py` holds this section to the canary: the
+step table names each step a line can report as failed and no other, the
+example lines have the fields the canary prints, and the section names the
+answer-set key and the scratch variable.

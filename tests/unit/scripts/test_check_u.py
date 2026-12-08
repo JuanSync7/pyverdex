@@ -73,6 +73,41 @@ def test_a_policy_nothing_names_errors_naming_the_practice_and_the_remedy():
     assert "p0" in errs[0] and "docs/guides/doc-style.md" in errs[0] and "--" in errs[0]
 
 
+@pytest.mark.parametrize("path", ["x.md", "policy guide.md"])
+def test_a_leading_space_preserves_the_unreachable_policy_finding(path):
+    docs = {"AGENT.md": "Nothing here.\n", path: "# Policy\n"}
+    expected = _find(_registry("doc:" + path), docs)
+    assert len(expected) == 1 and path in expected[0], expected
+    assert _find(_registry("doc:  " + path), docs) == expected
+
+
+@pytest.mark.parametrize("path", ["x.md", "policy guide.md"])
+def test_a_reachable_leading_space_policy_passes(path):
+    docs = {"AGENT.md": "Read [policy](<" + path + ">).\n", path: "# Policy\n"}
+    assert path in cs._document_references("AGENT.md", docs["AGENT.md"], set(docs))
+    assert _find(_registry("doc:  " + path), docs) == []
+
+
+@pytest.mark.parametrize("path", ["x.md", "policy guide.md"])
+def test_check_t_and_u_resolve_the_same_whitespace_and_section_path(path):
+    docs = {"AGENT.md": "Nothing here.\n", path: "## 4. Policy\n"}
+    ref = "doc:  " + path + " " + _S + "4\t"
+    read_paths = []
+
+    def sections_of(document):
+        read_paths.append(document)
+        return {4}
+
+    assert (
+        cs._mechanism_findings(_registry(ref), set(), set(docs), set(), sections_of)
+        == []
+    )
+    assert read_paths == [path]
+    expected = _find(_registry("doc:" + path), docs)
+    assert len(expected) == 1 and path in expected[0], expected
+    assert _find(_registry(ref), docs) == expected
+
+
 def test_the_section_suffix_is_not_part_of_the_path():
     docs = {
         "AGENT.md": "Read `docs/guides/style.md`.\n",
@@ -124,7 +159,13 @@ def test_a_reference_inside_a_fenced_block_is_an_illustration_and_does_not_count
 
 @pytest.mark.parametrize(
     "ref",
-    ["check:O", "script:scripts/x.py", "test:tests/x.py", "make:verify", "ruff:B904"],
+    [
+        "check:CHECK-O",
+        "script:scripts/x.py",
+        "test:tests/x.py",
+        "make:verify",
+        "ruff:B904",
+    ],
 )
 def test_only_doc_mechanisms_are_held_to_reachability(ref):
     assert _find(_registry(ref), {"AGENT.md": "\n"}) == []
@@ -150,3 +191,39 @@ def test_no_agent_rules_file_is_silent():
         _find(_registry("doc:docs/guides/style.md"), {"docs/guides/style.md": "# S\n"})
         == []
     )
+
+
+@pytest.mark.parametrize("has_policy", [False, True])
+def test_a_nonstring_ref_gets_a_grammar_finding_before_prefix_or_path(has_policy):
+    member = []
+    for _ in range(sys.getrecursionlimit() * 2):
+        member = [member]
+    with pytest.raises(RecursionError):
+        str(member)
+    docs = {"AGENT.md": ""}
+    if has_policy:
+        docs["docs/guides/style.md"] = "# S\n"
+    errs = _find(_registry(member), docs)
+    assert len(errs) == 1 and "grammar" in errs[0], errs
+
+
+def test_a_nonstring_id_gets_a_grammar_finding_before_collection():
+    member = []
+    for _ in range(sys.getrecursionlimit() * 2):
+        member = [member]
+    with pytest.raises(RecursionError):
+        str(member)
+    reg = {"practices": [{"id": member, "enforced_by": ["doc:d.md"]}]}
+    errs = _find(reg, {"AGENT.md": "", "d.md": "# D\n"})
+    assert len(errs) == 1 and "id" in errs[0] and "grammar" in errs[0], errs
+
+
+def test_a_nonlist_enforced_by_is_owned_by_check_t():
+    reg = {"practices": [{"id": "p", "enforced_by": 1}]}
+    assert _find(reg, {"AGENT.md": ""}) == []
+    errs = cs._mechanism_findings(reg, set(), set(), set(), lambda _: None)
+    assert len(errs) == 1 and "list" in errs[0], errs
+
+
+def test_a_section_fault_does_not_also_report_an_unreachable_policy():
+    assert _find(_registry("doc:d.md " + _S + "x"), {"AGENT.md": "", "d.md": ""}) == []

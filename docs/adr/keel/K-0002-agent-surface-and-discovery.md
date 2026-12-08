@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: "ADR-K-0002: A vendor-neutral agent surface, with AAD as the first adapter"
 kind: adr
 layer: n/a
@@ -8,7 +9,7 @@ tags: [adr, agent, surface, aad, discovery]
 summary: Services become discoverable agents via a neutral AgentSurface contract; AAD is one thin wire adapter, not the standard.
 id: docs-adr-0002-agent-surface
 created: 2026-06-18
-updated: 2026-11-26
+updated: 2026-12-08
 visibility: internal
 canonical: true
 ---

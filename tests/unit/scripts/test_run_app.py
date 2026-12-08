@@ -141,3 +141,54 @@ def test_arguments_after_a_double_dash_reach_the_module_verbatim(project, capsys
     argv = ["--", "--help", "x"]
     assert _exit_code(lambda: run_app.main(argv, root=str(project))) == 0
     assert capsys.readouterr().out == "--help|x"
+
+
+_HUNK = "%s ours\n{}\n%s\n{}\n%s theirs\n" % ("<" * 7, "=" * 7, ">" * 7)
+
+
+@pytest.mark.parametrize(
+    "body, code, says",
+    [
+        (_HUNK.encode(), 2, "merge-conflict hunk at line 1"),
+        (b'{"layers": {"app": null}, "layers": {}}', 14, "appears twice"),
+        (b'{"layers": {"app": null, "app": null}}', 14, "appears twice"),
+        (b'{"a": "\xff"}', 14, "not UTF-8"),
+        (b"\xef\xbb\xbf{}", 14, "cannot be read as JSON"),
+        (b'{"a": NaN}', 14, "cannot be read as JSON"),
+        (b"", 14, "cannot be read as JSON"),
+        (b"null", 14, "top level"),
+        (b"[]", 14, "top level"),
+    ],
+    ids=[
+        "hunk",
+        "key-twice",
+        "nested-key-twice",
+        "not-utf8",
+        "bom",
+        "nan",
+        "empty",
+        "null",
+        "array",
+    ],
+)
+def test_a_manifest_the_loader_refuses_ends_with_a_line_not_a_traceback(
+    project, capsys, body, code, says
+):
+    (project / "config" / "project.json").write_bytes(body)
+    assert run_app.main([], root=str(project)) == code
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert len(output.err.splitlines()) == 1, output.err
+    assert "config/project.json" in output.err
+    assert "Traceback" not in output.err
+    assert says in output.err
+
+
+def test_a_missing_manifest_ends_with_a_line_not_a_traceback(project, capsys):
+    assert run_app.main([], root=str(project)) == 14
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert len(output.err.splitlines()) == 1, output.err
+    assert "config/project.json" in output.err
+    assert "Traceback" not in output.err
+    assert "does not exist" in output.err

@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Web dashboard
 kind: package
 layer: n/a
@@ -9,7 +10,7 @@ tags: []
 summary: The Vite and React dashboard that shows a pyverdex run; the pyverdex server serves its build.
 id: web-readme
 created: 2026-11-26
-updated: 2026-11-30
+updated: 2026-12-08
 visibility: public
 canonical: true
 ---

@@ -25,26 +25,20 @@ sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure as cs  # noqa: E402
+import config_loader  # noqa: E402
 import pytest_markers  # noqa: E402
 import traceability as tr  # noqa: E402
 
 import hermetic_git  # noqa: E402
 import optional_deps  # noqa: E402
+import script_copy  # noqa: E402
+import source_tree  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
 _CLI = "trace_requirements.py"
-# What the command imports when it runs in a project.
-_SCRIPTS = (
-    _CLI,
-    "traceability.py",
-    "pytest_markers.py",
-    "git_tree.py",
-    "child_env.py",
-    "check_structure.py",
-    "exit_codes.py",
-    "run_date.py",
-)
+# The CLI is an entry file; script_copy derives every imported module.
+_SCRIPTS = (_CLI,)
 _IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc")
 _GAPS_WHERE = "%s %s" % (tr.MANIFEST, tr.GAPS_KEY)
 _EMPTY_WHERE = "%s %s" % (tr.MANIFEST, tr.EMPTY_KEY)
@@ -100,7 +94,12 @@ def _git(repo, env, *argv):
     return out.stdout
 
 
-def build_scratch(base, git=True):
+def _test_files(root, tests_root):
+    """Every `*.py` under *tests_root* of the checkout *root*, sorted."""
+    return source_tree.glob_outside_left_out(root, root / tests_root, "**/*.py")
+
+
+def build_scratch(base, *, git=True):
     """A scratch copy of what the gate reads in this project: the config, the
     specs, every test file that holds the marker, the pytest ini and the
     command with what it imports. (repo, env); committed when *git*."""
@@ -115,7 +114,7 @@ def build_scratch(base, git=True):
     for tree in ("config", policy.specs_root):
         shutil.copytree(str(_ROOT / tree), str(repo / tree), ignore=_IGNORE)
     marked = 0
-    for path in sorted((_ROOT / policy.tests_root).rglob("*.py")):
+    for path in _test_files(_ROOT, policy.tests_root):
         rel = path.relative_to(_ROOT)
         if rel == Path(__file__).resolve().relative_to(_ROOT):
             continue
@@ -125,8 +124,7 @@ def build_scratch(base, git=True):
             marked += 1
     assert marked, "no test file holds the %s marker" % policy.marker
     (repo / "scripts").mkdir()
-    for name in _SCRIPTS:
-        shutil.copy(str(_ROOT / "scripts" / name), str(repo / "scripts" / name))
+    script_copy.copy_with_imports(repo, _ROOT, ["scripts/" + n for n in _SCRIPTS])
     for name in ("pyproject.toml", ".gitignore"):
         shutil.copy(str(_ROOT / name), str(repo / name))
     if git:
@@ -626,7 +624,10 @@ def test_the_comparison_fails_on_what_only_pytest_can_see(tmp_path, rule, fault)
 def _header_title():
     """The `title:` of the command's module header, the line check_O reads."""
     source = (_ROOT / "scripts" / _CLI).read_text(encoding="utf-8")
-    meta = cs._module_meta(ast.get_docstring(ast.parse(source)))
+    policy, _errs = cs._module_header_policy(
+        config_loader.read(str(_ROOT), "config/project.json")
+    )
+    meta = cs._module_meta(ast.get_docstring(ast.parse(source)), policy)
     assert meta["title"]
     return meta["title"]
 
@@ -822,7 +823,11 @@ def test_the_cli_exit_code_says_which_kind_of_red(tmp_path, rule):
 
     (repo / tr.MANIFEST).write_text("{not json", encoding="utf-8")
     out = run_cli(repo, env)
-    assert out.returncode == 2 and "may still stand" in out.stdout, out.stdout
+    assert out.returncode == 14, out.stdout
+    assert "no matrix was written or removed" in out.stdout
+    assert len(out.stdout.splitlines()) == 1
+    assert "config/project.json" in out.stdout
+    assert matrix_path(repo).read_bytes() == earlier
 
     usage = subprocess.run(
         [sys.executable, str(repo / "scripts" / _CLI), "--no-such-flag"],
