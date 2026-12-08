@@ -192,6 +192,7 @@ template's own example, which its checks and transports still use.
 ├── models/      template: model adapters
 ├── runtimes/    template: engines that run an agent's plan
 ├── evals/       template: evaluation cases
+├── playbooks/   template: copies of shared playbooks, written only by the sync
 ├── containers/  template: Dockerfiles and compose files
 ├── ops/         template: deployment and operations files
 ├── test-docs/   test plans and the coverage register
