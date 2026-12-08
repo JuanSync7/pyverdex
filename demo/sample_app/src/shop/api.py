@@ -22,4 +22,4 @@ def handle_checkout(payload: str) -> str:
             reserve(item["sku"], item["qty"])
     except OutOfStock as exc:
         return json.dumps({"ok": False, "error": str(exc)})
-    return json.dumps({"ok": True, "total": final_price(total, vip)})
+    return json.dumps({"ok": True, "total": final_price(total, vip=vip)})

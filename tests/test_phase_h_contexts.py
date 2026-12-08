@@ -85,7 +85,7 @@ def _ctx_project(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def _collect(root: Path, dynamic_contexts: bool) -> None:
+def _collect(root: Path, *, dynamic_contexts: bool) -> None:
     res = adapters.collect_coverage(
         root, root / "src", root / "tests", dynamic_contexts=dynamic_contexts
     )

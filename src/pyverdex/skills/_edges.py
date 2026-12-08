@@ -45,7 +45,7 @@ def _module_name(path: Path, source_root: Path) -> str:
 
 
 def _build_import_map(
-    tree: ast.Module, caller_module: str, is_init: bool = False
+    tree: ast.Module, caller_module: str, *, is_init: bool = False
 ) -> dict[str, str]:
     """{local_name: dotted_target} for every import (absolute + relative).
 
@@ -99,10 +99,10 @@ class _CallVisitor(ast.NodeVisitor):
         self.generic_visit(node)
         self.stack.pop()
 
-    def visit_ClassDef(self, node: ast.ClassDef) -> None:  # noqa: N802
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
         self._enter(node.name, node)
 
-    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:  # noqa: N802
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
         self._enter(node.name, node)
 
     visit_AsyncFunctionDef = visit_FunctionDef  # type: ignore[assignment]
@@ -129,7 +129,7 @@ class _CallVisitor(ast.NodeVisitor):
                 return (base, func.attr)
         return None
 
-    def visit_Call(self, node: ast.Call) -> None:  # noqa: N802
+    def visit_Call(self, node: ast.Call) -> None:
         callee = self._resolve(node.func)
         if callee is not None:
             key = (self.caller_module, self._caller(), callee[0], callee[1])
@@ -154,7 +154,7 @@ def build_function_edges(source_root: Path) -> list[dict[str, Any]]:
         except (SyntaxError, OSError, ValueError):
             continue
         mod = _module_name(py, source_root)
-        parsed[mod] = (tree, _build_import_map(tree, mod, py.name == "__init__.py"))
+        parsed[mod] = (tree, _build_import_map(tree, mod, is_init=py.name == "__init__.py"))
         for n in tree.body:
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 known.add((mod, n.name))

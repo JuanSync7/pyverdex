@@ -107,7 +107,9 @@ def test_file_read_is_sandboxed_to_approved_roots():
 def test_run_endpoint_produces_report(sample_root):
     # a run writes into the project it audits, so it gets a copy
     c, _ = _auothed(str(sample_root))
-    rid = c.post("/api/run", json={"path": str(sample_root), "apply": False}).json()["run_id"]
+    rid = c.post("/api/run", json={"path": str(sample_root), "apply": False}).json()[
+        "run_id"
+    ]
     snap = {}
     for _ in range(80):
         snap = c.get(f"/api/runs/{rid}").json()

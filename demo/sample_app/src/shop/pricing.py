@@ -17,7 +17,7 @@ def tier_discount(total: float) -> float:
     return 0.0
 
 
-def final_price(total: float, vip: bool = False) -> float:
+def final_price(total: float, *, vip: bool = False) -> float:
     """Apply tier discount, plus a VIP bonus capped at 30%."""
     disc = tier_discount(total)
     if vip:

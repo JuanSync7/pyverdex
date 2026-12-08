@@ -15,7 +15,7 @@ pauses; pass ``--yes`` to auto-approve all gates (CI), or resume later with
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Annotated, Any, Optional
 
 import typer
 from rich.console import Console
@@ -40,6 +40,7 @@ def _load_config(
     source: Optional[str],
     test: Optional[str],
     level: Optional[str] = None,
+    *,
     apply: bool = False,
 ) -> Config:
     cfg = Config.load(config)
@@ -103,6 +104,7 @@ def _drive(
     cfg: Config,
     first_input: EngineState | Command[Any],
     thread: str,
+    *,
     assume_yes: bool,
 ) -> dict[str, Any]:
     from langgraph.types import Command
@@ -153,21 +155,26 @@ def run(
         "e2e (e2e currently runs the integration pipeline). Omit to run every "
         "stage.",
     ),
-    yes: bool = typer.Option(False, "--yes", "-y", help="Auto-approve all gates."),
-    apply: bool = typer.Option(
-        False,
-        "--apply",
-        help="Close the loop: write approved generated + integration tests to disk "
-        "(default is propose-only).",
-    ),
+    *,
+    yes: Annotated[
+        bool, typer.Option("--yes", "-y", help="Auto-approve all gates.")
+    ] = False,
+    apply: Annotated[
+        bool,
+        typer.Option(
+            "--apply",
+            help="Close the loop: write approved generated + integration tests to "
+            "disk (default is propose-only).",
+        ),
+    ] = False,
 ) -> None:
-    cfg = _load_config(config, project_root, source, test, level, apply)
+    cfg = _load_config(config, project_root, source, test, level, apply=apply)
     console.print(
         f"[bold]pyverdex[/bold] verifying [cyan]{cfg.abs_source_root}[/cyan]"
         + (f"  [dim](level: {level})[/dim]" if level else "")
         + ("  [dim](apply-mode)[/dim]" if apply else "")
     )
-    state = _drive(cfg, initial_state(cfg), thread, yes)
+    state = _drive(cfg, initial_state(cfg), thread, assume_yes=yes)
     _print_log(state)
     _print_summary(state)
 
@@ -177,11 +184,16 @@ def resume(
     thread: str = typer.Option("pyverdex", "--thread", help="Run/thread id."),
     config: Optional[str] = typer.Option(None, "--config", "-c"),
     project_root: Optional[str] = typer.Option(None, "--project-root"),
-    approve: bool = typer.Option(False, "--approve", help="Approve the pending gate."),
-    reject: bool = typer.Option(False, "--reject", help="Reject the pending gate."),
-    yes: bool = typer.Option(
-        False, "--yes", "-y", help="Auto-approve remaining gates."
-    ),
+    *,
+    approve: Annotated[
+        bool, typer.Option("--approve", help="Approve the pending gate.")
+    ] = False,
+    reject: Annotated[
+        bool, typer.Option("--reject", help="Reject the pending gate.")
+    ] = False,
+    yes: Annotated[
+        bool, typer.Option("--yes", "-y", help="Auto-approve remaining gates.")
+    ] = False,
 ) -> None:
     from langgraph.types import Command
 
@@ -189,7 +201,7 @@ def resume(
     decision = {"approve": not reject and (approve or True)}
     if reject:
         decision = {"approve": False}
-    state = _drive(cfg, Command(resume=decision), thread, yes)
+    state = _drive(cfg, Command(resume=decision), thread, assume_yes=yes)
     _print_log(state)
     _print_summary(state)
 
