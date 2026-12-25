@@ -16,12 +16,20 @@ from typing import Optional
 Skipped = list[dict[str, str]]
 
 
+def _plain(text: str) -> str:
+    """*text* with each control character replaced: the path and the reason
+    come from the audited project and are printed to a terminal."""
+    return "".join(ch if ch.isprintable() else "?" for ch in text)
+
+
 def note(skipped: Optional[Skipped], path: Path, stage: str, exc: Exception) -> None:
     """Append *path* to *skipped* with the stage that met it and why."""
     if skipped is None:
         return
     reason = f"{type(exc).__name__}: {exc}"
-    skipped.append({"path": str(path), "stage": stage, "reason": reason[:200]})
+    skipped.append(
+        {"path": _plain(str(path)), "stage": stage, "reason": _plain(reason)[:200]}
+    )
 
 
 def merge(into: Skipped, more: Optional[Skipped]) -> None:

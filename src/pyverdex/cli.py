@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Optional
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from .config import Config, parse_levels
@@ -69,9 +70,9 @@ def _load_config(
 
 def _print_log(state: dict[str, Any]) -> None:
     for line in state.get("log", []):
-        console.print(f"  [dim]·[/dim] {line}")
+        console.print(f"  [dim]·[/dim] {escape(line)}")
     for err in state.get("errors", []):
-        console.print(f"  [red]![/red] {err}")
+        console.print(f"  [red]![/red] {escape(err)}")
 
 
 def _print_summary(state: dict[str, Any]) -> None:
@@ -101,7 +102,9 @@ def _print_summary(state: dict[str, Any]) -> None:
             "of the measurements:[/yellow]"
         )
         for item in skipped:
-            console.print(f"  [yellow]![/yellow] {item['path']} ({item['stage']})")
+            console.print(
+                f"  [yellow]![/yellow] {escape(item['path'])} ({escape(item['stage'])})"
+            )
     console.print(
         f"Overall: [bold]{uc.get('overall_status')}[/bold]  "
         f"· report: {state.get('report_path')}"

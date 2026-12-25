@@ -9,7 +9,13 @@ from pathlib import Path
 
 from pyverdex.config import Config, GateMode, StageConfig, StageName
 from pyverdex.report.builder import build_unified_report, render_html
-from pyverdex.skills import build_function_edges, contexts, edge_coverage, realness
+from pyverdex.skills import (
+    build_function_edges,
+    contexts,
+    edge_coverage,
+    realness,
+    skips,
+)
 from pyverdex.skills.audit import build_audit_graph
 
 GOOD = "def helper():\n    return 1\n\n\ndef top():\n    return helper()\n"
@@ -138,3 +144,57 @@ def test_the_html_report_shows_what_was_left_out(tmp_path):
     assert "src/pkg/broken.py" in html and "edge map" in html
     state["skipped_inputs"] = []
     assert "could not be read" not in render_html(build_unified_report(state, Config()))
+
+
+EVIL = "src/<img src=x onerror=alert(1)>.py"
+
+
+def test_a_hostile_file_name_is_escaped_in_the_html_report(tmp_path):
+    state = {
+        "project_root": str(tmp_path),
+        "source_root": str(tmp_path),
+        "test_root": str(tmp_path),
+        "skipped_inputs": [{"path": EVIL, "stage": "edge map", "reason": "<b>x</b>"}],
+    }
+    html = render_html(build_unified_report(state, Config()))
+    assert "<img src=x" not in html and "<b>x</b>" not in html
+    assert "&lt;img src=x onerror=alert(1)&gt;.py" in html
+
+
+def test_a_skipped_path_carries_no_control_character(tmp_path):
+    skipped: list[dict[str, str]] = []
+    skips.note(skipped, Path("a\x1b[31mred\nb.py"), "edge map", ValueError("x\x1by"))
+    assert skipped[0]["path"] == "a?[31mred?b.py"
+    assert "\x1b" not in skipped[0]["reason"]
+
+
+def test_the_command_line_prints_a_hostile_name_as_text():
+    from io import StringIO
+
+    from rich.console import Console
+
+    from pyverdex import cli
+
+    out = StringIO()
+    old = cli.console
+    cli.console = Console(file=out, force_terminal=False, width=200)
+    try:
+        cli._print_log({"log": ["skipped [red]x[/red] [/nope]"], "errors": ["[bold]e"]})
+        cli._print_summary(
+            {
+                "unified_coverage": {
+                    "dimensions": [],
+                    "overall_status": "pass",
+                    "skipped_inputs": [
+                        {"path": "[red]p[/red].py", "stage": "[/x]", "reason": "r"}
+                    ],
+                },
+                "report_path": "r",
+            }
+        )
+    finally:
+        cli.console = old
+    text = out.getvalue()
+    assert "skipped [red]x[/red] [/nope]" in text
+    assert "[bold]e" in text
+    assert "[red]p[/red].py ([/x])" in text

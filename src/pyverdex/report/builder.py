@@ -108,7 +108,7 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
         if lvl and funcs[k].test_level is None:
             # assignment skips validation, so coerce the str to the enum; an
             # unrecognised level in state leaves the function untagged
-            with contextlib.suppress(ValueError):
+            with contextlib.suppress(ValueError):  # noqa: DROP002 -- an unknown level leaves the function untagged, which the report shows as untagged
                 funcs[k].test_level = TestLevel(lvl)
 
     # --- assertion / test-quality dimension ------------------------------
@@ -666,7 +666,9 @@ def render_html(report: UnifiedCoverageReport) -> str:
     """Render a UnifiedCoverageReport to an HTML string with the report template."""
     env = Environment(
         loader=FileSystemLoader(str(_TEMPLATES)),
-        autoescape=select_autoescape(["html"]),
+        # The template is report.html.j2: without "html.j2" here escaping was
+        # off, and the report prints names taken from the audited project.
+        autoescape=select_autoescape(["html", "html.j2"]),
     )
     return env.get_template("report.html.j2").render(r=report)
 

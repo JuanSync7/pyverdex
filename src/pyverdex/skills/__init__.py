@@ -5,6 +5,7 @@ summary: Holds the stage subgraphs of the engine, and exports the measurement he
 
 from . import _contexts as contexts
 from . import _realness as realness
+from . import _skips as skips
 from ._detect import detect_boundary, detect_framework
 from ._edges import build_function_edges, compute_edge_coverage, edge_coverage
 from ._testrun import green_run
@@ -18,4 +19,5 @@ __all__ = [
     "edge_coverage",
     "green_run",
     "realness",
+    "skips",
 ]
