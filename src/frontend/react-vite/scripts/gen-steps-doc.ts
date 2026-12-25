@@ -4,7 +4,7 @@
 //                                     it as a download (and the drift test reads it)
 // Run from this app's folder:  npm run gen:docs   (vite-node, already in the dev dependency tree)
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderStepsMarkdown } from "./steps-doc";
@@ -15,8 +15,12 @@ const targets = [
 ] as const;
 
 for (const [variant, url] of targets) {
-  const md = renderStepsMarkdown(variant);
   const path = fileURLToPath(url);
+  // The `updated:` line belongs to the document stamp (make restamp-docs), so
+  // a rewrite keeps the date the file already carries.
+  const stamped = existsSync(path) ? /^updated: .*$/m.exec(readFileSync(path, "utf8"))?.[0] : undefined;
+  const rendered = renderStepsMarkdown(variant);
+  const md = stamped ? rendered.replace(/^updated: .*$/m, stamped) : rendered;
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, md, "utf8");
   console.log(`wrote ${path} (${String(md.length)} bytes)`);

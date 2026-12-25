@@ -13,9 +13,11 @@ describe("seven-steps markdown doc", () => {
       ["download", "public/seven-steps.md"],
       ["doc", "../../../docs/SEVEN_STEPS.md"],
     ] as const) {
+      // The `updated:` line belongs to the document stamp, not the generator.
+      const unstamped = (md: string) => md.replace(/^updated: .*$/m, "updated: (stamp)");
       const onDisk = readFileSync(resolve(process.cwd(), rel), "utf8");
-      expect(onDisk, `${rel} is stale — run \`npm run gen:docs\``).toBe(
-        renderStepsMarkdown(variant),
+      expect(unstamped(onDisk), `${rel} is stale — run \`npm run gen:docs\``).toBe(
+        unstamped(renderStepsMarkdown(variant)),
       );
     }
   });
