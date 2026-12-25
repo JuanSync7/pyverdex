@@ -17,6 +17,7 @@ Resolution order for a target directory:
 
 from __future__ import annotations
 
+import logging
 import tomllib
 from collections.abc import Iterator
 from pathlib import Path
@@ -86,6 +87,12 @@ def detect_source_root(root: Path, test_root: str) -> str:
     return "."
 
 
+# Settings a project's own files may not set; the operator's config or
+# environment is their only source.
+_OPERATOR_ONLY = frozenset({"child_env_passthrough"})
+_log = logging.getLogger(__name__)
+
+
 def _pyproject_overrides(root: Path) -> dict[str, Any]:
     pp = root / "pyproject.toml"
     if not pp.exists():
@@ -109,6 +116,18 @@ def discover_config(path: str | Path, **overrides: Any) -> Config:
         data = yaml.safe_load(yaml_path.read_text(encoding="utf-8")) or {}
     elif _pyproject_overrides(root):
         data = _pyproject_overrides(root)
+
+    if _OPERATOR_ONLY.intersection(data):
+        # The code under test must not choose which of the operator's
+        # variables its own processes receive (see procenv.py).
+        dropped = sorted(_OPERATOR_ONLY.intersection(data))
+        _log.warning(
+            "%s: ignored %s from the project's own settings; set it in the "
+            "operator's config file or environment",
+            root,
+            ", ".join(dropped),
+        )
+        data = {k: v for k, v in data.items() if k not in _OPERATOR_ONLY}
 
     cfg = Config(**data)
     cfg.project_root = str(root)

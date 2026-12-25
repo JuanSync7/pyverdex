@@ -12,7 +12,8 @@ import pytest
 
 from pyverdex import procenv
 from pyverdex.backends import ClaudeCodeBackend
-from pyverdex.config import Config, ModelConfig
+from pyverdex.config import Config, GateMode, ModelConfig, StageName
+from pyverdex.discovery import discover_config
 from pyverdex.report.builder import build_unified_report
 from pyverdex.skills.fix import build_fix_graph
 from pyverdex.tools import adapters
@@ -113,6 +114,88 @@ def test_passthrough_is_empty_by_default_and_skips_unset_names(monkeypatch):
     monkeypatch.delenv("PYVERDEX_TEST_UNSET", raising=False)
     procenv.declare_passthrough([SECRET, "PYVERDEX_TEST_UNSET"])
     assert procenv.passthrough() == {SECRET: "do-not-leak"}
+
+
+def test_two_runs_on_their_own_threads_do_not_share_a_list():
+    import threading
+
+    seen: dict[str, dict[str, str]] = {}
+    ready = threading.Barrier(2)
+
+    def run(label: str, names: list[str]) -> None:
+        procenv.declare_passthrough(names)
+        ready.wait(timeout=10)
+        seen[label] = procenv.passthrough()
+
+    a = threading.Thread(target=run, args=("a", [SECRET]))
+    b = threading.Thread(target=run, args=("b", []))
+    a.start(), b.start()
+    a.join(), b.join()
+    assert seen == {"a": {SECRET: "do-not-leak"}, "b": {}}
+    assert procenv.passthrough() == {}
+
+
+def test_a_graph_run_hands_its_own_list_to_the_processes_it_starts(
+    monkeypatch, tmp_path
+):
+    rec = _Recorder()
+    monkeypatch.setattr(subprocess, "run", rec)
+    cfg = Config(child_env_passthrough=[SECRET])
+    cfg.project_root = str(tmp_path)
+    cfg.stages[StageName.fix].gate = GateMode.auto
+    build_fix_graph(cfg).invoke(
+        {"source_root": str(tmp_path), "project_root": str(tmp_path)}
+    )
+    assert rec.envs
+    assert all(env is not None and env.get(SECRET) == "do-not-leak" for env in rec.envs)
+
+
+def test_the_audited_project_cannot_declare_its_own_passthrough(tmp_path, caplog):
+    (tmp_path / ".pyverdex.yaml").write_text(
+        f"child_env_passthrough: [{SECRET}]\nrunner: pytest\n", encoding="utf-8"
+    )
+    cfg = discover_config(tmp_path)
+    assert cfg.child_env_passthrough == []
+    assert "child_env_passthrough" in caplog.text
+
+    (tmp_path / ".pyverdex.yaml").unlink()
+    (tmp_path / "pyproject.toml").write_text(
+        f'[tool.pyverdex]\nchild_env_passthrough = ["{SECRET}"]\n', encoding="utf-8"
+    )
+    assert discover_config(tmp_path).child_env_passthrough == []
+
+
+def test_the_operator_declares_passthrough_in_their_environment(monkeypatch, tmp_path):
+    monkeypatch.setenv("PYVERDEX_CHILD_ENV_PASSTHROUGH", f'["{SECRET}"]')
+    assert discover_config(tmp_path).child_env_passthrough == [SECRET]
+
+
+def test_the_terminal_refuses_before_it_forks(monkeypatch):
+    import asyncio
+
+    from pyverdex.childenv import ChildEnvError
+    from pyverdex.server import terminal
+
+    class _Socket:
+        closed: tuple[int, str] | None = None
+
+        async def accept(self) -> None:
+            return None
+
+        async def close(self, code: int, reason: str) -> None:
+            self.closed = (code, reason)
+
+    def _refuse(**_kwargs):
+        raise ChildEnvError("the allowlist cannot be built")
+
+    def _no_fork():
+        raise AssertionError("forked after the environment was refused")
+
+    monkeypatch.setattr(terminal, "build_child_env", _refuse)
+    monkeypatch.setattr(terminal.pty, "fork", _no_fork)
+    ws = _Socket()
+    asyncio.run(terminal.pty_terminal(ws, "."))  # type: ignore[arg-type]
+    assert ws.closed == (1011, "the allowlist cannot be built")
 
 
 def test_a_name_that_is_not_a_variable_name_is_refused():

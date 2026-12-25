@@ -26,9 +26,7 @@ from typing import Optional
 
 from fastapi import WebSocket, WebSocketDisconnect
 
-from pyverdex.childenv import build_child_env
-
-from ..procenv import passthrough
+from pyverdex.childenv import ChildEnvError, build_child_env
 
 
 def _set_winsize(fd: int, rows: int, cols: int) -> None:
@@ -40,20 +38,25 @@ async def pty_terminal(ws: WebSocket, cwd: str, *, shell: Optional[str] = None) 
     """Accept the WebSocket, start a shell in cwd on a pty, and bridge input and output until either side closes."""
     shell = shell or os.environ.get("SHELL", "/bin/bash")
     await ws.accept()
+    # Built before the fork: a refusal here must reach the client, not leave a
+    # second copy of the server running in the child. The terminal is not a
+    # run, so it gets the allowlist and no run's pass-through list.
+    try:
+        env = build_child_env(
+            extra={"TERM": "xterm-256color", "PYVERDEX_WEB_TERMINAL": "1"}
+        )
+    except ChildEnvError as exc:
+        await ws.close(code=1011, reason=str(exc)[:120])
+        return
 
     pid, fd = pty.fork()
-    if pid == 0:  # child → become the shell
-        with contextlib.suppress(OSError):
-            os.chdir(cwd)
-        env = build_child_env(
-            extra={
-                **passthrough(),
-                "TERM": "xterm-256color",
-                "PYVERDEX_WEB_TERMINAL": "1",
-            }
-        )
-        os.execvpe(shell, [shell, "-i"], env)
-        os._exit(1)  # pragma: no cover
+    if pid == 0:  # child → become the shell, or end; never return into the server
+        try:
+            with contextlib.suppress(OSError):
+                os.chdir(cwd)
+            os.execvpe(shell, [shell, "-i"], env)
+        finally:
+            os._exit(1)
 
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue[bytes | None] = asyncio.Queue()
