@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 title: serve_demo — start the pyverdex web app on the bundled demo project
-summary: Syncs the Python environment with uv, builds the web app when src/pyverdex/server/dist/index.html is absent and npm is on PATH (without npm it says the API is served alone), then serves demo/sample_app on --host and --port (default 127.0.0.1:8000) until stopped: the launcher is replaced by the server, so stopping it stops the server and its exit status is the server's. Every child gets the allowlisted environment of scripts/child_env.py, and the server alone also gets the model adapter's credential variables; PYVERDEX_* settings variables are not passed on, so a configured run is `pyverdex serve` itself. uv is looked for on PATH and then in ~/.local/bin; without it it is exit 11 before anything runs; a failed sync or build ends it with that step's status; a host or port that is not one is exit 2.
+summary: Syncs the Python environment with uv, builds the web app when src/pyverdex/server/dist/index.html is absent and npm is on PATH (without npm it says the API is served alone), then serves demo/sample_app on --host and --port (default 127.0.0.1:8000) until stopped: the launcher is replaced by the server, so stopping it stops the server and its exit status is the server's. Every child gets the allowlisted environment of scripts/child_env.py, and the server alone also gets the model adapter's credential variables; PYVERDEX_* settings variables are not passed on, so a configured run is `pyverdex serve` itself. uv is looked for on PATH and then in ~/.local/bin; without it it is exit 11 before anything runs; a failed sync or build ends it with that step's status; a host or port that is not one is exit 2; a child environment that cannot be built from config/project.json is exit 14, before anything starts.
 effect: writes
 rerun: unsafe
 """
@@ -16,7 +16,8 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(_HERE)
 
 sys.path.insert(0, _HERE)
-from child_env import build_child_env  # noqa: E402
+import config_loader  # noqa: E402
+from child_env import ChildEnvError, build_child_env  # noqa: E402
 from exit_codes import ExitCode, finish, passthrough, report  # noqa: E402
 
 del sys.path[0]
@@ -85,6 +86,21 @@ def main(argv=None, root=None, run=_run, which=shutil.which, serve=_serve):
         host, port = _arguments(sys.argv[1:] if argv is None else list(argv))
     except _Refused as refused:
         return report(ExitCode.USAGE, "serve_demo: bad arguments", str(refused), _USAGE)
+    # Before anything is looked for or started: without a readable allowlist
+    # no child may start, and that refusal should not depend on what this
+    # machine has installed.
+    try:
+        build_child_env()
+    except ChildEnvError as exc:
+        # a merge-conflict hunk is finished by resolving the update: USAGE
+        conflicted = config_loader.is_conflict(exc.__cause__ or exc)
+        return report(
+            ExitCode.USAGE if conflicted else ExitCode.CONFIG,
+            "the child environment is refused",
+            str(exc),
+            "correct the named environment variable or config/project.json "
+            "child_env policy, then rerun",
+        )
     # uv's installer puts it in ~/.local/bin, which PATH may not hold yet
     uv = (
         "uv"

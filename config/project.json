@@ -12,6 +12,7 @@
   },
   "structure": {
     "_comment": "Top-level directories this project adds beyond the CONVENTIONS section 2 taxonomy, by name. scripts/check_structure.py check_B errors on any other non-hidden top-level directory, on a name here that does not exist or is already in the taxonomy, and on a declared directory without README.md and CLAUDE.md. Names only: the directory's own README.md summary says why it exists. excluded_trees maps each checkout-relative directory, such as a vendored checkout copied in from another repository or a build output, that git ignores and that every walk of the source tree (check_structure and every gate built on its walk, the document walkers, the corpus build) leaves out, to the reason. An entry has the shape of tests.cache_dir (relative, forward slashes, no empty, . or .. part, links staying inside the checkout) and a non-blank reason, and git must track nothing at or under it and must ignore it; an absent directory is accepted, since an ignored tree is absent in a fresh clone. check_H refuses any other entry, and a refused entry leaves nothing out, so the tree is walked and judged again.",
+
     "extra_toplevel": ["examples"],
     "excluded_trees": {"src/pyverdex/tools/vendored":"a git-ignored checkout of the separate juansync-synapse repository, filled by scripts/sync_vendor.py and never committed here","src/pyverdex/knowledge":"a git-ignored checkout of the separate juansync-synapse repository, filled by scripts/sync_vendor.py and never committed here"}
   },

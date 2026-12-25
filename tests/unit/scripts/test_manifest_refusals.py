@@ -149,6 +149,18 @@ _READERS = (
         ),
     ),
     (
+        "scripts/serve_demo.py",
+        "environment",
+        (),
+        (
+            14,
+            "",
+            "the child environment is refused: config/project.json does not exist, so no child may "
+            "start without an allowlist; correct the named environment variable or config/project.json "
+            "child_env policy, then rerun\n",
+        ),
+    ),
+    (
         "scripts/canary.py",
         "settings",
         (),
