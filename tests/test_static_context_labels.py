@@ -6,10 +6,19 @@ summary: Checks that the target's own static coverage label is told apart from a
 from pathlib import Path
 
 import coverage
+import pytest
 
 from pyverdex import procenv
 from pyverdex.skills import boot, contexts
 from pyverdex.tools import adapters
+
+
+@pytest.fixture(autouse=True)
+def _no_declared_names_left_behind():
+    """Some tests here declare pass-through names; none may reach the next."""
+    yield
+    procenv.declare_passthrough([])
+
 
 _SRC = "def create_app():\n    return {}\n\n\ndef other():\n    return 1\n"
 _TEST = (

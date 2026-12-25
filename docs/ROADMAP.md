@@ -112,8 +112,12 @@ to S4 land (ADR P4).
   because `make verify` has not run green end to end. Its first step needs
   the pinned secret scanner installed (`make secrets-install`, a download the
   owner starts). The template's own test suite, run in parts on this branch,
-  still fails in four places, each a fault in the template that its
-  maintainer session reproduced and has not yet released a fix for: the
+  still fails in four places. Three are faults in the template that its
+  maintainer session reproduced and has not yet released a fix for; the
+  fourth is partly this project's own and is an open decision for the owner
+  (the one read in `src/pyverdex/procenv.py` stays a finding even once the
+  template's copy is fixed, and the template's exception list has no room
+  for it). They are: the
   manifest-refusal cases for `config/project.json` (they count this project's
   process starts as extra errors), the gRPC case of the environment check (it
   reads this project's dependencies) and the `make unit` effect proof that
