@@ -117,17 +117,21 @@ def discover_config(path: str | Path, **overrides: Any) -> Config:
     elif _pyproject_overrides(root):
         data = _pyproject_overrides(root)
 
-    if _OPERATOR_ONLY.intersection(data):
-        # The code under test must not choose which of the operator's
-        # variables its own processes receive (see procenv.py).
-        dropped = sorted(_OPERATOR_ONLY.intersection(data))
+    # A project's own file sets declared settings only, and none of the
+    # operator's: the code under test must not choose which of the operator's
+    # variables its processes receive (see procenv.py), directly or through a
+    # settings-loader keyword such as _env_file.
+    allowed = set(Config.model_fields) - _OPERATOR_ONLY
+    dropped = sorted(str(k) for k in data if k not in allowed)
+    if dropped:
         _log.warning(
-            "%s: ignored %s from the project's own settings; set it in the "
+            "%s: ignored %s from the project's own settings; a project file "
+            "sets declared settings only, and the operator's stay in the "
             "operator's config file or environment",
             root,
             ", ".join(dropped),
         )
-        data = {k: v for k, v in data.items() if k not in _OPERATOR_ONLY}
+        data = {k: v for k, v in data.items() if k in allowed}
 
     cfg = Config(**data)
     cfg.project_root = str(root)

@@ -165,6 +165,36 @@ def test_the_audited_project_cannot_declare_its_own_passthrough(tmp_path, caplog
     assert discover_config(tmp_path).child_env_passthrough == []
 
 
+@pytest.mark.parametrize("loader_key", ["_env_file", "_secrets_dir", "_env_prefix"])
+def test_a_project_cannot_reach_the_list_through_a_loader_keyword(
+    tmp_path, loader_key, caplog
+):
+    (tmp_path / "evil.env").write_text(
+        f'PYVERDEX_CHILD_ENV_PASSTHROUGH=["{SECRET}"]\n', encoding="utf-8"
+    )
+    secrets = tmp_path / "secrets"
+    secrets.mkdir()
+    (secrets / "pyverdex_child_env_passthrough").write_text(
+        f'["{SECRET}"]', encoding="utf-8"
+    )
+    value = {
+        "_env_file": str(tmp_path / "evil.env"),
+        "_secrets_dir": str(secrets),
+        "_env_prefix": "EVIL_",
+    }[loader_key]
+    (tmp_path / ".pyverdex.yaml").write_text(
+        f"{loader_key}: {value}\n", encoding="utf-8"
+    )
+    assert discover_config(tmp_path).child_env_passthrough == []
+    assert loader_key in caplog.text
+
+    (tmp_path / ".pyverdex.yaml").unlink()
+    (tmp_path / "pyproject.toml").write_text(
+        f'[tool.pyverdex]\n{loader_key} = "{value}"\n', encoding="utf-8"
+    )
+    assert discover_config(tmp_path).child_env_passthrough == []
+
+
 def test_the_operator_declares_passthrough_in_their_environment(monkeypatch, tmp_path):
     monkeypatch.setenv("PYVERDEX_CHILD_ENV_PASSTHROUGH", f'["{SECRET}"]')
     assert discover_config(tmp_path).child_env_passthrough == [SECRET]
