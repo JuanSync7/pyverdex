@@ -137,3 +137,20 @@ def test_an_expanded_label_keeps_the_spaces_coverage_keeps(tmp_path, monkeypatch
         "[run]\ncontext = ${PYVERDEX_TEST_RUN_LABEL}\n", encoding="utf-8"
     )
     assert adapters.target_static_context(tmp_path) == " ci "
+
+
+def test_a_target_label_that_starts_with_the_engines_mark_is_not_measured(tmp_path):
+    """A target may by chance or on purpose label its runs with the engine's
+    own mark. Its data cannot then be told from the engine's per-test data, so
+    nothing is attributed."""
+    root = _project(tmp_path)
+    label = adapters.PER_TEST_MARK + "|ci"
+    (root / ".coveragerc").write_text(f"[run]\ncontext = {label}\n", encoding="utf-8")
+    adapters.collect_coverage(
+        root, root / "src", root / "tests", dynamic_contexts=False
+    )
+
+    assert _labels(root) == {label}  # control
+    assert contexts.read_test_contexts(root, root / "src") is None
+    report = boot.boot_report(root, root / "src")
+    assert report["have_coverage"] is False and report["executed"] is None

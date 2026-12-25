@@ -33,6 +33,7 @@ empty label ``""`` (excluded here).
 from __future__ import annotations
 
 import ast
+import logging
 from pathlib import Path
 from typing import Any, Optional
 
@@ -40,6 +41,8 @@ from ..tools import adapters
 from ._edges import _module_name
 from ._lines import read_source
 from ._skips import Skipped, note
+
+_log = logging.getLogger(__name__)
 
 
 def named_test(label: str, static: str) -> str:
@@ -89,6 +92,17 @@ def read_test_contexts(
     # the target sets one, its static label — that is "no attribution
     # available", not "no test covered anything" and not "a test ran it".
     mark = adapters.PER_TEST_MARK
+    target_static = adapters.target_static_context(Path(project_root))
+    if target_static.startswith(mark):
+        # The target labels its own runs with the engine's mark, so its data
+        # cannot be told from the engine's per-test data: nothing is credited.
+        _log.warning(
+            "%s: the target's static coverage label %r starts with the "
+            "engine's own mark, so no test attribution is read",
+            project_root,
+            target_static,
+        )
+        return None
     if any(c == mark or c.startswith(mark + "|") for c in data.measured_contexts()):
         # The engine's own per-test run recorded this: it stamps its mark in
         # place of the target's static label, so a test is exactly a label
@@ -96,7 +110,7 @@ def read_test_contexts(
         # run that was combined in, and names no test of this one.
         static = mark
     else:
-        static = adapters.target_static_context(Path(project_root))
+        static = target_static
     if not any(named_test(c, static) for c in data.measured_contexts()):
         return None
     src = Path(source_root).resolve()
@@ -150,6 +164,44 @@ def measured_modules(project_root: Path, source_root: Path) -> Optional[set[str]
         except OSError:  # noqa: DROP001 -- a measured path that no longer resolves cannot be under the source root
             continue
     return modules or None
+
+
+def recorded_lines(
+    project_root: Path, source_root: Path
+) -> Optional[dict[str, set[int]]]:
+    """``{module: {line}}`` of every line number ``.coverage`` recorded,
+    under any label; ``None`` when the DB is absent, unreadable or empty.
+
+    These are the numbers as recorded. Coverage's statement view folds the
+    later lines of a statement that spans lines into its first, so it can
+    lack a line that did run, and "this line never ran" cannot be read off
+    it."""
+    try:
+        import coverage as coverage_lib
+    except ImportError:  # pragma: no cover - coverage is a hard dep  # noqa: DROP001 -- None is this function's documented "no data" answer
+        return None
+    data_path = Path(project_root) / ".coverage"
+    if not data_path.exists():
+        return None
+    cov = coverage_lib.Coverage(data_file=str(data_path))
+    try:
+        cov.load()
+    except Exception:  # noqa: BLE001 -- any failure to load is "no data", as in read_test_contexts
+        return None
+    data = cov.get_data()
+    src = Path(source_root).resolve()
+    result: dict[str, set[int]] = {}
+    for fpath in data.measured_files():
+        try:
+            resolved = Path(fpath).resolve()
+            if not resolved.is_relative_to(src):
+                continue
+        except OSError:  # noqa: DROP001 -- a measured path that no longer resolves cannot be under the source root
+            continue
+        result.setdefault(_module_name(resolved, src), set()).update(
+            data.lines(fpath) or ()
+        )
+    return result or None
 
 
 def function_spans(
@@ -239,6 +291,7 @@ __all__ = [
     "named_test",
     "read_test_contexts",
     "measured_modules",
+    "recorded_lines",
     "function_spans",
     "boundary_test_attribution",
     "test_attribution",

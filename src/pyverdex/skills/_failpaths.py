@@ -44,7 +44,7 @@ from collections import deque
 from pathlib import Path
 from typing import Any, Optional
 
-from ._contexts import measured_modules, read_test_contexts
+from ._contexts import measured_modules, read_test_contexts, recorded_lines
 from ._detect import _module_file
 from ._edges import _executed_lines_by_module
 from ._lines import Anchors, ModuleCode, judge, read_source
@@ -162,6 +162,7 @@ def failure_path_report(
         else None
     )
     measured = executed is not None and contexts is not None and in_data is not None
+    recorded = recorded_lines(Path(project_root), Path(source_root))
     protected: list[dict[str, Any]] = []
     unprotected: list[dict[str, str]] = []
     for key, handlers in handlers_by_key.items():
@@ -184,7 +185,7 @@ def failure_path_report(
             # a handler counts only when a named test ran a line that only
             # its body can emit; lines that ran at import carry no test
             mod_ctx = contexts.get(module, {})
-            ran_lines = (executed or {}).get(module, set())
+            ran_lines = None if recorded is None else recorded.get(module, set())
             verdicts = [judge(h, mod_ctx, ran_lines) for h in handlers]
             forcing: set[str] = set()
             for _, tests in verdicts:

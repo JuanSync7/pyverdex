@@ -167,3 +167,41 @@ def test_an_async_factory_no_one_awaited_is_still_a_measured_zero(tmp_path):
     (factory,) = report["factories"]
     assert factory["executed"] is False
     assert report["executed"] == 0 and report["unmeasurable"] == 0
+
+
+def test_an_entry_on_a_continuation_line_is_still_seen_as_entered(tmp_path):
+    """The factory's first line event is on the second line of a statement
+    that spans lines. Coverage's statement view folds that line into the
+    statement's first; the verdict has to use the lines as recorded."""
+    pkg = tmp_path / "src" / "svc"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
+    (pkg / "mod.py").write_text(
+        "def create_app():\n"
+        "    cfg = (\n"
+        "        1\n"
+        "    )\n"
+        "    yield (lambda: cfg)\n"
+        "    yield (lambda: 2)\n",
+        encoding="utf-8",
+    )
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "test_mod.py").write_text(
+        "from svc.mod import create_app\n\n"
+        "GEN = create_app()\nFIRST = next(GEN)\n\n\n"
+        "def test_resume():\n    assert next(GEN)() == 2\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "pytest.ini").write_text(
+        "[pytest]\npythonpath = src\n", encoding="utf-8"
+    )
+    adapters.collect_coverage(
+        tmp_path, tmp_path / "src", tmp_path / "tests", dynamic_contexts=True
+    )
+
+    report = boot.boot_report(tmp_path, tmp_path / "src")
+
+    (factory,) = report["factories"]
+    assert factory["entry_line"] == 3  # control: the entry is the continuation line
+    assert factory["executed"] is None

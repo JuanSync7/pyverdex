@@ -32,7 +32,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from ._contexts import measured_modules, read_test_contexts
+from ._contexts import measured_modules, read_test_contexts, recorded_lines
 from ._detect import detect_app_factories
 from ._edges import _executed_lines_by_module
 from ._lines import Anchors, judge
@@ -56,6 +56,7 @@ def boot_report(project_root: Path, source_root: Path) -> dict[str, Any]:
         else None
     )
     measured = executed is not None and contexts is not None and in_data is not None
+    recorded = recorded_lines(Path(project_root), Path(source_root))
     records: list[dict[str, Any]] = []
     executed_n = 0
     for f in factories:
@@ -80,7 +81,9 @@ def boot_report(project_root: Path, source_root: Path) -> dict[str, Any]:
             ran, tests = judge(
                 anchors,
                 contexts.get(f["module"], {}),
-                (executed or {}).get(f["module"], set()),
+                # None when the recorded lines cannot be read: resumable
+                # code is then unknown, never a zero
+                None if recorded is None else recorded.get(f["module"], set()),
             )
             record.update({"executed": ran, "tests": tests[:10]})
             if ran:
