@@ -10,7 +10,7 @@ tags: [tool, corpus, retrieval, query]
 summary: Read-only retrieval over wiki/corpus.json — candidate nodes for a question.
 id: tool-query-corpus
 created: 2026-06-17
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 tool_command: python3 scripts/query_corpus.py "QUESTION" --corpus wiki/corpus.json
@@ -82,7 +82,10 @@ the fault: `nodes` not a list, a node not an object or without a string
 `text_excerpt` strings; `path` and `parent` a string or null; `tags` and
 `children` lists of strings; `links` a list of objects each with a string `to`).
 The shape is checked once, where the corpus is loaded. A served level outside the vocabulary prints nothing
-to stdout and exits 14.
+to stdout and exits 14. For a nonempty corpus, a missing or unusable `leave_out`
+record or an unlistable visibility-chain directory also prints nothing to stdout and exits CONFIG (14),
+naming the fault on stderr. Retrieval walks the build's full README chain,
+including alias paths and the exclusions recorded in `leave_out`.
 
 ## Side effects
 READ-ONLY. Reads the corpus and the files its nodes name; writes nothing; no model call (retrieval is

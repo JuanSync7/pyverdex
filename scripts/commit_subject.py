@@ -3,7 +3,7 @@
 title: Commit subjects — one policy matcher for history and message files
 kind: script
 layer: n/a
-summary: Judges a subject against commit_subject policy through one pure matcher. The message-file CLI reads config through config_loader from the current project directory, skips leading blank and comment lines, exempts git merges and autosquash subjects only in message-file mode, and refuses findings with FAILURE, unreadable input with USAGE and malformed policy with CONFIG. Stdlib-only and 3.6-safe for the host hook interpreter; it starts no process and writes no file.
+summary: Judges a subject against commit_subject policy through one pure matcher. The message-file CLI reads config through config_loader from the current project directory, skips leading blank and comment lines, exempts git merges and autosquash subjects only in message-file mode, and refuses findings with FAILED, unreadable input with USAGE and malformed policy with CONFIG. Stdlib-only and 3.6-safe for the host hook interpreter; it starts no process and writes no file.
 effect: read-only
 """
 
@@ -74,7 +74,7 @@ def main(argv=None):
         )
     # Git keeps this marker beside its message even in a linked worktree.
     if os.path.isfile(os.path.join(os.path.dirname(args.message_file), "MERGE_HEAD")):
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     try:
         policy = load_policy(os.getcwd())
     except config_loader.ConfigError as exc:
@@ -104,16 +104,16 @@ def main(argv=None):
             "provide a readable UTF-8 message file",
         )
     if subject.startswith(_AUTOSQUASH_PREFIXES):
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     findings = subject_findings(subject, policy)
     if findings:
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "; ".join(findings),
             args.message_file,
             "write a subject in the declared shape",
         )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

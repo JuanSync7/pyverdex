@@ -10,7 +10,7 @@ tags: [api, agent, surface, aad, adapter]
 summary: Thin FastAPI adapter exposing a neutral AgentSurface over the AAD wire format.
 id: api-rest-fastapi-aad-readme
 created: 2026-06-18
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -29,9 +29,14 @@ one — the neutral contract in `src/` does not change.
 
 ## Mount it
 
+In `api/rest_fastapi/app.py`, use its checkout import scope for dependencies.
+The qualified adapter import works when the REST module is loaded by path,
+through `serve.py`, or by the documented uvicorn command.
+
 ```python
-from backend.agent_surface import AgentSurface   # the neutral contract
-from aad import build_aad_router                  # this adapter
+with _imports["project_imports"](str(_ROOT)):
+    from backend.agent_surface import AgentSurface   # the neutral contract
+    from api.rest_fastapi.aad import build_aad_router  # this adapter
 
 app.include_router(build_aad_router(my_surface))
 ```
@@ -56,9 +61,18 @@ app.include_router(build_aad_router(my_surface))
 
 `aad_version` is `MAJOR.MINOR`: a new minor is additive-only (older readers
 ignore unknown fields); a major is breaking; a shipped field is never mutated.
-`auth.kind: none` is a **dev** default — a production agent declares real auth,
-and the secret stays on the consumer side (the descriptor only says *that* a
-header is needed). See `docs/guides/agent-surface.md` and the ADR.
+`auth.kind: none` is a **dev** default that leaves `/ask` public without a
+dependency. For production, pass `auth_kind="api_key"` or `auth_kind="bearer"`
+and `auth_dependency=your_credential_checker` to `build_aad_router`.
+The caller supplies a FastAPI dependency that enforces the declared auth;
+Keel supplies no credential checker. The router attaches the dependency to
+`/ask` with `Depends`, so rejection prevents `surface.ask` from running.
+The descriptor and health endpoints remain public.
+
+The router raises `ValueError` for an authenticated kind without a dependency,
+for `auth_kind="none"` with a dependency, and for an unsupported `auth_kind`.
+The descriptor never contains the secret.
+See `docs/guides/agent-surface.md` and the ADR.
 
 > Out of scope here: *discovering* others' agents (fetch + SSRF allowlist +
 > version normalization). A template service only **serves** its own

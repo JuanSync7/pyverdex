@@ -2,7 +2,7 @@
 title: Unit — model call limits
 kind: tests
 layer: backend
-summary: models/limits.py reads an adapter's time limit from config/project.json `models.timeout_seconds`, refuses an adapter the map does not name as config_loader.NotSet naming the key and the adapter rather than leaving its call unbounded, refuses an empty map, and refuses a limit that is not a number above zero or is past threading.TIMEOUT_MAX through scripts/config_loader.py, naming the key and the adapter. `max_reply_bytes` reads `models.max_reply_bytes`, refusing a value below 1.
+summary: models/limits.py reads an adapter's time limit from config/project.json `models.timeout_seconds`, refuses an adapter the map does not name as config_loader.NotSet naming the key and the adapter rather than leaving its call unbounded, refuses an empty map, and refuses a limit that is not a number above zero or is past threading.TIMEOUT_MAX through scripts/config_loader.py, naming the key and the adapter. `max_reply_bytes` reads `models.max_reply_bytes`, refusing a value below 1 or past sys.maxsize.
 """
 
 import json
@@ -67,8 +67,8 @@ def test_the_reply_cap_is_read_from_the_models_block(tmp_path):
     assert limits.max_reply_bytes(_project(tmp_path, {"max_reply_bytes": 9})) == 9
 
 
-@pytest.mark.parametrize("bad", [0, -1, True, "9"])
-def test_a_reply_cap_below_one_is_refused(tmp_path, bad):
+@pytest.mark.parametrize("bad", [0, -1, True, "9", sys.maxsize + 1])
+def test_a_reply_cap_out_of_its_bound_is_refused(tmp_path, bad):
     root = _project(tmp_path, {"max_reply_bytes": bad})
     with pytest.raises(config_loader.WrongValue, match=r"models\.max_reply_bytes"):
         limits.max_reply_bytes(root)

@@ -6,6 +6,8 @@ summary: wiki/corpus.json is the gitignored world-model the corpus agents actual
 """
 
 import ast
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -17,6 +19,9 @@ sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
 import check_corpus as cc  # noqa: E402
 import check_structure as cs  # noqa: E402
+import config_loader  # noqa: E402
+from child_env import build_child_env  # noqa: E402
+from exit_codes import ExitCode  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -59,6 +64,45 @@ def repo(tmp_path):
 def _write_local(root, corpus):
     (root / "wiki").mkdir(exist_ok=True)
     (root / "wiki" / "corpus.json").write_text(cc._dumps(corpus), encoding="utf-8")
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can list chmod 000 directories")
+@pytest.mark.parametrize("existing", [False, True])
+def test_unlistable_directory_is_a_named_config_refusal(repo, existing):
+    _write_local(repo, cc._fresh(str(repo), 8))
+    blocked = repo / "docs"
+    args = ["--root", str(repo)]
+    if existing:
+        args += ["--corpus", "wiki/corpus.json"]
+    timeout_key = ("tests", "child_timeout_seconds")
+    timeout = config_loader.resolve(
+        config_loader.read(str(_ROOT)),
+        config_loader.rows(timeout_key),
+        config_loader.CONFIG_FILE,
+    )[timeout_key]
+    blocked.chmod(0)
+    try:
+        result = subprocess.run(
+            [sys.executable, "-B", str(_ROOT / "scripts/jobs/check_corpus.py"), *args],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env=build_child_env(),
+        )
+    finally:
+        blocked.chmod(0o700)
+    assert result.returncode == ExitCode.CONFIG, result.stderr
+    assert "docs" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("rel", ["bad.md", "src/bad.py"])
+def test_bad_source_names_source_instead_of_manifest(repo, capsys, rel):
+    (repo / rel).write_bytes(b"\xff")
+    assert cc.main(["--root", str(repo)]) == ExitCode.CONFIG
+    error = capsys.readouterr().err
+    assert rel in error and "source" in error
+    assert "config/project.json cannot be used" not in error
 
 
 def test_absent_local_corpus_is_green_and_loud(repo, capsys):
@@ -253,3 +297,47 @@ def test_every_known_edge_kind_validates(kind):
 def test_an_unknown_edge_kind_is_an_error_naming_the_vocabulary():
     errs = cc.validate(_one_edge("vibes"))
     assert len(errs) == 1 and "vibes" in errs[0] and "kind" in errs[0], errs
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_corpus_reader_json_depth_boundary(tmp_path, extra):
+    import json
+
+    depth = cc.config_loader.JSON_MAX_DEPTH + extra
+    text = '{"nodes":[],"pad":' + "[" * (depth - 1) + "0" + "]" * (depth - 1) + "}"
+    path = tmp_path / "corpus.json"
+    path.write_text(text)
+    assert cc._load_corpus(str(path)) == (
+        (None, "JSON nesting exceeds keel's limit") if extra else (json.loads(text), "")
+    )
+
+
+@pytest.mark.parametrize("field", cc.REQUIRED_FIELDS)
+def test_wrong_node_field_types_are_findings(field):
+    corpus = _one_edge("link")
+    corpus["nodes"][0][field] = {}
+    findings = cc.validate(corpus)
+    assert findings and any(field in finding for finding in findings)
+
+
+@pytest.mark.parametrize("field", ["to", "via", "source", "kind", "score"])
+def test_wrong_edge_field_types_are_findings(field):
+    corpus = _one_edge("link")
+    corpus["nodes"][0]["links"][0][field] = {}
+    findings = cc.validate(corpus)
+    assert findings and any(
+        field in finding or "links" in finding for finding in findings
+    )
+
+
+@pytest.mark.parametrize("field", ["children", "tags"])
+def test_unhashable_list_members_are_findings(field):
+    corpus = _one_edge("link")
+    corpus["nodes"][0][field] = [{}]
+    assert cc.validate(corpus)
+
+
+def test_a_boolean_is_not_a_numeric_link_score():
+    corpus = _one_edge("link")
+    corpus["nodes"][0]["links"][0]["score"] = True
+    assert any("score" in finding for finding in cc.validate(corpus))

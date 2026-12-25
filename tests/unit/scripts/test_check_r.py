@@ -278,6 +278,20 @@ def test_scripts_reachable_from_follows_every_goal_of_a_make_recursion():
     assert got == {"scripts/d.py", "scripts/x.py", "scripts/y.py"}, got
 
 
+@pytest.mark.parametrize(
+    ("recipe", "expected"),
+    [
+        ("$(PY) d.py -- make a b", (["a", "b"], [])),
+        ("timeout 9 $(MAKE) a", (["a"], [])),
+        ("$(PY) d.py -- $(MAKE) -C sub a", ([], ["$(MAKE) -C sub a"])),
+        ("grep make a.txt", ([], [])),
+        ("echo run -- $(MAKE) a", ([], [])),
+    ],
+)
+def test_a_driver_runs_the_make_call_it_is_handed(recipe, expected):
+    assert cs._recursions(recipe) == expected
+
+
 def test_a_recursion_this_check_cannot_follow_is_collected_not_dropped():
     rules = dict(_DRIVER_RULES)
     rules["v"] = ([], ["$(PY) scripts/d.py -- $(MAKE) -C sub a", "$(MAKE) $(GOAL)"])

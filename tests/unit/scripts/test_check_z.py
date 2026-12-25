@@ -530,7 +530,7 @@ def test_work_pattern_refusal_is_one_private_failure(
 ):
     _manifest(repo, dict(_BLOCK, backlog_id=pattern))
     monkeypatch.setattr(cs, "CHECKS", [("Z", cs.check_Z)])
-    assert cs.main(["--root", str(repo)]) == cs.exit_codes.ExitCode.FAILURE
+    assert cs.main(["--root", str(repo)]) == cs.exit_codes.ExitCode.FAILED
     out, error = capsys.readouterr()
     assert out.count("ERROR ") == 1 and "work_naming.backlog_id" in out
     assert pattern not in out + error and "secret" not in out + error
@@ -567,3 +567,10 @@ def test_generated_work_grammar_is_guarded(monkeypatch, key, marker, fault):
         policy, faults = cs.work_naming_policy({"work_naming": _BLOCK})
     assert policy is None and len(faults) == 1
     assert "work_naming." + key in faults[0] and "secret" not in faults[0]
+
+
+def test_a_table_under_an_empty_heading_has_no_campaign_scope():
+    # An empty ATX heading (`##` alone) is a heading: it ends the section of
+    # the campaign above it, so the table below it has no scope.
+    plan = "## CMP-1\n\n##\n\n| Slice |\n|---|\n| CMP-1.S1 |\n"
+    assert cs.parse_plan(plan, _BLOCK, "demo")["tables"][0]["scope"] is None

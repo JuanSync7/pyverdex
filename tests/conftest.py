@@ -1,6 +1,6 @@
 """
 title: Shared pytest fixtures + the test scratch root + the hermetic git environment + the isolation guard + the zero-tests guard + the expiring-tier recorder + the check_structure state guard
-summary: Selects the session scratch root before test imports. tempfile, pytest basetemp and the hermetic git directory use that root. A session autouse fixture directs each test-running process's child environment to its own fixed scratch directory. The fixture restores the changed environment variables at teardown. The xdist controller keeps the session root in the environment it hands its workers. The isolation guard fails tests that reach outside their tier rules. store_copy supplies private copies of listed stores. The selection guard fails runs in which zero tests ran. The expiring-tier recorder writes requested findings as canonical JSON. The state guard puts back, after every test, the scripts/check_structure.py globals run_checks rebinds, so a test that judges a temporary tree never hands a later test its root or config memo (see tests/gate_state.py for how the names are read).
+summary: Selects the session scratch root before test imports. tempfile, pytest basetemp and the hermetic git directory use that root unless basetemp is supplied explicitly. Git discovery is fenced below the resolved basetemp parent, including workers and allowlisted children. A session autouse fixture directs each test-running process's child environment to its own fixed scratch directory. The fixture restores the changed environment variables at teardown. The xdist controller keeps the session root in the environment it hands its workers. The isolation guard fails tests that reach outside their tier rules. store_copy supplies private copies of listed stores. The selection guard fails runs in which zero tests ran. The expiring-tier recorder writes requested findings as canonical JSON. The state guard puts back, after every test, the scripts/check_structure.py globals run_checks rebinds, so a test that judges a temporary tree never hands a later test its root or config memo (see tests/gate_state.py for how the names are read).
 
 Shared pytest fixtures live here.
 
@@ -168,7 +168,24 @@ def _write_record(config):
 def pytest_sessionstart(session):
     # pytest's basetemp may sit outside the system temporary directory
     # (--basetemp), and tmp_path lives under it.
-    isolation_guard.add_root(str(session.config._tmp_path_factory.getbasetemp()))
+    basetemp = str(session.config._tmp_path_factory.getbasetemp())
+    isolation_guard.add_root(basetemp)
+    # The scratch ceiling cannot fence an explicit basetemp outside scratch.
+    # Git skips a ceiling's contents only when climbing from below it, so
+    # fence at the parent, including when a worker starts in popen-gwN.
+    # Resolve before appending: an existing empty entry disables Git's own
+    # symlink resolution for later ceiling entries.
+    # A basetemp directly under the checkout is fenced at itself: its parent is
+    # the checkout, and that fence would hide the repository from every child
+    # started in one of its folders.
+    real = os.path.realpath(basetemp)
+    parent = os.path.dirname(real)
+    fence = real if parent == os.path.realpath(_ROOT) else parent
+    ceilings = os.environ.get("GIT_CEILING_DIRECTORIES", "")
+    if fence not in ceilings.split(os.pathsep):
+        os.environ["GIT_CEILING_DIRECTORIES"] = (
+            ceilings + os.pathsep + fence if ceilings else fence
+        )
 
 
 def _judged(item, phase):

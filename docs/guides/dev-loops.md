@@ -10,7 +10,7 @@ tags: [tdd, bounded-convergence, ralph-loop, testing, e2e, workflow, agents, gui
 summary: The default working loops any human or LLM follows in this repo — test-first, bounded convergence, and end-to-end coverage — all gated by `make verify`.
 id: docs-guides-dev-loops
 created: 2026-06-22
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -19,7 +19,7 @@ canonical: true
 
 Code in this repo is produced by **bounded, gated loops**, not one-shot edits.
 Any agent working here follows them by default — the imperative form lives in the
-root [`AGENT.md`](../../AGENT.md) and [`CONVENTIONS.md`](../../CONVENTIONS.md) §17,
+root [`AGENTS.md`](../../AGENTS.md) and [`CONVENTIONS.md`](../../CONVENTIONS.md) §17,
 so an LLM reads the rules before it touches a file and doesn't need them
 re-explained each session.
 
@@ -40,11 +40,11 @@ make test     # pytest over the whole suite on tests.workers parallel workers (t
 make check    # fast, 3.6-safe structural gate (runs in pre-commit)
 ```
 
-`make test` and `make test-ship` pass pytest-xdist `-n auto --dist worksteal`.
+`make test`, `make test-fast` and `make test-ship` pass pytest-xdist `-n auto --dist worksteal`.
 `tests/conftest.py` answers the count with config/project.json `tests.workers`.
 A count of 0 runs the suite in one process.
 Work stealing lets idle workers take queued tests from a busy worker.
-`make test` and `make test-ship` ask for workers.
+`make test`, `make test-fast` and `make test-ship` ask for workers.
 The ship set is the heaviest part of the suite, so `make test-ship` uses workers.
 A tier target such as `make unit` and a direct `pytest` stay in one process.
 Pass `-n auto --dist worksteal` yourself to run a narrowed selection on workers.
@@ -66,7 +66,7 @@ validated cache directory. The runner refuses by
 name before collection when `addopts` or `PYTEST_ADDOPTS` disables
 `cacheprovider`; remove `-p no:cacheprovider` to use the loop.
 Every other pytest recipe explicitly passes `-p no:cacheprovider`, so
-`make test`, `make verify`, `make test-ship` and the tier targets never read
+`make test`, `make verify`, `make test-fast`, `make test-ship` and the tier targets never read
 the loop's cache. The loop writes no gate evidence.
 
 `make test`, and therefore `make verify`, reports the slowest test durations
@@ -75,6 +75,7 @@ with `--durations`, sized by config/project.json `tests.durations` (default
 `make unit` selects `unit and not slow`: it skips tests marked `slow` and
 is never the gate. `make test` and `make verify` include slow tests;
 `make test-ship` retains them within its configured renderer modules.
+`make test-fast` retains them outside those modules.
 Mark a unit test `slow` only after measuring it with pytest `--durations`,
 and cite its measured time in a comment beside the marker.
 
@@ -139,7 +140,10 @@ passed over. It refuses, before any test runs, a root that is relative or sits
 under the system temporary directory or inside the checkout. A root that holds the checkout is accepted,
 and the checkout stays outside it. A passed test's directory is removed and a
 failed one's is kept, named after the test (`pyproject.toml`
-`tmp_path_retention_policy`). The session autouse fixture `child_scratch`
+`tmp_path_retention_policy`), for the last `tmp_path_retention_count` failing
+sessions, in memory as on disk; when the memory root is short of space and
+earlier sessions left scratch there, the `scratch:` line names the directory to
+remove. The session autouse fixture `child_scratch`
 points `TMPDIR` and `KEEL_TEST_SCRATCH` at a child directory of that root for
 each test-running process, so nested pytest sessions on sibling workers never
 share one `pytest-of-<user>`, and restores both variables at teardown. A test
@@ -147,7 +151,19 @@ that starts a child process gives it the
 seconds `tests.child_timeout_seconds` names.
 
 In a template checkout, every fix or review round, including a doc-only round,
-runs `make test-ship` before the full `make verify`. The target reads `tests.ship_set` through
+runs `make test-fast`, then `make test-ship`, before the full `make verify`.
+`make test-fast` runs `scripts/fast_tests.py`, which reads `tests.ship_set`
+through the loader and excludes those modules from pytest's collected suite.
+It uses the same configured workers and scheduler as `make test-ship`.
+There is no second selection list.
+An empty ship set, a missing or uncollected ship module, or an empty complement
+fails with a named diagnostic.
+`tests/integration/test_fast_selection.py` proves the complement over collected
+modules, the refusals and pytest failure propagation.
+The selection took about 24 minutes, measured by the lead on a 32-core host.
+This tier catches suite-wide gate failures before the renderer tier.
+
+`make test-ship` reads `tests.ship_set` through
 `scripts/config_get.py` and runs pytest over exactly those modules. Its
 `[local]` label covers generated projects and test scratch outside the
 checkout. It does not replace full verify.
@@ -162,8 +178,9 @@ Every renderer is included, even one that asserts directly on its project
 rather than starting pytest there. Unresolved render bindings fail with their
 file and line. Missing modules, stale paths, duplicate entries and a derivation
 over zero modules fail. Comments and quoted calls do not count. A generated project has no template-renderer set;
-its config twin declares `[]`, and `test-ship` refuses an empty selection
-instead of running the whole suite by default.
+its config twin declares `[]`.
+Both `test-fast` and `test-ship` refuse that empty declaration and name the
+missing ship set; use `make test` in a generated project.
 
 The reason is the cost of discovering a generated-project failure only in the
 coordinator's full gate: about 1 h 50 min per rerun, as when four generated-project suites failed
@@ -180,7 +197,9 @@ the exit code, always (see the deterministic-checks catalogue:
 scanner record, frontend dependency, journey browser or applicable shell tool
 refuses before the tests start. The message names the missing install and its
 existing install target, or reuses the Python check's pip advice or the shell
-check's tool advice when no target exists. `make preflight` runs no gate and installs nothing. A backend-only
+check's tool advice when no target exists. `make preflight` runs no gate and installs nothing.
+It stops at the first missing install; `make doctor` asks the same checks and
+lists every item, and `make setup` installs what they name. A backend-only
 project needs neither npm nor a journey browser. The browser check reads the
 installed runner's cache path; it does not launch a browser or judge system libraries.
 
@@ -194,6 +213,7 @@ it alone is the judge of "done".
 |---|---|---|---|
 | Inner loop | `make check`, then `pytest <file> -k <name>` or `make unit` | structure and frontmatter; the one test you are driving, or every `unit`-marked test | after each edit in a TDD pass |
 | Before a commit | `make lint`, `make typecheck`, `make check-all` | ruff and the format check; mypy strict over the `pyproject.toml` `[tool.mypy]` roots; every deterministic check | before each commit |
+| Every fix or review round, first | `make test-fast` | the collected Python suite minus `tests.ship_set`, on `tests.workers` workers | before `make test-ship`, including a doc-only round |
 | Every fix or review round | `make test-ship` | every configured renderer module and its generated-project assertions | before full verify, including a doc-only round |
 | Before a merge | `make integration`, `make e2e` | the tests that start child processes, render projects and drive transports | when a change reaches what those tests drive |
 | Full gate | `make verify` | `preflight`, `check-all`, `secret-scan`, `lint`, `typecheck`, `test`, `trace`, `eval`, `test-fe` and `test-sh`, with the evidence record | before you call a slice done |
@@ -210,9 +230,22 @@ The shipped adapter is `none`, so on a shared host a long script runs here at
 the lower priority until a project names a farm. `--dry-run` prints the line and
 runs nothing. Exit 12 (`NO_CAPACITY`) means the farm did not start the command
 in time and this host was busy, so nothing ran; it is not the gate's verdict.
-The launcher records each run's seconds, and `make long-scripts` proposes the
-scripts that took longer than `launcher.long_after_seconds` and are not yet
+The launcher records each run's whole seconds, including partial runs.
+`make long-scripts` proposes the scripts that took longer than `launcher.long_after_seconds` and are not yet
 listed (`CONVENTIONS.md` §7, "Where a long script runs").
+A command that cannot start restores the
+entry its incomplete placeholder replaced and reports the startup error number.
+Ctrl-C, negative child returncodes, timeout status 124 and shell signal statuses
+128 or above record their own outcome and duration, except when the previous
+measured duration is over `launcher.long_after_seconds` and longer than the
+partial run. In that case the previous entry is restored while this launch
+owns the placeholder, because a partial run only bounds the full duration
+from below.
+Startup preserves only a measured duration over `launcher.long_after_seconds`,
+so a killed launcher leaves that long measurement or an `incomplete` entry
+with no duration. A prior short success therefore reads unknown after a kill.
+A farm status equal to an `ExitCode` member is a CONFIG (14) refusal naming
+the key, value and member.
 
 ## Slice work vertically
 
@@ -295,7 +328,7 @@ Drive new or changed `src/` behavior from its test:
 
 1. **Red** — write or extend the mirror unit test
    (`src/<pkg>/<mod>.py` → `tests/unit/<pkg>/test_<mod>.py`, see
-   [`tests/AGENT.md`](../../tests/AGENT.md)) until it **fails for the right
+   [`tests/AGENTS.md`](../../tests/AGENTS.md)) until it **fails for the right
    reason**. The failure proves the test can detect the behavior's absence.
 2. **Green** — write the smallest change that makes it pass. Resist building more
    than the test demands.
@@ -337,8 +370,9 @@ Why these guardrails:
   context fresh — this is what stops the loop from drifting or rebuilding work it
   already did.
 - **Pass cap** so a loop that isn't converging stops and asks, instead of
-  spinning. (The `runtimes/` engine has only a global `_MAX_STEPS` *safety-abort*;
-  a clean bounded exit is a per-loop counter you own.)
+  spinning. (Both `runtimes/` engines cap Plan-step visits per run with
+  `config/project.json` `runtimes.max_steps` as a *safety-abort*; a clean bounded
+  exit is a per-loop counter you own.)
 - **Commit each pass** so a bad iteration is isolated and revertible.
 - **Gate through the read-only runner.** A loop that runs its own gate calls
   `scripts/run_make_target.py <target>`, not `make` directly. The runner runs a
@@ -351,6 +385,35 @@ Why these guardrails:
   `make_targets.gate_timeout_seconds` (`14400`); on that timeout or an
   interrupt the runner ends every process in make's session, so no test server
   or copier run outlives the pass.
+
+The gate runner identifies an explicit or inherited `PY` before make runs.
+It first admits the target by its effect label, then snapshots the tree, then
+runs the interpreter probe, so a refused target runs no caller-named program.
+The final snapshot includes changes made by a probe even when identification
+fails and make never starts.
+
+A bare interpreter name resolves on the allowlisted PATH make receives.
+A value containing a slash resolves from the project root.
+The fixed probe (`-I -S -c` and code that prints the version and executable)
+runs under the allowlisted environment with a 10-second timeout and a
+4096-byte combined output cap.
+It uses the same `scripts/resource_limits.py` session supervisor as make.
+On timeout or interruption the supervisor ends the session with TERM, then
+KILL after `make_targets.gate_stop_grace_seconds`, and releases its output.
+A descendant left in the session after the probe exits is ended and reported.
+A process that leaves the session and holds output open is reported with an
+instruction to end it; the supervisor does not signal outside its session.
+
+Identification requires exit 0, the version and executable answer, a version
+at or above `pyproject.toml`'s `requires-python` floor, and an executable whose
+real path equals the candidate's.
+Failure refuses make with ExitCode.CONFIG.
+A forwarding wrapper or shim, including one from pyenv, is refused with an
+instruction to name the interpreter it starts; a symlink to Python is accepted.
+The probe identifies an interpreter; it does not authenticate a program that
+deliberately lies about itself or prove what its later code executes.
+Other gate variables that name programs have only the tree snapshot as a
+backstop, which sees only what git lists.
 
 When you want this loop to run unattended (a program, not you, driving it), encode
 it as a durable `Plan` and let a `Runtime` checkpoint and resume it — see
@@ -377,12 +440,25 @@ transport serves is named by no scenario. A scenario names one with
 `grpc /thing.v1.ThingService/CreateThing`. The gate derives the endpoints from
 the code, as config/project.json `e2e.sources` says per transport: `openapi`
 runs the REST app's exporter (`e2e.openapi_exporter`) and reads its
-OpenAPI document, after a child walks every route the app serves and fails
-one the document cannot list (anything but an API route in the schema, bar
-the documentation routes the app's own settings name), `mcp-stdio` asks each `__main__`-guarded MCP server for
+OpenAPI document, after a child enters the app's lifespan and walks its routes, and fails
+one the document cannot list, or whose method and path the document leaves out, and
+an operation the document lists that no route serves (anything but an API route in the schema, bar
+the documentation routes FastAPI itself added, told by the route's endpoint and not by the app's docs settings), `mcp-stdio` asks each `__main__`-guarded MCP server for
 `tools/list` over its stdio, `proto` reads each `.proto` service's `rpc`
-lines, and `none` declares a transport with no endpoint of its own. Each
-child a derivation or a scenario starts is killed after `e2e.list_timeout_s`
+lines, and `none` declares a transport with no endpoint of its own. An HTTP app
+that is no transport's own, such as a second FastAPI app, is declared in
+`e2e.apps` (its directory, `module:attribute`, `factory` flag and `kind`, the
+deriver that reads its routes: `fastapi-openapi` is the only one, any other word
+is refused) and judged by the same walk and OpenAPI document; its ids start with the app's name, as
+`adapter GET /v1/models`, never a transport's name. A declared app is never
+skipped: a framework that is not installed, a directory that is missing, a
+module that fails to import or a lifespan that fails to start is red, naming the app, the cause and the fix.
+The child checks the module's origin and each parent package's origin against
+the declared directory before importing them, resolving links before comparison.
+The route walk and the declared app's OpenAPI document are captured inside lifespan;
+the comparison uses the framework's `path_format`, which omits path converters.
+Paths answered by middleware, including CORS preflight OPTIONS, are not in the inventory.
+Each child a derivation or a scenario starts is killed after `e2e.list_timeout_s`
 (`30`) seconds. A REST scenario takes the `rest_server` fixture of
 `tests/e2e/conftest.py`, which starts the real app under uvicorn on
 `e2e.server.host` (`127.0.0.1`) at a port the OS picks, so there is no port
@@ -441,7 +517,8 @@ a criterion line.
 
 One pass for a new requirement:
 
-1. Write the requirement as a heading in a spec, with a `- AC-<n>: <text>`
+1. Write the requirement as a heading in a spec, with its `- EARS:`,
+   `- Status:` and `- Rationale:` lines and a `- AC-<n>: <text>`
    line per acceptance criterion. `make trace` exits 1 and names each
    `uncovered` unit.
 2. Write the failing test and mark it with the unit's id:
@@ -506,7 +583,7 @@ stale case's detail names the new prompt hash. One pass:
 
 ## See also
 
-- Root [`AGENT.md`](../../AGENT.md) and [`CONVENTIONS.md`](../../CONVENTIONS.md) §17 — the rules in imperative form.
+- Root [`AGENTS.md`](../../AGENTS.md) and [`CONVENTIONS.md`](../../CONVENTIONS.md) §17 — the rules in imperative form.
 - [agent-runtimes.md](agent-runtimes.md) — the executable analog: a loop as a `Plan` on a `Runtime`.
 - [deterministic-checks.md](deterministic-checks.md) — what each gate proves (and doesn't).
-- [`tests/AGENT.md`](../../tests/AGENT.md) — the test-mirror and tier rules these loops rely on.
+- [`tests/AGENTS.md`](../../tests/AGENTS.md) — the test-mirror and tier rules these loops rely on.

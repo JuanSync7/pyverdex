@@ -3,20 +3,19 @@
 title: review_docs — the deterministic documentation review
 kind: script
 layer: n/a
-summary: The deterministic documentation review, the doc reviewer's first tool. Reports documentation facts a rule can decide but check_structure does not gate. Freshness (gated elsewhere): a governed document's `updated:` is never earlier than the author date (`%as`) of its last commit, and a document modified in the working tree carries today's date or later; this is the judge, and scripts/jobs/restamp_docs.py is the writer that clears a finding, reading the stamp through the same `updated_span` grammar. Report tier (always exit 0) under `make advise`; `--strict` exits 1 on stale stamps, which is how tests/integration/test_doc_freshness.py turns the same rule into a gate. Today is `--today`, else SOURCE_DATE_EPOCH read in UTC, else the date of the gate run this process is part of (the variable config/project.json `evidence.run_date.env` names, set by scripts/gate_evidence.py and checked by scripts/run_date.py against the clock and `evidence.run_date.max_age_days`), else the local clock, through `resolve_today`, the one clock the writer also reads; a malformed or refused source exits 2, a config/project.json the run date cannot use for a reason other than a conflict an update left exits 14 (ExitCode.CONFIG) with the loader's line, and neither is replaced by the clock. A document under the declared `tests.cache_dir` the gate's walk leaves out has no record (scripts/corpus_level.py `is_left_out`), and a manifest that cannot be read raises config_loader.ConfigError from `collect` for the caller's main to report. Changed paths come from `modified_paths`, which reads `git --no-optional-locks status` and strips the root's prefix: read-only against the repository it judges (`git diff HEAD` and plain `git status` rewrite .git/index, measured), and a root below the repository top is judged on its own documents. Every git call goes through `git_argv`, which switches off each command a repository's own config can make a read run (fsmonitor, every configured clean/smudge/process filter driver, the `log.showSignature` verifier), so judging another project's tree runs none of them; when git will not list the filter drivers the call is not made. Also the advisories that stay advisory: a backticked repository path that resolves to nothing (most are bare basenames used as nouns, hence never a gate), and a thought in a shipped document (any Markdown file or `.md.jinja` twin outside config/project.json `doc_drift.history_paths`: a paragraph, list item, heading, quote, table cell or sentence, fences left out, the period after a step's number quoted or parenthesised in prose, the "2." of `("2. Now run X")`, ends no sentence, and a heading's or a table cell's own number, as in `## 3. Removed checks`, is not its first word) that opens with a `change_comments.phrases` phrase as a whole word, read through scripts/config_loader.py; a past participle or "now" at an opener is as often a present claim as a report, so it is an `OPENER` line `--strict` never fails on, and with no config/project.json in the judged tree it is a stated "unchecked" (JSON null), never a clean count. Every git call takes its allowlist from this checkout's own config/project.json (scripts/child_env.py), so a checkout without a usable one exits 14 (ExitCode.CONFIG) naming that file before any git runs. A manifest or an opener list the loader refuses exits 14 (ExitCode.CONFIG), and one an update left holding a merge-conflict hunk exits 2, with `--today` or without it, by scripts/config_loader.py `is_conflict`. The fence grammar is check_structure's, copied (importing it would put check_structure in the closure of the jobs that import this module) and pinned equal by tests/unit/scripts/test_review_docs.py. And, with --json, every roster row, for the agent to judge. No model, no network; git is the only tool it shells to, and no git is a stated skip.
+summary: The deterministic documentation review, the doc reviewer's first tool. Reports documentation facts a rule can decide but check_structure does not gate. Freshness (gated elsewhere): a governed document's `updated:` is never earlier than the author date (`%as`) of its last commit, and a document modified in the working tree carries today's date or later; this is the judge, and scripts/jobs/restamp_docs.py is the writer that clears a finding, reading the stamp through the same `updated_span` grammar. Report tier (always exit 0) under `make advise`; `--strict` exits 1 on stale stamps, which is how tests/integration/test_doc_freshness.py turns the same rule into a gate. Today is `--today`, else SOURCE_DATE_EPOCH read in UTC, else the date of the gate run this process is part of (the variable config/project.json `evidence.run_date.env` names, set by scripts/gate_evidence.py and checked by scripts/run_date.py against the clock and `evidence.run_date.max_age_days`), else the local clock, through `resolve_today`, the one clock the writer also reads; a malformed or refused source exits 2, a config/project.json the run date cannot use for a reason other than a conflict an update left exits 14 (ExitCode.CONFIG) with the loader's line, and neither is replaced by the clock. Document walks derive skipped directory names from scripts/corpus_level.py `WALK_SKIP_DIRS`, also leaving out `wiki` and hidden directories. A document under the declared `tests.cache_dir` the gate's walk leaves out has no record (scripts/corpus_level.py `is_left_out`), and a manifest that cannot be read raises config_loader.ConfigError from `collect` for the caller's main to report. Changed paths come from `modified_paths`, which reads `git --no-optional-locks status` and strips the root's prefix: read-only against the repository it judges (`git diff HEAD` and plain `git status` rewrite .git/index, measured), and a root below the repository top is judged on its own documents. Freshness listings, status and log go through scripts/git_tree.py `read_only_git`; `git_argv` is the compatibility wrapper over its `read_only_argv`, which switches off each command a repository's own config can make a read run (fsmonitor, every configured clean/smudge/process filter driver, the `log.showSignature` verifier), so judging another project's tree runs none of them; freshness collection checks head_commit, compares the git top-level with repository_directory, then lists files; it lists filter drivers once per invocation and retains those overrides on every read including `git log`; when git will not list the filter drivers the call is not made. Also the advisories that stay advisory: a backticked repository path that resolves to nothing (most are bare basenames used as nouns, hence never a gate), and a thought in a shipped document (any Markdown file or `.md.jinja` twin outside config/project.json `doc_drift.history_paths`: a paragraph, list item, heading, quote, table cell or sentence, fences left out, the period after a step's number quoted or parenthesised in prose, the "2." of `("2. Now run X")`, ends no sentence, and a heading's or a table cell's own number, as in `## 3. Removed checks`, is not its first word) that opens with a `change_comments.phrases` phrase as a whole word, read through scripts/config_loader.py; a past participle or "now" at an opener is as often a present claim as a report, so it is an `OPENER` line `--strict` never fails on, and with no config/project.json in the judged tree it is a stated "unchecked" (JSON null), never a clean count. Every git call takes its allowlist from this checkout's own config/project.json (scripts/child_env.py), so a checkout without a usable one exits 14 (ExitCode.CONFIG) naming that file before any git runs. A manifest or an opener list the loader refuses exits 14 (ExitCode.CONFIG), and one an update left holding a merge-conflict hunk exits 2, with `--today` or without it, by scripts/config_loader.py `is_conflict`. Fences, HTML blocks and comments are left out by scripts/markdown_reader.py, the grammar check_structure reads through too; check_structure itself is not imported, since that would add its reads to the conflict guard of each job that imports this module. And, with --json, every roster row, for the agent to judge. No model, no network; git is the only tool it shells to, and no git is a stated skip, while a git that fails inside a repository (a corrupt index, a directory git refuses as unsafe) exits 2 (ExitCode.USAGE) naming git's own message, never the skip.
 """
 
 # 3.6-safe on purpose: `make advise` runs this under $(PY), but the rule it
 # states is one a pre-commit hook may one day want, and the cost is nil.
 import argparse
 import datetime
+import errno
 import json
 import os
 import re
 import shutil
-import subprocess
 import sys
-from typing import Tuple
 
 _SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _SCRIPTS not in sys.path:
@@ -26,10 +25,11 @@ import changed_cache  # noqa: E402
 import child_env  # noqa: E402
 import config_loader  # noqa: E402
 import corpus_level  # noqa: E402
-import markdown_html_data  # noqa: E402
+import git_tree  # noqa: E402
 import run_date  # noqa: E402
 from child_env_entry import child_env_errors  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
+from markdown_reader import INLINE_CODE, unfenced_lines  # noqa: E402
 
 ROOT = os.path.dirname(_SCRIPTS)
 # Every file this judge reads is found at run time (the Markdown walk); the
@@ -38,8 +38,6 @@ PROJECT_PATHS_NOT_READ = (("README.md", "a worklist basename, not a fixed read")
 # `[ \t]*`, not `\s*`: `\s` spans the newline, so an empty `updated:` read the
 # NEXT line's first token as its date.
 _UPDATED = re.compile(r"^updated:[ \t]*(\S+)", re.MULTILINE)
-ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_BOM = "\ufeff"
 _EPOCH = re.compile(r"^[0-9]+$")
 
 
@@ -63,7 +61,7 @@ class DateSourceError(ValueError):
         self.remedy = remedy
 
 
-def resolve_today(argv_today, environ, root=None, clock=datetime.date.today):
+def resolve_today(argv_today, environ=None, root=None, clock=datetime.date.today):
     """The date the freshness rule calls today: *argv_today* when given, else
     SOURCE_DATE_EPOCH read in UTC (the reproducible-builds convention, so a
     pinned build agrees with itself on every host), else the date of the gate
@@ -76,18 +74,21 @@ def resolve_today(argv_today, environ, root=None, clock=datetime.date.today):
     scripts/jobs/restamp_docs.py calls this too, because a writer and a judge
     on two clocks disagree about what "fresh" means (measured). A malformed or
     refused source raises DateSourceError, never a silent fallback. *clock*
-    stands in for datetime.date.today."""
+    stands in for datetime.date.today. With no mapping, SOURCE_DATE_EPOCH
+    comes from the process and `run_date.today` reads its declared variable
+    through the config loader."""
     if argv_today is not None:
-        if not ISO_DATE.fullmatch(argv_today):
-            raise DateSourceError("--today %r is not an ISO date" % argv_today)
-        try:
-            return datetime.datetime.strptime(argv_today, "%Y-%m-%d").date()
-        except ValueError as exc:
+        if not config_loader.is_iso_date(argv_today):
             raise DateSourceError(
-                "--today %r is not a calendar date" % argv_today
-            ) from exc
-    if "SOURCE_DATE_EPOCH" in environ:
-        raw = environ["SOURCE_DATE_EPOCH"]
+                "--today %r is not a calendar date written YYYY-MM-DD" % argv_today
+            )
+        return datetime.datetime.strptime(argv_today, "%Y-%m-%d").date()
+    raw = (
+        os.environ.get("SOURCE_DATE_EPOCH")
+        if environ is None
+        else environ.get("SOURCE_DATE_EPOCH")
+    )
+    if raw is not None:
         if not _EPOCH.fullmatch(raw):
             raise DateSourceError(
                 "SOURCE_DATE_EPOCH=%r is not a whole number of seconds" % raw
@@ -101,99 +102,94 @@ def resolve_today(argv_today, environ, root=None, clock=datetime.date.today):
             ) from exc
         return moment.date()
     try:
-        return run_date.today(environ, run_date.load(root or ROOT), clock)
+        return run_date.today(
+            environ, run_date.load(root or ROOT), clock, root=root or ROOT
+        )
     except run_date.RunDateConfigError as exc:
         raise DateSourceError(str(exc), exc.remedy) from exc
     except run_date.RunDateError as exc:
         raise DateSourceError(str(exc)) from exc
 
 
-# Prepended to every git call. `--no-optional-locks`: a status that may not
-# take the index lock does not write the refreshed index back (measured on git
-# 2.43.5; GIT_OPTIONAL_LOCKS=0 does not stop `git diff HEAD` doing so). The
-# rest stop a command the judged repository's own config names from running:
-# `core.fsmonitor` on status, and the signature verifier (`gpg.program`) that
-# `log.showSignature` makes `git log` run. Filter drivers have no wildcard
-# switch, so `git_argv` adds one override per configured driver.
-GIT_READ_ONLY = (
-    "--no-optional-locks",
-    "-c",
-    "core.fsmonitor=false",
-    "-c",
-    "log.showSignature=false",
-)
-_FILTER_KEY = re.compile(r"^filter\.(.+)\.(?:clean|smudge|process)$")
+# Compatibility names for callers that build argv through this module.
+GIT_READ_ONLY = git_tree.GIT_READ_ONLY
+GitConfigError = git_tree.GitConfigError
 
 
-class GitConfigError(RuntimeError):
-    """git would not list the filter drivers its config names at a root, so a
-    call there could run one: the caller treats the root as one git refused."""
+def git_argv(root, *args, filter_drivers=None):
+    """Build read-only git argv; raise OSError for a git that cannot be started."""
+    try:
+        return git_tree.read_only_argv(root, *args, filter_drivers=filter_drivers)
+    except git_tree.NoGitError as exc:
+        raise FileNotFoundError(errno.ENOENT, "git is not installed", "git") from exc
+    except git_tree.GitFailedError as exc:
+        if exc.returncode is not None:
+            raise
+        # The spawn failed for another reason; its message says which.
+        raise OSError("git could not be started: %s" % exc.stderr) from exc
 
 
-def _filter_drivers(root):
-    """Every filter driver name git's config (all levels, includes followed)
-    gives a clean, smudge or process command at *root*. `git config` reads and
-    runs nothing. Exit 1 is git's "no key matched"; any other failure raises."""
-    proc = subprocess.run(
-        ["git"]
-        + list(GIT_READ_ONLY)
-        + ["config", "-z", "--get-regexp", r"^filter\..*\.(clean|smudge|process)$"],
-        cwd=root,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        universal_newlines=True,
-        env=child_env.build_child_env(),
-    )
-    if proc.returncode == 1 and not proc.stdout:
-        return []
-    if proc.returncode != 0:
-        raise GitConfigError(proc.stderr.strip() or "git config failed")
-    names = set()
-    for entry in proc.stdout.split("\0"):
-        m = _FILTER_KEY.fullmatch(entry.split("\n", 1)[0])
-        if m:
-            names.add(m.group(1))
-    return sorted(names)
+def _no_repository(root):
+    """True when *root* is no directory or lies in no repository: the one case
+    where a failing git call means "nothing to ask". The filesystem decides
+    (scripts/git_tree.py `repository_kind`), because git exits 128 alike for
+    "not a repository" and for one it cannot read. Raises
+    git_tree.BareRepositoryError for a bare repository, which is a repository
+    with no work tree to read, not an absent one."""
+    if not os.path.isdir(root):
+        return True
+    kind = git_tree.repository_kind(root)
+    if kind == git_tree.BARE:
+        raise git_tree.BareRepositoryError(root)
+    return kind == git_tree.NO_REPOSITORY
 
 
-def git_argv(root, *args):
-    """The argv of a read-only git call at *root*: GIT_READ_ONLY, then an empty
-    clean, smudge and process command and `required=false` for every filter
-    driver the config names there (git runs no command for an empty one,
-    measured on git 2.43.5), then *args*. Status re-hashes a stat-dirty file
-    through its clean filter, so without these a judge pointed at another
-    project's tree would run that project's filter (measured: 366 runs in one
-    audit). The cost: a filtered file whose stat data is stale is compared by
-    its raw bytes. Raises GitConfigError when the drivers cannot be listed."""
-    argv = ["git"] + list(GIT_READ_ONLY)
-    for name in _filter_drivers(root):
-        for key, value in (
-            ("clean", ""),
-            ("smudge", ""),
-            ("process", ""),
-            ("required", "false"),
-        ):
-            argv += ["-c", "filter.%s.%s=%s" % (name, key, value)]
-    return argv + list(args)
-
-
-def _git(root, *args):
-    """git's stdout at `root`, or None when git is absent or the call fails."""
-    if shutil.which("git") is None:
+def git_output(root, *args, filter_drivers=None):
+    """git's stdout at *root*, read-only (`git_argv`), or None when there is no
+    git to ask: git is not installed, or *root* is in no repository. Raises
+    git_tree.GitFailedError (`GitConfigError` among its kinds) when a
+    repository is there and git still did not answer (a corrupt index, a
+    directory git refuses as unsafe, a config it cannot read): that is
+    unknown, never "absent", and a caller that reads it as absent skips a
+    check it could not run. Raises git_tree.BareRepositoryError for a bare
+    repository, which has no work tree to read."""
+    if shutil.which("git") is None or _no_repository(root):
         return None
     try:
-        argv = git_argv(root, *args)
-    except GitConfigError:  # noqa: DROP001 -- None when git is absent or fails, as documented
+        return git_tree.read_only_git(root, *args, filter_drivers=filter_drivers)
+    except git_tree.NoGitError:  # noqa: DROP001 -- None is the documented absence answer, never a failed read
         return None
-    proc = subprocess.run(
-        argv,
-        cwd=root,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        universal_newlines=True,
-        env=child_env.build_child_env(),
-    )
-    return proc.stdout if proc.returncode == 0 else None
+
+
+def printable(path):
+    """*path* for a line of output: a byte that is not UTF-8 is written as an
+    escape, since stdout refuses the surrogate os.fsdecode holds it as."""
+    return path.encode("utf-8", "surrogateescape").decode("utf-8", "backslashreplace")
+
+
+def updated_fault(text):
+    """The refusal for a malformed stamped block, or None, regardless of governance.
+    A stamped block carries a top-level updated key in plain or quoted spelling."""
+    unmarked = text.lstrip("\ufeff")
+    values = corpus_level.top_level_values(unmarked, "updated") or ()
+    quoted = corpus_level.quoted_top_level_keys(unmarked, "updated")
+    if not values and not quoted:
+        return None
+    if text.startswith("\ufeff"):
+        return "leading byte-order mark; remove the mark"
+    if len(values) + len(quoted) > 1:
+        return "duplicate updated: key; keep one"
+    if quoted:
+        return "quoted updated: key; write it bare"
+    return None
+
+
+class UpdatedFault(str):
+    """Stands in a record where the date would be: why the stamp has none.
+    A record, not an exception, so that one malformed document neither hides
+    the others nor stops a job that would leave it out (a conflicted one)."""
+
+    __slots__ = ()
 
 
 def updated_span(text):
@@ -204,43 +200,84 @@ def updated_span(text):
     The one grammar the judge (this module) and the writer
     (scripts/jobs/restamp_docs.py) share: the writer replaces exactly
     `text[start:end]`, so what it rewrites is by construction what is judged.
-    A leading U+FEFF is allowed, because a BOM document is still a document."""
-    offset = len(_BOM) if text.startswith(_BOM) else 0
-    if not text.startswith("---", offset):
+    A BOM or duplicate updated key has no writable span."""
+    if not corpus_level.opens_frontmatter(text):
         return None
-    end = text.find("\n---", offset + 3)
-    if end < 0:
+    if (
+        corpus_level.quoted_top_level_keys(text, "updated")
+        or len(corpus_level.top_level_values(text, "updated") or ()) > 1
+    ):
         return None
-    m = _UPDATED.search(text, offset, end)
-    return m.span(1) if m else None
+    lines = text.split("\n")
+    offset = len(lines[0]) + 1
+    span = None
+    for line in lines[1:]:
+        if corpus_level.opens_frontmatter(line):
+            return span
+        match = _UPDATED.match(line)
+        if match:
+            start, end = match.span(1)
+            span = (offset + start, offset + end)
+        offset += len(line) + 1
+    return None
 
 
 def _frontmatter_updated(path):
     """The frontmatter `updated:` value of a Markdown file, or None when it is
-    not governed (see `updated_span`)."""
+    not stamped (see `updated_span`), or an UpdatedFault when the block is
+    malformed."""
     try:
         with open(path, encoding="utf-8") as fh:
             text = fh.read()
     except (OSError, ValueError):  # noqa: DROP001 -- None when there is no readable stamp, as documented
         return None
+    fault = updated_fault(text)
+    if fault:
+        return UpdatedFault(fault)
     span = updated_span(text)
     return text[span[0] : span[1]] if span else None
 
 
-def modified_paths(root):
+def _repository_top(root, *, filter_drivers=None):
+    """Git's top-level directory, checked against filesystem discovery."""
+    top = git_output(
+        root, "rev-parse", "--show-toplevel", filter_drivers=filter_drivers
+    )
+    if top is None:
+        return None
+    # Git can skip a corrupt nested .git and answer from its parent.
+    expected = git_tree.repository_directory(root)
+    if top.endswith("\n"):  # noqa: FURB188 -- removesuffix needs Python 3.9; this module supports 3.6
+        top = top[:-1]
+    if os.path.realpath(top) != expected:
+        raise git_tree.GitFailedError(
+            None,
+            "repository directory %s differs from git top-level %s" % (expected, top),
+            message="git repository discovery mismatch",
+        )
+    return top
+
+
+def modified_paths(root, *, filter_drivers=None):
     """The root-relative paths whose index or working-tree copy differs from
     HEAD (untracked files excluded), or None when *root* is in no git work tree.
+    Raises git_tree.GitFailedError when a repository is there and git failed.
 
     Read through `git --no-optional-locks status`, which never rewrites
     .git/index; `git diff HEAD` refreshes and rewrites it. Porcelain names
     every path from the repository top, so the root's own prefix (`rev-parse
     --show-prefix`) is kept and stripped: a project below the top (`--root
     sub`) matches its own documents (measured)."""
-    prefix = _git(root, "rev-parse", "--show-prefix")
+    if _repository_top(root, filter_drivers=filter_drivers) is None:
+        return None
+    prefix = git_output(
+        root, "rev-parse", "--show-prefix", filter_drivers=filter_drivers
+    )
     if prefix is None:
         return None
-    prefix = prefix.strip()
-    out = _git(
+    if prefix.endswith("\n"):  # noqa: FURB188 -- removesuffix needs Python 3.9; this module supports 3.6
+        prefix = prefix[:-1]
+    out = git_output(
         root,
         "status",
         "--porcelain=v1",
@@ -252,6 +289,7 @@ def modified_paths(root):
         "--ignore-submodules=all",
         "--",
         ".",
+        filter_drivers=filter_drivers,
     )
     if out is None:
         return None
@@ -272,18 +310,32 @@ def collect(root):
     from HEAD. A document the gate's walk leaves out, a file under the declared
     `tests.cache_dir` or a `structure.excluded_trees` entry (scripts/changed_cache.py
     `left_out_trees`), has no record, since git lists a cache that is not ignored and the gate never judges it.
-    Returns None when there is no git repository to ask. Raises
+    Returns None when there is no git repository to ask, and raises
+    git_tree.GitFailedError when there is one and git failed (unknown, not
+    absent: a caller must not read it as "no git"). Raises
     config_loader.ConfigError when the manifest exists and cannot be read; the
-    callers' main wrappers (review_docs, audit_project, restamp_docs) report it."""
-    listed = _git(root, "ls-files", "-z", "--", "*.md")
+    callers' main wrappers (review_docs, audit_project, restamp_docs) report it.
+    HEAD is checked before the discovered directory is compared with git's
+    top-level, then files are listed; an unreadable nested .git cannot silently
+    make the parent repository supply the answer."""
+    if shutil.which("git") is None or _no_repository(root):
+        return None
+    unborn = git_tree.head_commit(root) is None
+    # One collection shares a config snapshot; a later collection lists it anew.
+    filter_drivers = git_tree.configured_filter_drivers(root)
+    if _repository_top(root, filter_drivers=filter_drivers) is None:
+        return None
+    listed = git_output(
+        root, "ls-files", "-z", "--", "*.md", filter_drivers=filter_drivers
+    )
     if listed is None:
         return None
     tracked = [p for p in listed.split("\0") if p]
-    if _git(root, "rev-parse", "--verify", "-q", "HEAD") is None:
+    if unborn:
         # Before the first commit every tracked file is a change being made.
         modified = set(tracked)
     else:
-        modified = modified_paths(root)
+        modified = modified_paths(root, filter_drivers=filter_drivers)
         if modified is None:
             return None  # git listed the files but would not say what changed
     leave_out = changed_cache.left_out_trees(root).dirs
@@ -292,12 +344,27 @@ def collect(root):
         if corpus_level.is_left_out(root, relpath, leave_out):
             continue
         full = os.path.join(root, relpath)
-        if os.path.islink(full):
-            continue  # CLAUDE.md -> AGENT.md: the target carries the date
+        if os.path.islink(full) or corpus_level.is_import_stub(
+            os.path.basename(relpath)
+        ):
+            continue  # a link's target carries the date; the CLAUDE.md import file has none
         updated = _frontmatter_updated(full)
         if updated is None:
             continue
-        stamp = _git(root, "log", "-1", "--format=%as", "--", relpath)
+        # `git log` fails with no commit to walk: that is "never committed".
+        stamp = (
+            None
+            if unborn
+            else git_output(
+                root,
+                "log",
+                "-1",
+                "--format=%as",
+                "--",
+                relpath,
+                filter_drivers=filter_drivers,
+            )
+        )
         last_commit = stamp.strip() if stamp and stamp.strip() else None
         records.append((relpath, updated, last_commit, relpath in modified))
     return records
@@ -313,7 +380,17 @@ def stale_findings(records, today):
     testable and the report reproducible."""
     findings = []
     for relpath, updated, last_commit, modified in records:
-        if not ISO_DATE.fullmatch(updated):
+        if isinstance(updated, UpdatedFault):
+            findings.append(
+                {
+                    "path": relpath,
+                    "updated": None,
+                    "expected": "one bare `updated:` key and no byte-order mark",
+                    "reason": str(updated),
+                }
+            )
+            continue
+        if not config_loader.is_iso_date(updated):
             findings.append(
                 {
                     "path": relpath,
@@ -349,24 +426,7 @@ def stale_findings(records, today):
 
 
 _MENTION = re.compile(r"`([A-Za-z0-9_][A-Za-z0-9_./-]*)`")
-_SKIP_DIRS = {
-    ".git",
-    "__pycache__",
-    "node_modules",
-    ".venv",
-    "venv",
-    "dist",
-    "build",
-    ".astro",
-    ".mypy_cache",
-    ".pytest_cache",
-    ".ruff_cache",
-    ".tox",
-    ".nox",
-    ".eggs",
-    "htmlcov",
-    "wiki",
-}
+_SKIP_DIRS = corpus_level.WALK_SKIP_DIRS | {"wiki"}
 
 
 def _walked(root):
@@ -397,7 +457,7 @@ def unresolved_mentions(root):
     out = []
     for dirpath, _dirnames, filenames in _walked(root):
         for name in sorted(filenames):
-            if not name.endswith(".md"):
+            if not name.endswith(".md") or corpus_level.is_import_stub(name):
                 continue
             full = os.path.join(dirpath, name)
             if os.path.islink(full):
@@ -423,12 +483,6 @@ def unresolved_mentions(root):
     return out
 
 
-# check_structure's fence grammar, copied rather than imported: restamp_docs
-# and declare_no_app import this module, and conflict_guard refuses a job over
-# every read of each module it imports, so importing check_structure would stop
-# them over a conflicted Makefile. tests/unit/scripts/test_review_docs.py pins
-# the syntax trees and outputs equal on tree documents and regression texts.
-INLINE_CODE = re.compile(r"(`+)(.+?)\1")
 _TWIN = ".jinja"
 _OPENER_KEYS = (("change_comments", "phrases"), ("doc_drift", "history_paths"))
 # What opens a block of prose: a list item (a task box included), an ordered
@@ -454,272 +508,6 @@ _OPENING_MARKUP = "*_[(\"' "
 # A code span stands in as a word, so "`x` changed" opens with `x`, not with
 # "changed".
 _SPAN_WORD = "CODE"
-
-
-# CommonMark 6.6 permits > inside quoted values; a whole tag ends type 7's start.
-# Type-1 open names are excluded even when self-closing; closing names qualify.
-HTML_BLOCK_TYPE_7 = re.compile(
-    r"^ {0,3}(?:"
-    r"<(?!(?:script|pre|style|textarea)(?:[ \t\f\r/>]))[a-z][a-z0-9-]*"
-    r"(?:[ \t\f\r]+[a-z_:][a-z0-9_.:-]*"
-    r"(?:[ \t\f\r]*=[ \t\f\r]*(?:[^ \t\f\r\"'=<>`]+|\"[^\"]*\"|'[^']*'))?)*"
-    r"[ \t\f\r]*/?>|</[a-z][a-z0-9-]*[ \t\f\r]*>)[ \t]*$",
-    re.IGNORECASE | re.ASCII,
-)
-HTML_BLOCK_TYPE_6_TAGS = markdown_html_data.HTML_BLOCK_TYPE_6_TAGS
-
-
-def unfenced_lines(text):
-    """The document's lines with fenced code and HTML blocks of types 1 to 7
-    blanked, preserving line numbers and prose prefixes. CommonMark containers
-    set fence content columns and end their blocks; only paragraph text may
-    continue lazily. Complete inline comments are blanked within one paragraph."""
-
-    def scan(text):
-        """Return (lines, 1-based EOF opener or 0), blanking fences, HTML 1-7 and inline comments within one cmark-gfm paragraph. Does not model inline code spans hiding a comment opener."""
-
-        def leading(line):
-            """The number of leading spaces in a tab-expanded line."""
-            return len(line) - len(line.lstrip(" "))
-
-        def quote_prefix(line):
-            """The width of a blockquote prefix, or zero."""
-            indent = leading(line)
-            if indent <= 3 and line[indent : indent + 1] == ">":
-                end = indent + 1
-                return end + (line[end : end + 1] == " ")
-            return 0
-
-        def list_prefix(line):
-            """(content column, first number) for an item, or (0, None)."""
-            indent = leading(line)
-            if indent > 3 or not line[indent:]:
-                return 0, None
-            end, first = indent + 1, None
-            if line[indent] not in "-+*":
-                end = indent
-                while end < len(line) and "0" <= line[end] <= "9":
-                    end += 1
-                # CommonMark limits ordered markers to nine digits; treating a
-                # longer number as a marker would give prose a false content column.
-                if not 1 <= end - indent <= 9 or line[end : end + 1] not in (".", ")"):
-                    return 0, None
-                first = int(line[indent:end])
-                end += 1
-            if line[end:] and line[end] != " ":
-                return 0, None
-            padding = leading(line[end:])
-            if not line[end:].strip(" ") or padding > 4:
-                padding = 1
-            return end + padding, first
-
-        def thematic(line):
-            """Whether a line is a thematic break."""
-            body = line.replace(" ", "")
-            return len(body) >= 3 and body[0] in "-*_" and body == body[0] * len(body)
-
-        def heading(line):
-            """Whether a line starts an ATX heading."""
-            end = 0
-            while end < len(line) and line[end] == "#":
-                end += 1
-            return 1 <= end <= 6 and (end == len(line) or line[end] == " ")
-
-        def fence_run(line):
-            """A fence run and its suffix, or an empty run."""
-            indent = leading(line)
-            body = line[indent:]
-            if indent > 3 or not body or body[0] not in "`~":
-                return "", ""
-            end = 0
-            while end < len(body) and body[end] == body[0]:
-                end += 1
-            return (body[:end], body[end:]) if end >= 3 else ("", "")
-
-        def html_end(line, *, interrupt=False):
-            """HTML terminators, ("",) for blank-ended types 6/7, or ()."""
-            if leading(line) > 3:
-                return ()
-            body = line.lstrip(" ")
-            tags = ("script", "pre", "style", "textarea")
-            lower = body.lower()
-            for tag in tags:
-                start = "<" + tag
-                if lower.startswith(start) and (
-                    len(body) == len(start) or body[len(start)] in " >"
-                ):
-                    return tuple("</" + name + ">" for name in tags)
-            if body.startswith("<!--"):
-                return ("-->",)
-            if body.startswith("<?"):
-                return ("?>",)
-            if body.startswith("<![CDATA["):
-                return ("]]>",)
-            if body.startswith("<!") and (
-                "A" <= body[2:3] <= "Z" or "a" <= body[2:3] <= "z"
-            ):
-                return (">",)
-            tag_match = re.match(r"</?([A-Za-z][A-Za-z0-9-]*)(?=[ \t\f\r>]|/>|$)", body)
-            if tag_match and tag_match.group(1).lower() in HTML_BLOCK_TYPE_6_TAGS:
-                return ("",)
-            if not interrupt and HTML_BLOCK_TYPE_7.fullmatch(line):
-                return ("",)
-            return ()
-
-        def interrupts(line):
-            """Whether a line can interrupt a paragraph in a missing container."""
-            # Indented text continues a paragraph, even when its text resembles a
-            # block start; otherwise a lazy line would wrongly end its container.
-            if leading(line) > 3:
-                return False
-            body = line.lstrip(" ")
-            run, suffix = fence_run(line)
-            column, _first = list_prefix(line)
-            # CommonMark's empty-item and start-at-one limits apply only when the
-            # paragraph is the last open container. A missing item or quote ends
-            # before a new list starts, whatever its first number or content.
-            return bool(
-                (run and (run[0] != "`" or "`" not in suffix))
-                or heading(body)
-                or thematic(body)
-                or quote_prefix(line)
-                or html_end(line, interrupt=True)
-                or column
-            )
-
-        # Columns are relative to the parent: dropping a quote or item must also
-        # drop its descendants, even when their absolute indentation still fits.
-        containers = []
-        boundaries = [0]
-        out, fence, opened, paragraph = [], "", 0, False
-        html: Tuple[str, ...] = ()
-        for number, raw in enumerate(text.split("\n"), 1):
-            line = raw.expandtabs(4).rstrip("\r")
-            matched = 0
-            for index, (kind, column, empty) in enumerate(containers):
-                if empty and not line.strip(" "):
-                    break
-                width = quote_prefix(line) if kind == "quote" else column
-                if kind == "item" and not line.strip(" "):
-                    width = min(leading(line), column)
-                # An item's full content column is required: accepting partial
-                # indentation would attach an outside block to the wrong item.
-                elif not width or (kind == "item" and leading(line) < column):
-                    break
-                containers[index] = (kind, column, False)
-                line = line[width:]
-                matched += 1
-            if matched < len(containers):
-                # Only paragraph text can omit a container's prefix. In particular,
-                # fence content and HTML never borrow paragraph laziness.
-                if paragraph and line.strip(" ") and not interrupts(line):
-                    out.append(raw)
-                    continue
-                boundaries.append(len(out))
-                containers = containers[:matched]
-                fence, opened, html, paragraph = "", 0, (), False
-
-            if fence:
-                boundaries.append(len(out))
-                run, suffix = fence_run(line)
-                if (
-                    run
-                    and run[0] == fence[0]
-                    and len(run) >= len(fence)
-                    and not suffix.strip(" ")
-                ):
-                    fence, opened = "", 0
-                out.append("")
-                continue
-            # A blank belongs to the following block, unlike a marker end line.
-            if html == ("",) and not line.strip(" "):
-                html = ()
-            if html:
-                boundaries.append(len(out))
-                # Type-1 end tags are case-insensitive HTML, unlike the literal
-                # terminators of types 2 to 5; each still hides its entire end line.
-                if html != ("",) and any(
-                    end in line.lower() if end.startswith("</") else end in line
-                    for end in html
-                ):
-                    html = ()
-                out.append("")
-                continue
-
-            while True:
-                width = quote_prefix(line)
-                if width:
-                    containers.append(("quote", width, False))
-                else:
-                    width, first = list_prefix(line)
-                    # Thematic breaks win over item markers; otherwise spaced
-                    # dashes would create containers and change later indentation.
-                    if thematic(line.lstrip(" ")) or (
-                        paragraph
-                        and (first not in (None, 1) or not line[width:].strip(" "))
-                    ):
-                        width = 0
-                    if not width:
-                        break
-                    containers.append(("item", width, not line[width:].strip(" ")))
-                boundaries.append(len(out))
-                line = line[width:]
-                paragraph = False
-
-            html = html_end(line, interrupt=paragraph)
-            if html:
-                boundaries.append(len(out))
-                # HTML blocks can end on their start line, so a complete comment
-                # must hide that line's trailing text without consuming later prose.
-                if html != ("",) and any(
-                    end in line.lower() if end.startswith("</") else end in line
-                    for end in html
-                ):
-                    html = ()
-                out.append("")
-                paragraph = False
-                continue
-            run, suffix = fence_run(line)
-            if run and (run[0] != "`" or "`" not in suffix):
-                boundaries.append(len(out))
-                fence, opened, paragraph = run, number, False
-                out.append("")
-                continue
-            body = line.lstrip(" ")
-            continues = bool(body) and not (
-                (leading(line) <= 3 and (heading(body) or thematic(body)))
-                or (not paragraph and leading(line) >= 4)
-                # Setext underlines end a paragraph, including the one- and
-                # two-dash forms that cannot be thematic breaks or list items.
-                or (
-                    paragraph
-                    and leading(line) <= 3
-                    and re.fullmatch(r"(?:=+|-+) *", body)
-                )
-            )
-            if not paragraph or not continues:
-                boundaries.append(len(out))
-            paragraph = continues
-            out.append(raw)
-        # Block precedence keeps comment markers in code from consuming prose.
-        # An inline comment must close within its paragraph: block and container
-        # boundaries end that scope, while lazy continuation lines stay inside it.
-        boundaries.append(len(out))
-        prose = []
-        for index, start in enumerate(boundaries[:-1]):
-            end = boundaries[index + 1]
-            if start == end:
-                continue
-            paragraph_text = re.sub(
-                r"<!--.*?-->",
-                lambda match: "\n" * match.group().count("\n"),
-                "\n".join(out[start:end]),
-                flags=re.DOTALL,
-            )
-            prose.extend(paragraph_text.split("\n"))
-        return prose, opened
-
-    return scan(text)[0]
 
 
 def thought_openers(text):
@@ -829,7 +617,9 @@ def shipped_markdown(root, history_paths):
     out = []
     for dirpath, _dirnames, filenames in _walked(root):
         for name in sorted(filenames):
-            if not name.endswith((".md", ".md" + _TWIN)):
+            if not name.endswith((".md", ".md" + _TWIN)) or (
+                corpus_level.is_import_stub(name)
+            ):
                 continue
             full = os.path.join(dirpath, name)
             relpath = os.path.relpath(full, root).replace(os.sep, "/")
@@ -912,7 +702,9 @@ def roster_rows(root):
 
 
 def _main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[-1])
+    ap = argparse.ArgumentParser(
+        description="Report documentation freshness, prose advisories and roster rows."
+    )
     ap.add_argument(
         "--root", default=ROOT, help="repository root (default: this checkout)"
     )
@@ -938,7 +730,7 @@ def _main(argv=None):
             "pass --root a checkout directory that exists, then rerun",
         )
     try:
-        today = resolve_today(args.today, os.environ).isoformat()
+        today = resolve_today(args.today).isoformat()
     except DateSourceError as exc:
         refusal = config_loader.refusal_cause(exc)
         if refusal is not None and not isinstance(refusal, config_loader.ConfigAbsent):
@@ -966,11 +758,19 @@ def _main(argv=None):
             "correct config/project.json `change_comments.phrases` and "
             "`doc_drift.history_paths`",
         )
-    records = collect(args.root)
+    try:
+        records = collect(args.root)
+    except git_tree.GitFailedError as exc:
+        return report(
+            ExitCode.USAGE,
+            "review_docs: git could not be read, so freshness is unknown (%s)" % exc,
+            config_loader.checkout_name(args.root),
+            "repair the repository (or mark the directory safe) and run again",
+        )
     if records is None:
         # Absent, not broken: no git, or not a repository. Say so, exit 0.
         print("review_docs: no git repository to compare against; freshness unverified")
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     findings = stale_findings(records, today)
     mentions = unresolved_mentions(args.root)
     openers = (
@@ -998,13 +798,17 @@ def _main(argv=None):
         )
     else:
         for f in findings:
-            print("STALE %s: %s" % (f["path"], f["reason"]))
+            print("STALE %s: %s" % (printable(f["path"]), f["reason"]))
         for p, n, m in mentions:
-            print("MENTION %s:%d: `%s` resolves to nothing (advisory)" % (p, n, m))
+            print(
+                "MENTION %s:%d: `%s` resolves to nothing (advisory)"
+                % (printable(p), n, m)
+            )
         for p, n, ph in openers or ():
             print(
                 "OPENER %s:%d: opens a thought with %r; a change report belongs "
-                "in CHANGELOG.md, a present claim stays (advisory)" % (p, n, ph)
+                "in CHANGELOG.md, a present claim stays (advisory)"
+                % (printable(p), n, ph)
             )
         print(
             "review_docs: %d governed document(s), %d stale; %d unresolved mention(s) (advisory); %s"
@@ -1020,9 +824,9 @@ def _main(argv=None):
     # --strict gates freshness only; mentions and openers are advisory in
     # every mode.
     if not (args.strict and findings):
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     return report(
-        ExitCode.FAILURE,
+        ExitCode.FAILED,
         "review_docs: a governed document changed without its `updated:` stamp",
         "%d stale document(s), each a STALE line above" % len(findings),
         "run `make restamp-docs`",

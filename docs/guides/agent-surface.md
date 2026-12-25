@@ -10,7 +10,7 @@ tags: [agent, surface, aad, discovery, guide]
 summary: When and how to make a service discoverable as an agent — the neutral surface + a wire adapter (AAD).
 id: docs-guides-agent-surface
 created: 2026-06-18
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -57,9 +57,13 @@ slug/name/kind/capabilities), answers a question (`ask`), and reports liveness
 
 ## Make a service an agent (3 steps)
 
+In `api/rest_fastapi/app.py`, import dependencies inside its checkout import
+scope so the wiring also works when the REST module is loaded by path.
+
 ```python
-from backend.agent_surface import AgentCard, AgentReply, AgentSurface
-from aad import build_aad_router   # the AAD adapter
+with _imports["project_imports"](str(_ROOT)):
+    from backend.agent_surface import AgentCard, AgentReply, AgentSurface
+    from api.rest_fastapi.aad import build_aad_router   # the AAD adapter
 
 class MyService(AgentSurface):
     def card(self):   return AgentCard(slug="my-svc", name="My Service")
@@ -81,8 +85,17 @@ so the published contract can't silently drift from the code.
 
 A descriptor declares *that* auth is required (`auth.kind`), **never the
 secret** — the secret stays on the consumer side. `auth.kind: none` is a **dev**
-default; a production agent must declare real auth before it is exposed. (This
-mirrors the upstream auth-before-prod decision the AAD format came from.)
+default. For production, call `build_aad_router` with `auth_kind="api_key"` or
+`auth_kind="bearer"` and `auth_dependency=your_credential_checker`.
+The dependency must enforce the declared authentication; Keel supplies no
+credential checker. The router attaches it to `/ask` with FastAPI `Depends`,
+so rejection prevents `surface.ask` from running. The descriptor and health
+endpoints remain public.
+
+The router raises `ValueError` if either authenticated kind has no dependency.
+It also raises `ValueError` for `auth_kind="none"` with a dependency or for an
+unsupported `auth_kind`. The default `auth_kind="none"` without a dependency
+keeps `/ask` public for development.
 
 ## Out of scope for this template
 

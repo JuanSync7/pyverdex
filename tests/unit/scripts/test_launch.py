@@ -2,14 +2,20 @@
 title: Unit — launch (where a long script runs, decided from what is true now)
 kind: tests
 layer: n/a
-summary: The launcher's decision core as pure functions, with every fact injected and no disk, process or network. Each row of the decision table decides and explains itself in one exact line that names no host and no absolute path. The host kind fails closed to shared for an absent, unreadable, malformed, empty or unmatched own-hosts file, and a farm job wins over a match. An unknown script length stays distinct from a short one, and only a run that succeeded can prove a script short. The launch key drops variable assignments and absolute paths. An unknown load or cpu count is not spare. After a farm submission a status passes through, falls back here when spare, or stops. Placeholder rendering takes only the closed set. The config loader refuses each malformed key by its path and loads keel's own block. The farm interface builds an argv adapter's submit words and environment from config alone and reads its reserved statuses; the none adapter is never asked to submit. A run record is made and read by one rule: a signal is spelled the shell's way, only a measured outcome carries seconds, an attempt that measured nothing keeps a measured record over the threshold, the durations text is whole canonical JSON with one entry per key, and a credential the environment holds reaches a launch only when config names it for that key. The launcher and long_scripts.py parse on the oldest supported interpreter and import only the standard library and their scripts/ siblings. Oversized integer load thresholds are named refusals; ordinary loads, boolean refusals, non-finite floats and range refusals retain their behavior.
+summary: The launcher's decision core with injected facts, plus duration writes and bounded lock contention in private scratch; no network. Each row of the decision table decides and explains itself in one exact line that names no host and no absolute path. The host kind fails closed to shared for an absent, unreadable, malformed, empty or unmatched own-hosts file, and a farm job wins over a match. An unknown script length stays distinct from a short one, and only a run that succeeded can prove a script short. The launch key drops variable assignments and absolute paths. An unknown load or cpu count is not spare. After a farm submission a status passes through, falls back here when spare, or stops. Placeholder rendering takes only the closed set. The config loader refuses each malformed key by its path and loads keel's own block. Either farm status equal to any ExitCode member is refused with its key, value and member named. The farm interface builds an argv adapter's submit words and environment from config alone and reads its reserved statuses; the none adapter is never asked to submit. A run record is made and read by one rule: a signal is spelled the shell's way, only a measured outcome carries seconds, startup and no-capacity keep only a measured duration over the threshold; partial runs record their own seconds unless a previous duration is over the threshold and longer, advancing-clock sequences check the next launch decision, a killed launcher leaves a long measurement or an incomplete placeholder, the durations text is whole canonical JSON with one entry per key, and a credential the environment holds reaches a launch only when config names it for that key. The launcher and long_scripts.py parse on the oldest supported interpreter and import only the standard library and their scripts/ siblings. Oversized integer load thresholds are named refusals; ordinary loads, boolean refusals, non-finite floats and range refusals retain their behavior.
 """
 
 import ast
 import copy
 import json
+import os
 import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -26,17 +32,20 @@ pytestmark = pytest.mark.unit
 _LAUNCHER = _ROOT / "scripts" / "launch.py"
 # The bare-name siblings the launcher may import: each is stdlib-only and
 # 3.6-safe, which _old_python_safe walks into and checks for itself.
-_SIBLINGS = {"child_env", "config_loader", "exit_codes", "git_tree"}
+_SIBLINGS = {"atomic_write", "child_env", "config_loader", "exit_codes", "git_tree"}
 # A planted host name: placeholder only, never a real host.
 _HOST = "h1.example.com"
 _OWN = json.dumps({"own_hosts": ["*.example.com"]})
 _ROOT_DIR = "/work/project"
 
 
-def _manifest():
+def _manifest() -> dict[str, Any]:
     """keel's own config/project.json, read once per test, so the tests judge
     the block that ships."""
-    return json.loads((_ROOT / "config" / "project.json").read_text(encoding="utf-8"))
+    data: dict[str, Any] = json.loads(
+        (_ROOT / "config" / "project.json").read_text(encoding="utf-8")
+    )
+    return data
 
 
 def _cfg(adapter=None, local_only=None, manifest=None):
@@ -57,7 +66,9 @@ def _argv_adapter(cfg):
     return names[0]
 
 
-def _record(outcome, seconds, status=0, where="shared-host"):
+def _record(
+    outcome: str, seconds: Any, status: Any = 0, where: str = "shared-host"
+) -> dict[str, Any]:
     return {"outcome": outcome, "seconds": seconds, "status": status, "where": where}
 
 
@@ -356,6 +367,154 @@ def test_script_key_drops_assignments_and_absolute_paths():
     assert key(["A=1"], _ROOT_DIR) == "A=1"
 
 
+# Built at run time: no word of this file reads as a credential to a scanner.
+_VALUE = "SYNTH-" + "123456"
+_RECORD = {"outcome": "failed", "seconds": 1, "status": 1, "where": "farm"}
+_SECRET_FORMS = [
+    (["tool", "--token", _VALUE], "tool --token <hidden>"),
+    (["tool", "-password", _VALUE, "x"], "tool -password <hidden> x"),
+    (["tool", "--api-key", "/home/me/" + _VALUE], "tool --api-key <hidden>"),
+    (["tool", "--authToken", _VALUE], "tool --authToken <hidden>"),
+    (["tool", "--token2", _VALUE], "tool --token2 <hidden>"),
+    # Six digits is a one-time code, and a short number can be a password.
+    (["tool", "--token", "123456"], "tool --token <hidden>"),
+    (["tool", "--password", "1234"], "tool --password <hidden>"),
+    (["tool", "--key", "12ab"], "tool --key <hidden>"),
+    (["tool", "--token", "A=1", _VALUE], "tool --token <hidden>"),
+    (["tool", "--client_secret=" + _VALUE, "x"], "tool --client_secret=<hidden> x"),
+    (["tool", "--credentials", _VALUE], "tool --credentials <hidden>"),
+    (["tool", "api-key=" + _VALUE], "tool api-key=<hidden>"),
+    (["tool", "db.password=" + _VALUE], "tool db.password=<hidden>"),
+    (
+        ["tool", "https://h/x?a=1&token=" + _VALUE],
+        "tool https://h/x?a=1&token=<hidden>",
+    ),
+    (["tool", "https://user:%s@h/x" % _VALUE], "tool <hidden>"),
+    (["tool", "user:%s@h:80" % _VALUE], "tool <hidden>"),
+    (["tool", "--index-url=https://user:%s@h/x" % _VALUE], "tool --index-url"),
+    (
+        ["curl", "-H", "Authorization: Bearer " + _VALUE],
+        "curl -H Authorization:<hidden>",
+    ),
+    (["curl", "-HAuthorization: Bearer a=" + _VALUE], "curl -HAuthorization:<hidden>"),
+    (["curl", "-H", "X-Api-Key:" + _VALUE], "curl -H X-Api-Key:<hidden>"),
+    (["curl", "-H", "X-Api-Key:", _VALUE], "curl -H X-Api-Key: <hidden>"),
+    (["curl", "--header=X-Api-Key:" + _VALUE], "curl --header"),
+    (["curl", "-d", '{"token": "%s"}' % _VALUE], 'curl -d {"token":<hidden>'),
+    (["curl", "-d", '{"token":"%s"}' % _VALUE], 'curl -d {"token":<hidden>'),
+    (["sh", "-c", "tool --token %s x" % _VALUE], "sh -c tool --token <hidden>"),
+    (["sh", "-c", "cd x; TOKEN=%s tool" % _VALUE], "sh -c cd x; TOKEN=<hidden>"),
+    (
+        ["sh", "-c", "curl -H 'X-Api-Key:%s' h" % _VALUE],
+        "sh -c curl -H 'X-Api-Key:<hidden>",
+    ),
+    (["tool", "Bearer " + _VALUE], "tool Bearer <hidden>"),
+    (["tool", "Bearer", _VALUE], "tool Bearer <hidden>"),
+]
+
+
+@pytest.mark.parametrize("argv, expected", _SECRET_FORMS)
+def test_script_key_hides_a_value_named_as_a_secret(argv, expected):
+    key = launch.script_key(argv, _ROOT_DIR)
+    assert key == expected
+    assert _VALUE not in key
+    # What it wrote is not hidden again, so a recorded entry is kept.
+    assert launch.hidden_key(key) == key
+    assert key in json.loads(launch.durations_text({key: _RECORD}, "other", None))
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["pytest", "tests/test_token.py::test_key", "-k", "secret"],
+        ["pytest", "test_token.py::test_key"],
+        ["npm", "run", "token:refresh"],
+        ["tool", "--no-auth", "path"],
+        ["tool", "--token", "--verbose"],
+        ["tool", "--keyword", "word", "--monkey", "1", "--author", "me"],
+        ["sort", "--key", "2", "data.txt"],
+        ["tool", "--max-tokens", "10000", "x"],
+        ["make", "basic", "tests"],
+        ["python3", "-c", "import sys; sys.exit(3)"],
+    ],
+)
+def test_script_key_keeps_a_word_that_names_no_secret_value(argv):
+    key = " ".join(argv)
+    assert launch.script_key(argv, _ROOT_DIR) == launch.hidden_key(key) == key
+
+
+@pytest.mark.parametrize(
+    "old",
+    [
+        "tool --token " + _VALUE,
+        "curl -H Authorization: Bearer " + _VALUE,
+        "curl https://user:%s@h/x" % _VALUE,
+        'curl -d {"token": "%s"}' % _VALUE,
+    ],
+)
+def test_a_write_drops_a_record_whose_key_shows_a_secret(old):
+    text = launch.durations_text({old: _RECORD, "make x": _RECORD}, "make y", _RECORD)
+    assert sorted(json.loads(text)) == ["make x", "make y"]
+
+
+def test_a_configured_key_that_shows_a_secret_is_refused_without_printing_it():
+    manifest = _manifest()
+    size = manifest["launcher"]["default_size"]
+    manifest["launcher"]["long_scripts"] = {"tool --token " + _VALUE: size}
+    with pytest.raises(launch.LauncherConfigError) as refused:
+        launch.load_launcher_config(manifest)
+    text = str(refused.value) + refused.value.fix
+    assert "tool --token <hidden>" in text and _VALUE not in text
+    manifest["launcher"]["long_scripts"] = {"tool --token <hidden>": size}
+    assert "tool --token <hidden>" in launch.load_launcher_config(manifest).long_scripts
+
+
+@pytest.mark.parametrize(
+    "current", [None, _record("succeeded", 1), _record("succeeded", 900)]
+)
+def test_placeholder_uses_only_the_record_read_under_lock(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    current: dict[str, Any] | None,
+) -> None:
+    manifest = _manifest()
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps(manifest))
+    monkeypatch.setattr(launch.git_tree, "is_ignored", lambda *args: True)
+    path = tmp_path / manifest["launcher"]["durations_file"]
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"probe": _record("succeeded", 900)}))
+    save = launch._save
+    changed: list[bool] = []
+
+    def replace_before_lock(*args: Any, **kwargs: Any) -> Any:
+        if not changed:
+            path.write_text(json.dumps({"probe": current} if current else {}))
+            changed.append(True)
+        return save(*args, **kwargs)
+
+    monkeypatch.setattr(launch, "_save", replace_before_lock)
+
+    def run(*args: Any, **kwargs: Any) -> SimpleNamespace:
+        pending = json.loads(path.read_text())["probe"]
+        assert pending.pop("launch_id")
+        expected = (
+            current
+            if current
+            and current["seconds"] > manifest["launcher"]["long_after_seconds"]
+            else _record("incomplete", None, status=None)
+        )
+        assert pending == expected
+        return SimpleNamespace(returncode=0)
+
+    assert (
+        launch.main(
+            ["--root", str(tmp_path), "--", "probe"], runner=run, nicer=lambda n: None
+        )
+        == 0
+    )
+
+
 # --- spare compute ----------------------------------------------------------
 
 
@@ -385,7 +544,7 @@ def test_render_substitutes_only_the_closed_placeholder_set():
     assert launch.render("--", values) == "--"
     for bad in ("{cpu}", "{0}", "{cpus.__class__}", "{}", "{cpus", "cpus}"):
         with pytest.raises(launch.LauncherConfigError) as refused:
-            launch.render(bad, values)
+            launch.render(bad, values, loaded={})
         assert bad.strip("{}") in str(refused.value) or "brace" in str(refused.value), (
             refused.value
         )
@@ -511,6 +670,122 @@ def test_load_launcher_config_refuses_each_malformed_key(name, edit, where):
     with pytest.raises(launch.LauncherConfigError) as refused:
         launch.load_launcher_config(manifest)
     assert where in str(refused.value), (name, str(refused.value))
+
+
+@pytest.mark.parametrize(
+    "edit,where",
+    [
+        (_set(("limited", "niceness"), "SYNTH-123456"), "limited.niceness"),
+        (_set(("local_only",), {"make eval": ["SYNTH-123456"]}), "local_only"),
+        (_set(("durations_file",), "/x/SYNTH-123456.json"), "durations_file"),
+        (
+            _set(
+                ("credentials",),
+                {"make eval": {"model_adapter": None, "names": ["SYNTH-123456"]}},
+            ),
+            "credentials",
+        ),
+        (_set(("spare", "max_load_per_cpu"), "SYNTH-123456"), "max_load_per_cpu"),
+        (_set(("farm", "adapter"), "SYNTH-123456"), "farm.adapter"),
+        (_set(("farm", "adapters", "none", "kind"), "SYNTH-123456"), "kind"),
+        (
+            _set(
+                ("credentials",),
+                {"make eval": {"model_adapter": "SYNTH-123456", "names": []}},
+            ),
+            "model_adapter",
+        ),
+        (_set(("SYNTH-123456",), None), "launcher"),
+        (_slurm("submit", ["{SYNTH-123456}"]), "submit"),
+        (_slurm("submit", ["SYNTH-123456{"]), "submit"),
+        (_slurm("submit", [["SYNTH-123456"]]), "submit"),
+    ],
+)
+def test_launcher_refusals_screen_configured_values(edit, where):
+    manifest = _manifest()
+    manifest["child_env"]["credential_value_patterns"] = {"test": "^SYNTH-[0-9]+$"}
+    edit(manifest["launcher"])
+    with pytest.raises(launch.LauncherConfigError) as refused:
+        launch.load_launcher_config(manifest)
+    message = str(refused.value)
+    assert where in message
+    assert "SYNTH-123456" not in message
+    assert "hidden" in message
+
+
+@pytest.mark.parametrize(
+    "edit,shown",
+    [
+        (_set(("limited", "niceness"), "harmless"), "harmless"),
+        (_set(("farm", "adapter"), "harmless"), "harmless"),
+        (_set(("farm", "adapters", "none", "kind"), "harmless"), "harmless"),
+        (_set(("local_only",), {"make eval": ["harmless"]}), "harmless"),
+        (
+            _set(
+                ("credentials",),
+                {"make eval": {"model_adapter": "harmless", "names": []}},
+            ),
+            "harmless",
+        ),
+        (_set(("harmless",), None), "harmless"),
+        (_slurm("submit", ["{harmless}"]), "harmless"),
+    ],
+)
+def test_launcher_refusals_show_a_value_no_pattern_matches(edit, shown):
+    """A refusal that lost the loaded patterns would hide every value."""
+    manifest = _manifest()
+    edit(manifest["launcher"])
+    with pytest.raises(launch.LauncherConfigError) as refused:
+        launch.load_launcher_config(manifest)
+    assert shown in str(refused.value)
+    assert "hidden" not in str(refused.value)
+
+
+def test_a_git_failure_keeps_gits_words_and_screens_the_state_path(monkeypatch):
+    token = "aB3" * 12
+
+    class Cfg:
+        durations_file = ".launch/%s.json" % token
+        own_hosts_file = "config/own-hosts.local.json"
+
+    def is_ignored(_root, path):
+        raise launch.git_tree.GitFailedError(
+            128, "fatal: %s: %s the end" % (path, "a long reason " * 20)
+        )
+
+    monkeypatch.setattr(launch.git_tree, "through_symlink", lambda _root, _p: [])
+    monkeypatch.setattr(launch.git_tree, "is_ignored", is_ignored)
+    said = launch._unsafe_state(str(_ROOT), Cfg(), loaded=_manifest())[0]
+    assert token not in said
+    assert "the end" in said
+
+
+def test_a_git_failure_screens_a_state_path_inside_another(monkeypatch):
+    outer, inner = "aB3" * 12, "xY7" * 12
+
+    class Cfg:
+        durations_file = ".launch/" + outer
+        own_hosts_file = ".launch/%s/%s" % (outer, inner)
+
+    def is_ignored(_root, _path):
+        raise launch.git_tree.GitFailedError(128, "fatal: " + Cfg.own_hosts_file)
+
+    monkeypatch.setattr(launch.git_tree, "through_symlink", lambda _root, _p: [])
+    monkeypatch.setattr(launch.git_tree, "is_ignored", is_ignored)
+    said = launch._unsafe_state(str(_ROOT), Cfg(), loaded=_manifest())[0]
+    assert outer not in said and inner not in said
+
+
+def test_launcher_nested_wrong_type_refusal_stays_bounded():
+    value: object = "leaf"
+    for _ in range(1200):
+        value = [value]
+    manifest = _manifest()
+    manifest["launcher"]["limited"]["niceness"] = value
+    with pytest.raises(launch.LauncherConfigError) as refused:
+        launch.load_launcher_config(manifest)
+    assert "limited.niceness" in str(refused.value)
+    assert "hidden" in str(refused.value)
 
 
 @pytest.mark.parametrize(
@@ -721,11 +996,11 @@ def test_an_attempt_that_measured_nothing_keeps_a_record_that_proves_the_script_
             assert kept == previous, (outcome, previous, kept)
             assert launch.recorded_seconds(kept) == limit + 1
             assert launch.script_length("k", cfg, {"k": kept})[0] == "long-recorded"
-        for previous in not_proving:
-            made = launch.unmeasured_record(previous, cfg, outcome, "farm")
+        for unproven in not_proving:
+            made = launch.unmeasured_record(unproven, cfg, outcome, "farm")
             assert made == _record(outcome, None, status=None, where="farm"), (
                 outcome,
-                previous,
+                unproven,
                 made,
             )
             assert launch.script_length("k", cfg, {"k": made})[0] == "unknown"
@@ -778,3 +1053,495 @@ def test_the_launcher_parses_on_the_oldest_supported_python_and_imports_only_the
     }
     assert local and local <= siblings, local
     assert launch.__all__ and all(hasattr(launch, n) for n in launch.__all__)
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_own_hosts_json_depth_boundary(extra):
+    depth = launch.config_loader.JSON_MAX_DEPTH + extra
+    text = (
+        '{"own_hosts":["*.example.com"],"pad":'
+        + "[" * (depth - 1)
+        + "0"
+        + "]" * (depth - 1)
+        + "}"
+    )
+    assert launch.host_kind(_HOST, text, inside_job=False) == (
+        ("shared", "own-hosts file is not JSON")
+        if extra
+        else ("own", "an own_hosts pattern matches this host")
+    )
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_durations_json_depth_boundary(tmp_path, extra):
+    depth = launch.config_loader.JSON_MAX_DEPTH + extra
+    text = '{"pad":' + "[" * (depth - 1) + "0" + "]" * (depth - 1) + "}"
+    path = tmp_path / "durations.json"
+    path.write_text(text)
+    assert launch._durations(str(path)) == (None if extra else json.loads(text))
+
+
+def test_concurrent_duration_saves_preserve_both_launch_keys(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = str(tmp_path / "state" / "durations.json")
+    lock = launch._duration_lock(str(tmp_path), path)
+    first_writing = threading.Event()
+    second_saved = threading.Event()
+    write = launch._write_whole
+
+    def delayed_write(destination: str, text: str) -> None:
+        if "first" in json.loads(text) and "second" not in json.loads(text):
+            first_writing.set()
+            second_saved.wait(0.5)
+            write(destination, text)
+        else:
+            write(destination, text)
+            second_saved.set()
+
+    monkeypatch.setattr(launch, "_write_whole", delayed_write)
+    record = {"outcome": "succeeded", "seconds": 1, "status": 0, "where": "shared-host"}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(launch._save, path, "first", record, lock)
+        assert first_writing.wait(5)
+        second = pool.submit(launch._save, path, "second", record, lock)
+        first.result(timeout=5)
+        second.result(timeout=5)
+    expected = {"first": record, "second": record}
+    assert launch._durations(path) == expected
+    before = Path(path).read_bytes()
+    launch._save(path, "first", record, lock)
+    assert Path(path).read_bytes() == before
+
+
+@pytest.mark.parametrize("fault", ["linked", "listed"])
+def test_duration_lock_gets_the_state_path_checks(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    cfg = SimpleNamespace(
+        durations_file=".launch/durations.json", own_hosts_file=".launch/own.json"
+    )
+    lock = os.path.relpath(
+        launch._duration_lock(str(_ROOT), str(_ROOT / cfg.durations_file)), str(_ROOT)
+    )
+    monkeypatch.setattr(
+        launch.git_tree,
+        "through_symlink",
+        lambda _root, paths: [p for p in paths if p == lock and fault == "linked"],
+    )
+    monkeypatch.setattr(launch.git_tree, "is_ignored", lambda _root, path: path != lock)
+    problem = launch._unsafe_state(str(_ROOT), cfg, loaded={})
+    assert problem is not None
+    assert lock in problem[0]
+
+
+def test_custom_duration_name_needs_no_sibling_ignore_rule(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cfg = SimpleNamespace(
+        durations_file="custom.json", own_hosts_file=".launch/own.json"
+    )
+    monkeypatch.setattr(
+        launch.git_tree,
+        "is_ignored",
+        lambda root, path: path == "custom.json" or path.startswith(".launch/"),
+    )
+    assert launch._unsafe_state(str(tmp_path), cfg) is None
+
+
+def test_duration_locks_use_the_resolved_record_path(tmp_path: Path) -> None:
+    one = str(tmp_path / "one.json")
+    alias = str(tmp_path / "folder" / ".." / "one.json")
+    lock = launch._duration_lock(str(tmp_path), one)
+    assert lock == launch._duration_lock(str(tmp_path), alias)
+    assert lock != launch._duration_lock(str(tmp_path), str(tmp_path / "two.json"))
+    assert Path(lock).parent == tmp_path / ".launch"
+
+
+@pytest.mark.parametrize("interleave", ["before-placeholder", "before-restore"])
+def test_a_refused_launch_preserves_a_concurrent_launch_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, interleave: str
+) -> None:
+    manifest = _manifest()
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps(manifest))
+    monkeypatch.setattr(launch.git_tree, "is_ignored", lambda *args: True)
+    path = str(tmp_path / manifest["launcher"]["durations_file"])
+    lock = launch._duration_lock(str(tmp_path), path)
+    old, newer = _record("succeeded", 1), _record("succeeded", 900)
+    launch._save(path, "probe", old, lock)
+    paused, resume = threading.Event(), threading.Event()
+    real_save = launch._save
+    first_thread: list[int] = []
+
+    def save(*args: Any, **kwargs: Any) -> Any:
+        if threading.get_ident() in first_thread and not paused.is_set():
+            paused.set()
+            assert resume.wait(10)
+        return real_save(*args, **kwargs)
+
+    if interleave == "before-placeholder":
+        monkeypatch.setattr(launch, "_save", save)
+
+    def absent(*args: Any, **kwargs: Any) -> None:
+        if interleave == "before-restore":
+            paused.set()
+            assert resume.wait(10)
+        raise FileNotFoundError("missing command")
+
+    def first() -> int:
+        first_thread.append(threading.get_ident())
+        return int(
+            launch.main(
+                ["--root", str(tmp_path), "--", "probe"],
+                runner=absent,
+                nicer=lambda n: None,
+            )
+        )
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        refused = pool.submit(first)
+        try:
+            assert paused.wait(10)
+            assert (
+                launch.main(
+                    ["--root", str(tmp_path), "--", "probe"],
+                    runner=lambda *args, **kwargs: SimpleNamespace(returncode=0),
+                    clock=iter([0, 900]).__next__,
+                    nicer=lambda n: None,
+                )
+                == 0
+            )
+        finally:
+            resume.set()
+        assert refused.result(timeout=10) == launch.ExitCode.USAGE
+    assert launch._durations(path)["probe"] == newer
+
+
+def test_farm_fallback_to_an_absent_command_restores_the_original_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest = _manifest()
+    cfg = _cfg()
+    adapter = _argv_adapter(cfg)
+    manifest["launcher"]["farm"]["adapter"] = adapter
+    manifest["launcher"]["long_scripts"]["probe"] = manifest["launcher"]["default_size"]
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps(manifest))
+    monkeypatch.setattr(launch.git_tree, "is_ignored", lambda *args: True)
+    monkeypatch.setattr(launch, "host_kind", lambda *args, **kwargs: ("shared", "test"))
+    monkeypatch.setattr(launch, "_ncpu", lambda: 8)
+    path = str(tmp_path / manifest["launcher"]["durations_file"])
+    lock = launch._duration_lock(str(tmp_path), path)
+    original = _record("succeeded", 1)
+    launch._save(path, "probe", original, lock)
+    attempts: list[list[str]] = []
+
+    def run(argv: list[str], **kwargs: Any) -> SimpleNamespace:
+        attempts.append(argv)
+        if len(attempts) == 1:
+            return SimpleNamespace(
+                returncode=cfg.adapters[adapter].not_allocated_status
+            )
+        raise FileNotFoundError("missing command")
+
+    assert (
+        launch.main(
+            ["--root", str(tmp_path), "--", "probe"],
+            runner=run,
+            nicer=lambda n: None,
+            loadavg=lambda: (0, 0, 0),
+        )
+        == launch.ExitCode.USAGE
+    )
+    assert len(attempts) == 2
+    assert launch._durations(path)["probe"] == original
+
+
+def test_restore_preserves_another_launch_with_the_same_placeholder_contents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest = _manifest()
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps(manifest))
+    monkeypatch.setattr(launch.git_tree, "is_ignored", lambda *args: True)
+    path = str(tmp_path / manifest["launcher"]["durations_file"])
+    second_started, first_restored = threading.Event(), threading.Event()
+    second_record: list[dict[str, Any]] = []
+    second_runs: list[Any] = []
+
+    def second_runner(*args: Any, **kwargs: Any) -> SimpleNamespace:
+        second_record.append(launch._durations(path)["probe"])
+        second_started.set()
+        assert first_restored.wait(10)
+        return SimpleNamespace(returncode=0)
+
+    def second() -> int:
+        return launch.main(
+            ["--root", str(tmp_path), "--", "probe"],
+            runner=second_runner,
+            nicer=lambda n: None,
+        )
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+
+        def absent(*args: Any, **kwargs: Any) -> None:
+            second_runs.append(pool.submit(second))
+            assert second_started.wait(10)
+            raise FileNotFoundError("missing command")
+
+        try:
+            assert (
+                launch.main(
+                    ["--root", str(tmp_path), "--", "probe"],
+                    runner=absent,
+                    nicer=lambda n: None,
+                )
+                == launch.ExitCode.USAGE
+            )
+            assert launch._durations(path).get("probe") == second_record[0]
+        finally:
+            first_restored.set()
+        assert second_runs[0].result(timeout=10) == 0
+
+
+def test_a_real_duration_lock_times_out_without_changing_the_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "custom.json"
+    path.write_text("{}\n")
+    lock_path = Path(launch._duration_lock(str(tmp_path), str(path)))
+    lock_path.parent.mkdir()
+    monkeypatch.setattr(launch, "_LOCK_WAIT_S", 0.02)
+    with lock_path.open("a") as held:
+        launch.fcntl.flock(held.fileno(), launch.fcntl.LOCK_EX | launch.fcntl.LOCK_NB)
+        start = time.monotonic()
+        with pytest.raises(TimeoutError):
+            launch._save(str(path), "probe", None, str(lock_path))
+        assert time.monotonic() - start < 1
+    assert path.read_text() == "{}\n"
+
+
+@pytest.mark.parametrize("when", ["dry", "before", "after", "retry"])
+def test_duration_lock_contention_is_bounded_and_preserves_a_finished_status(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    when: str,
+) -> None:
+    manifest = _manifest()
+    manifest["launcher"]["durations_file"] = "custom.json"
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "project.json").write_text(json.dumps(manifest))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(launch.git_tree, "is_ignored", lambda *args: True)
+    ticks = iter(i * (0.01 if when == "retry" else 100) for i in range(1000))
+    monkeypatch.setattr(launch.time, "monotonic", lambda: next(ticks))
+    monkeypatch.setattr(launch.time, "sleep", lambda seconds: None)
+    acquired: list[bool] = []
+    ran: list[bool] = []
+
+    def flock(fd: int, operation: int) -> None:
+        if operation == launch.fcntl.LOCK_UN:
+            return
+        assert operation & launch.fcntl.LOCK_NB, "a blocking lock has no deadline"
+        acquired.append(True)
+        if when == "before" or (when == "after" and ran):
+            raise BlockingIOError("held")
+        if when == "retry" and len(acquired) == 1:
+            raise BlockingIOError("held briefly")
+
+    monkeypatch.setattr(launch.fcntl, "flock", flock)
+
+    def runner(*args: object, **kwargs: object) -> SimpleNamespace:
+        ran.append(True)
+        return SimpleNamespace(returncode=7)
+
+    flags = ["--dry-run"] if when == "dry" else []
+    rc = launch.main(
+        ["--root", str(tmp_path), *flags, "--", "probe"],
+        runner=runner,
+        clock=lambda: 0,
+        nicer=lambda n: None,
+    )
+    if when == "dry":
+        assert rc == launch.ExitCode.OK
+        assert not acquired and not ran
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["config"]
+    elif when == "before":
+        assert rc == launch.ExitCode.USAGE and not ran
+        assert not (tmp_path / "custom.json").exists()
+    else:
+        assert rc == 7 and ran == [True]
+        record = launch._durations(str(tmp_path / "custom.json"))["probe"]
+        assert record["outcome"] == ("incomplete" if when == "after" else "failed")
+        if when == "after":
+            assert "could not be written" in capsys.readouterr().err
+    assert not (tmp_path / "custom.json.lock").exists()
+
+
+@pytest.mark.parametrize("adapter", [[], {}, ["none"]])
+def test_nontext_active_adapter_is_a_configuration_refusal(adapter: object) -> None:
+    manifest = _manifest()
+    manifest["launcher"]["farm"]["adapter"] = adapter
+    with pytest.raises(launch.LauncherConfigError, match="launcher.farm.adapter"):
+        launch.load_launcher_config(manifest)
+
+
+@pytest.mark.parametrize("number", [8, 7, 24, 13, 2])
+@pytest.mark.parametrize("previous", [None, _record("succeeded", 1)])
+def test_unstartable_command_restores_its_record(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    number: int,
+    previous: dict[str, Any] | None,
+) -> None:
+    manifest = _manifest()
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps(manifest))
+    monkeypatch.setattr(launch.git_tree, "is_ignored", lambda *args: True)
+    path = str(tmp_path / manifest["launcher"]["durations_file"])
+    lock = launch._duration_lock(str(tmp_path), path)
+    launch._save(path, "probe", previous, lock)
+    before = Path(path).read_bytes()
+
+    def refused(*args: Any, **kwargs: Any) -> None:
+        raise OSError(number, "cannot start")
+
+    assert (
+        launch.main(
+            ["--root", str(tmp_path), "--", "probe"],
+            runner=refused,
+            nicer=lambda n: None,
+        )
+        == launch.ExitCode.USAGE
+    )
+    assert Path(path).read_bytes() == before
+    assert "could not be started" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("field", ["not_allocated_status", "farm_error_status"])
+@pytest.mark.parametrize("member", list(launch.ExitCode))
+def test_farm_status_refuses_every_script_exit_code(
+    field: str, member: launch.ExitCode
+) -> None:
+    manifest = _manifest()
+    adapter = _argv_adapter(_cfg())
+    manifest["launcher"]["farm"]["adapters"][adapter][field] = int(member)
+    with pytest.raises(launch.LauncherConfigError) as refused:
+        launch.load_launcher_config(manifest)
+    message = str(refused.value)
+    assert "launcher.farm.adapters.%s.%s" % (adapter, field) in message
+    assert str(int(member)) in message
+    assert "ExitCode.%s" % member.name in message
+
+
+@pytest.mark.parametrize(
+    "ending", ["keyboard", -2, -9, -15, 124, 128, 130, 137, 143, 255]
+)
+@pytest.mark.parametrize(
+    ("previous_seconds", "partial_seconds"),
+    [
+        (5, 3600),
+        (3600, 3),
+        (5, None),
+        (5, 3),
+        (None, 3),
+        (3600, 3601),
+        (3600, 3600),
+        (3600, None),
+        (_cfg().long_after_seconds, 3),
+        (_cfg().long_after_seconds + 1, 3),
+    ],
+)
+def test_partial_run_records_its_bound_unless_a_longer_long_record_exists(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    ending: str | int,
+    previous_seconds: int | None,
+    partial_seconds: int | None,
+) -> None:
+    manifest = _manifest()
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps(manifest))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(launch.git_tree, "is_ignored", lambda *args: True)
+    path = str(tmp_path / manifest["launcher"]["durations_file"])
+    cfg = launch.load_launcher_config(manifest)
+    now = 100.25
+    duration = previous_seconds
+    mode: str | int = 0
+
+    class LauncherKilled(BaseException):
+        """Stop the injected runner without returning to the launch recorder."""
+
+    def runner(*args: Any, **kwargs: Any) -> SimpleNamespace:
+        nonlocal now
+        now += duration if duration is not None else 3
+        if duration is None:
+            raise LauncherKilled
+        if mode == "keyboard":
+            raise KeyboardInterrupt
+        return SimpleNamespace(returncode=mode)
+
+    def run() -> Any:
+        return launch.main(
+            ["--root", str(tmp_path), "--", "probe"],
+            runner=runner,
+            clock=lambda: now,
+            nicer=lambda n: None,
+        )
+
+    previous = None
+    if previous_seconds is not None:
+        assert run() == 0
+        previous = _record("succeeded", previous_seconds)
+        assert launch._durations(path)["probe"] == previous
+    duration, mode = partial_seconds, ending
+    capsys.readouterr()
+    if partial_seconds is None:
+        with pytest.raises(LauncherKilled):
+            run()
+        pending = launch._durations(path)["probe"].copy()
+        assert pending.pop("launch_id")
+        expected = (
+            previous
+            if previous_seconds is not None
+            and previous_seconds > cfg.long_after_seconds
+            else _record("incomplete", None, status=None)
+        )
+        assert pending == expected
+    else:
+        status = 130 if ending == "keyboard" else int(launch.passthrough(ending))
+        outcome = "interrupted" if status == 130 else "failed"
+        expected = _record(outcome, partial_seconds, status=status)
+        preserved = (
+            previous_seconds is not None
+            and previous_seconds > cfg.long_after_seconds
+            and previous_seconds > partial_seconds
+        )
+        if preserved:
+            expected = previous
+        for _ in range(2):
+            assert run() == status
+            assert launch._durations(path)["probe"] == expected
+            if ending == "keyboard":
+                message = capsys.readouterr().err
+                assert (
+                    "preserved longer record"
+                    if preserved
+                    else "recorded as interrupted"
+                ) in message
+    assert expected is not None
+    length = (
+        "long-recorded"
+        if expected["seconds"] is not None
+        and expected["seconds"] > cfg.long_after_seconds
+        else "unknown"
+    )
+    assert launch.script_length("probe", cfg, launch._durations(path))[0] == length
+    capsys.readouterr()
+    assert launch.main(["--root", str(tmp_path), "--dry-run", "--", "probe"]) == 0
+    assert 'script "probe" ' + length in capsys.readouterr().err

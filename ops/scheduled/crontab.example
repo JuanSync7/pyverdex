@@ -10,5 +10,5 @@
 0 2 * * * cd /path/to/repo && python3 scripts/jobs/review_docs.py --json > /var/log/keel/doc-review.json
 
 # systemd-timer equivalent (same doer): [Timer] OnCalendar=*-*-* 02:00:00
-# CI equivalent (shipped): .github/workflows/scheduled.yml -- a `schedule` trigger
+# CI equivalent (shipped unless ci_pipeline is gitlab): .github/workflows/scheduled.yml -- a `schedule` trigger
 # calling the same script. Same doer, different cadence adapter (CONVENTIONS §7).

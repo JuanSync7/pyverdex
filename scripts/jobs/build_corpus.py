@@ -3,7 +3,7 @@
 title: Build corpus job
 kind: script
 layer: n/a
-summary: Deterministic: walk the repo into wiki/corpus.json (the one-brain index), published atomically through a sibling temporary file so readers see only complete JSON. An explicit absolute output file authorizes its parent directory; relative outputs stay under the project root. Escapes exit USAGE before writing. Internal links are allowed; checks judge paths at call time.
+summary: Deterministic: walk the repo into wiki/corpus.json (the one-brain index), published atomically through a sibling temporary file so readers see only complete JSON. An explicit absolute output file authorizes its parent directory; relative outputs stay under the project root. Escapes exit USAGE before writing. Internal links are allowed; checks judge paths at call time. Unreadable, non-UTF-8 or unconfined source paths exit CONFIG naming the source before publication. The corpus also records the directories its walk left out (`leave_out`), so a reader that checks a file now walks the tree the build's way. Rebuilds retain generated summaries only for unchanged node ids, paths, titles and excerpts with known previous visibility no stricter than the rebuilt level; an unreadable or malformed old output supplies no summaries.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-corpus
@@ -39,25 +39,32 @@ from check_structure import (  # noqa: E402
     _URL_SCHEME,
     CODE_ROOTS,
     _heading_slug,
+    _link_document,
+    _markdown_headings,
     _prose_lines,
     _resolve_link,
     _unfenced_lines,
     code_spans,
     kept_markdown,
+    left_out_dirs,
     markdown_paragraphs,
     served_chain,
-    sorted_walk,
     walked_paths,
 )
 from corpus_level import (  # noqa: E402
     UNREADABLE_README,
+    ChainWalkRefused,
     docstring_meta,
+    is_import_stub,
+    leave_out_record,
     read_readme,
     readmes_upward,
+    shape_fault,
+    sorted_tree,
     split_frontmatter,
 )
 from exit_codes import ExitCode, finish, report  # noqa: E402
-from git_tree import PathEscape, confined_path  # noqa: E402
+from git_tree import PathEscape, confined_entry, confined_path  # noqa: E402
 
 # A backticked span that is a repository path, not a phrase: slashes or a code
 # or doc suffix, no spaces. `docs/guides/x.md`, `scripts/`, `src/thing.py`.
@@ -120,11 +127,15 @@ def _slug(text: str) -> str:
 
 
 def _path_id(rel: str) -> str:
-    """Path-derived id that PRESERVES separators, so distinct paths never collide
-    (e.g. 'a/b.md' -> 'a/b-md' vs 'a-b.md' -> 'a-b-md'). _slug alone is not
-    injective because it maps '/', '-' and '.' all to '-'."""
+    """Path-derived id preserving separators and underscores. Other punctuation
+    can still collide; main refuses duplicate ids before publishing."""
     parts = [p for p in rel.replace("\\", "/").split("/") if p]
-    return "/".join(_slug(p) for p in parts) or "node"
+    return (
+        "/".join(
+            re.sub(r"[^a-z0-9_]+", "-", p.lower()).strip("-") or "node" for p in parts
+        )
+        or "node"
+    )
 
 
 def _rel(path: str, root: str) -> str:
@@ -202,12 +213,12 @@ def _default_owner(root):
 
 def config_fault(exc: config_loader.ConfigError, who: str, again: str) -> tuple:
     """(what failed, on which input, what to do next) for `report`, when
-    *who* could not use config/project.json. resolve has already written a
+    *who* could not use an input. resolve has already written a
     refused value's own line, so that line is not repeated; a file that
     cannot be read is named with the reason, since nothing was written."""
     if isinstance(exc, config_loader.ConfigUnreadable):
         return (
-            "%s: config/project.json cannot be used" % who,
+            "%s: %s cannot be used" % (who, exc.path),
             "; ".join(exc.lines),
             "repair the file the line names, then %s" % again,
         )
@@ -252,7 +263,7 @@ def _first_sentence(text: str) -> str:
     text = " ".join(text.split())
     if not text:
         return ""
-    m = re.search(r"(.+?[.!?])(\s|$)", text)
+    m = re.match(r"(.+?[.!?])(\s|$)", text)
     return (m.group(1) if m else text)[:240]
 
 
@@ -270,8 +281,11 @@ def _raw_references(text: str, rel: str) -> list:
     code; a citation is read everywhere, as the gate reads it."""
     refs = []
     base = os.path.dirname(rel).replace(os.sep, "/")
-    for line in _prose_lines(text):
-        for m in _MD_LINK.finditer(line):
+    # A link may wrap onto the next line, so links are read on the paragraph,
+    # as check_Q reads them.
+    prose = [(rel, i, line) for i, line in enumerate(_prose_lines(text), 1)]
+    for _rel, _first, paragraph, _starts in markdown_paragraphs(prose):
+        for m in _MD_LINK.finditer(paragraph):
             target = m.group(1) if m.group(1) is not None else m.group(2)
             if _URL_SCHEME.match(target):
                 continue
@@ -279,7 +293,7 @@ def _raw_references(text: str, rel: str) -> list:
             doc = _resolve_link(base, unquote(path)) if path else rel
             if doc is None:
                 continue
-            refs.append(("link", target, (doc or rel, fragment)))
+            refs.append(("link", target, (doc, unquote(fragment))))
     refs.extend(
         (
             "citation",
@@ -301,26 +315,25 @@ def _raw_references(text: str, rel: str) -> list:
     return refs
 
 
-def _attach_reference_edges(nodes: list, refs: list) -> None:
+def _attach_reference_edges(nodes: list, refs: list, by_rendered: dict) -> None:
     """Resolve raw references to node ids and append them as edges: `to`, the
     text as written in `via`, score 1.0, `kind` link/citation/mention, source
     deterministic. What does not resolve leaves no edge (a dead link is check_Q's
     finding, not the corpus's); a reference to the writing node itself is not an
     edge; one edge per (kind, target); deterministic order."""
     by_path = {}
-    by_anchor, by_rendered, numbered = {}, {}, {}
+    by_anchor, numbered = {}, {}
     for n in nodes:
         if n["kind"] in ("doc", "module"):
             by_path[n["path"]] = n["node_id"]
         elif n["kind"] == "section":
             by_anchor[(n["path"], n["anchor"])] = n["node_id"]
-            by_rendered[(n["path"], _heading_slug(n["title"]))] = n["node_id"]
             m = _NUMBERED_TITLE.match(n["title"])
             if m:
                 numbered.setdefault((n["path"], int(m.group(1))), n["node_id"])
 
     def node_at(path):
-        return by_path.get(path) or by_path.get(path + "/README.md")
+        return by_path.get(_link_document(path, by_path))
 
     edges = {}
     for source_id, kind, via, spec in refs:
@@ -329,9 +342,10 @@ def _attach_reference_edges(nodes: list, refs: list) -> None:
             doc, fragment = spec
             target = node_at(doc)
             if target and fragment:
+                doc = _link_document(doc, by_path)
                 target = (
-                    by_anchor.get((doc, fragment))
-                    or by_rendered.get((doc, fragment))
+                    by_rendered.get((doc, fragment))
+                    or by_anchor.get((doc, fragment))
                     or target
                 )
         elif kind == "citation":
@@ -361,7 +375,7 @@ def _attach_reference_edges(nodes: list, refs: list) -> None:
 
 
 def _doc_and_sections(
-    path: str, root: str, walked: dict, nodes: list, refs: list, default
+    path: str, root: str, walked: dict, nodes: list, refs: list, default, rendered: dict
 ):
     rel = _rel(path, root)
     try:
@@ -369,10 +383,16 @@ def _doc_and_sections(
         # keeps its U+FEFF, so split_frontmatter never sees a leading `---` and
         # the doc drops out of the corpus silently — the ADR-K-0008 drop class,
         # for the node kind that dominates the graph. Byte-identical otherwise.
-        with open(path, encoding="utf-8-sig") as fh:
+        with open(confined_path(root, path), encoding="utf-8-sig") as fh:
             text = fh.read()
-    except (OSError, ValueError):  # noqa: DROP001 -- a file that does not decode is not a corpus doc (ValueError covers UnicodeDecodeError)
-        return  # not decodable -> not a corpus doc
+    except (OSError, ValueError, PathEscape) as exc:
+        raise config_loader.ConfigUnreadable(
+            rel,
+            [
+                "%s: corpus source cannot be read as confined UTF-8; repair the source or its link"
+                % rel
+            ],
+        ) from exc
     fm, body = split_frontmatter(text)
     if fm is None:
         return  # only frontmatter-bearing markdown is a corpus doc
@@ -406,27 +426,65 @@ def _doc_and_sections(
             "links": [],
         }
     )
+    first_section = len(nodes)
     _sections(body, doc_id, rel, doc_res, visibility, nodes, refs, default)
+    by_line = {n["lineno"]: n["node_id"] for n in nodes[first_section:]}
+    counts = {}
+    # Every rendered heading consumes a suffix, even one without a section node.
+    for line, _depth, heading in _markdown_headings(
+        _unfenced_lines(body), skip_frontmatter=False
+    ):
+        slug = _heading_slug(heading)
+        count = counts.get(slug, 0)
+        counts[slug] = count + 1
+        anchor = slug if count == 0 else "%s-%d" % (slug, count)
+        rendered.setdefault((rel, anchor), by_line.get(line, doc_id))
+
+
+def _mask_owner_markers(body: str) -> str:
+    """*body* with the delimiters of each visible owner marker blanked.
+
+    Owner comments are declarations here, while other HTML comments stay
+    hidden. Blanking the delimiters lets the shared scanner judge fences
+    without erasing a real marker; line numbering stays intact. A marker that
+    already stands in a comment or a fence is left alone, because its closing
+    delimiter is the one that ends the comment around it."""
+    masked = body
+    for match in _SECTION_OWNER_RE.finditer(body):
+        start, end = match.span()
+        if _unfenced_lines(masked[:start] + "owner")[-1].endswith("owner"):
+            shown = match.group().replace("<", " ").replace(">", " ")
+            masked = masked[:start] + shown + masked[end:]
+    return masked
 
 
 def _sections(body, doc_id, rel, doc_res, doc_visibility, nodes, refs, default):
     lines = body.splitlines()
+    visible = _unfenced_lines(_mask_owner_markers(body))
+    h1_lines = {
+        line
+        for line, depth, _title in _markdown_headings(visible, skip_frontmatter=False)
+        if depth == 1
+    }
     blocks = []
     cur = None
     preamble = []  # the doc's own prose before its first section
     for i, line in enumerate(lines):
-        m = _HEADING_RE.fullmatch(line)
-        if m:
+        prose = visible[i]
+        m = _HEADING_RE.fullmatch(prose)
+        if m or i + 1 in h1_lines:
             if cur:
                 blocks.append(cur)
             cur = {
-                "level": len(m.group(1)),
-                "title": m.group(2),
+                "level": len(m.group(1)) if m else 1,
+                "title": line[len(m.group(1)) :].strip() if m else line,
                 "lineno": i + 1,
                 "body": [],
+                "markers": [],
             }
         elif cur is not None:
             cur["body"].append(line)
+            cur["markers"].append(line if prose.strip() else "")
         else:
             preamble.append(line)
     if cur:
@@ -435,29 +493,44 @@ def _sections(body, doc_id, rel, doc_res, doc_visibility, nodes, refs, default):
         refs.append((doc_id, kind, via, spec))
 
     last_h2 = None
-    seen_anchors = {}
+    last_h2_res = doc_res
+    seen_anchors = set()
     for b in blocks:
+        if b["level"] == 1:
+            last_h2 = None
+            last_h2_res = doc_res
+            for kind, via, spec in _raw_references(
+                b["title"] + "\n" + "\n".join(b["body"]), rel
+            ):
+                refs.append((doc_id, kind, via, spec))
+            continue
         base = _slug(b["title"])
-        # disambiguate repeated heading slugs within one doc (Setup, setup-2, ...)
-        n = seen_anchors.get(base, 0) + 1
-        seen_anchors[base] = n
-        anchor = base if n == 1 else "%s-%d" % (base, n)
+        # A suffix can itself be another heading's base slug.
+        anchor = base
+        n = 1
+        while anchor in seen_anchors:
+            n += 1
+            anchor = "%s-%d" % (base, n)
+        seen_anchors.add(anchor)
         sec_id = "%s#%s" % (doc_id, anchor)
         btext = "\n".join(b["body"])
-        marker = _SECTION_OWNER_RE.search("\n".join(b["body"][:3]))
+        marker = _SECTION_OWNER_RE.search("\n".join(b["markers"][:3]))
         owner, osrc, oorigin = _resolve_owner(
             marker.group(1) if marker else None,
             "marker",
             "%s#%s" % (rel, anchor),
-            doc_res,
+            last_h2_res if b["level"] == 3 else doc_res,
             default,
         )
         parent = doc_id if b["level"] == 2 else (last_h2 or doc_id)
         if b["level"] == 2:
             last_h2 = sec_id
+            last_h2_res = owner, osrc, oorigin
         summ = _first_sentence(btext)
-        for kind, via, spec in _raw_references(btext, rel):
-            refs.append((sec_id, kind, via, spec))
+        # A heading cannot open a body fence, HTML block or multiline code span.
+        for source in ("#" * b["level"] + " " + b["title"], btext):
+            for kind, via, spec in _raw_references(source, rel):
+                refs.append((sec_id, kind, via, spec))
         nodes.append(
             {
                 "node_id": sec_id,
@@ -487,6 +560,13 @@ def _readme_pairs(readmes, root):
     *readmes*, in order, read by scripts/corpus_level.py read_readme, the
     reader check_A judges a README.md by, skipping one that is not there."""
     for readme in readmes:
+        try:
+            confined_path(root, readme)
+        except PathEscape as exc:
+            rel = _rel(readme, root)
+            raise config_loader.ConfigUnreadable(
+                rel, ["%s: corpus source README is not confined; repair its link" % rel]
+            ) from exc
         fm, _ = read_readme(readme)
         if fm is not None:
             # An unreadable README may state any level and name any owner.
@@ -552,10 +632,19 @@ def _module_and_symbols(path: str, root: str, walked: dict, nodes: list, default
     try:
         # utf-8-sig: keep BOM'd (valid, importable) modules indexable — the
         # twin read in check_structure does the same (ADR-K-0008 review).
-        with open(path, encoding="utf-8-sig") as fh:
+        with open(confined_path(root, path), encoding="utf-8-sig") as fh:
             src = fh.read()
+    except (OSError, ValueError, PathEscape) as exc:
+        raise config_loader.ConfigUnreadable(
+            rel,
+            [
+                "%s: corpus source cannot be read as confined UTF-8; repair the source or its link"
+                % rel
+            ],
+        ) from exc
+    try:
         tree = ast.parse(src, filename=path)
-    except (OSError, ValueError, SyntaxError):  # noqa: DROP001 -- a module that does not parse is not a corpus module; ruff reports it (unreadable / NUL byte / bad syntax)
+    except (ValueError, SyntaxError):  # noqa: DROP001 -- syntax validation belongs to ruff; only parseable documented modules have corpus nodes
         return  # not parseable -> not a corpus module
     doc = ast.get_docstring(tree)
     if not doc:
@@ -661,12 +750,11 @@ def _exported_names(tree) -> list:
                 and t.id == "__all__"
                 and isinstance(node.value, (ast.List, ast.Tuple))
             ):
-                for elt in node.value.elts:
-                    val = getattr(elt, "s", None)
-                    if val is None and isinstance(elt, ast.Constant):
-                        val = elt.value
-                    if isinstance(val, str):
-                        out.append(val)
+                out.extend(
+                    elt.value
+                    for elt in node.value.elts
+                    if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
+                )
     return out
 
 
@@ -679,23 +767,26 @@ def build_corpus(root: str) -> dict:
     summaries; nodes with none are emitted with summary_source == "" (a gap the
     index_enforcer fills later, marking it "generated"). No model is ever called.
     """
+    root = os.path.abspath(root)
     nodes = []
     refs = []  # (writing node, kind, via, spec) — resolved once every node exists
+    rendered = {}
     default = _default_owner(root)
     walked = walked_paths(root)
     kept = kept_markdown(walked)
-    for dirpath, _, filenames in sorted_walk(root):
+    for dirpath, _, filenames in sorted_tree(root, left_out_dirs(root)):
         top = _rel(dirpath, root).split(os.sep)[0]
         for f in filenames:
             full = os.path.join(dirpath, f)
             if f.endswith(".md"):
                 # Any frontmatter-bearing markdown is a corpus doc (the "one
-                # brain" ingests every labeled doc, not just README/AGENT). One
-                # file reached by several paths (CLAUDE.md -> AGENT.md) is one
-                # doc, under the path kept_markdown keeps, which check_A judges.
-                if kept[os.path.realpath(full)] != full:
+                # brain" ingests every labeled doc, not just README/AGENTS). The
+                # CLAUDE.md import file is none: it holds one line and no
+                # frontmatter. One file reached by several paths is one doc,
+                # under the path kept_markdown keeps, which check_A judges.
+                if is_import_stub(f) or kept[os.path.realpath(full)] != full:
                     continue
-                _doc_and_sections(full, root, walked, nodes, refs, default)
+                _doc_and_sections(full, root, walked, nodes, refs, default, rendered)
             elif f.endswith(".py") and top in CODE_ROOTS:
                 _module_and_symbols(full, root, walked, nodes, default)
 
@@ -707,9 +798,17 @@ def build_corpus(root: str) -> dict:
             by_id[p]["children"].append(n["node_id"])
     for n in nodes:
         n["children"].sort()
-    _attach_reference_edges(nodes, refs)
+    _attach_reference_edges(nodes, refs, rendered)
     nodes.sort(key=lambda n: n["node_id"])
-    return {"schema_version": SCHEMA_VERSION, "root": ".", "nodes": nodes}
+    # The directories the walk above left out, which a reader that checks a
+    # file now cannot ask git for: it walks the tree the same way from this
+    # record, so it ranks a file by the chain the build did.
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "root": ".",
+        "leave_out": leave_out_record(root, left_out_dirs(root)),
+        "nodes": nodes,
+    }
 
 
 def _duplicate_ids(nodes):
@@ -720,6 +819,47 @@ def _duplicate_ids(nodes):
             dups.add(nid)
         seen.add(nid)
     return sorted(dups)
+
+
+def _keep_generated(corpus: dict, out: str) -> None:
+    """Keep generated summaries of unchanged nodes from a readable old output.
+
+    Unknown or previously stricter visibility cannot authorize reuse at the
+    rebuilt level, and a blank summary is a gap, never kept. Authored
+    summaries always win, and only summaries transfer:
+    every other field comes from the current source tree.
+    """
+    try:
+        with open(out, encoding="utf-8") as fh:
+            previous = json.load(fh)
+        config_loader.check_json_depth(previous)
+    except (OSError, ValueError, RecursionError):  # noqa: DROP001 -- an unavailable old output authorizes no summary reuse; rebuild solely from sources
+        return
+    if shape_fault(previous) or _duplicate_ids(previous["nodes"]):
+        return
+    by_id = {n["node_id"]: n for n in previous["nodes"]}
+    for node in corpus["nodes"]:
+        old = by_id.get(node["node_id"])
+        if (
+            node["summary_source"]
+            or old is None
+            or old.get("summary_source") != "generated"
+            or not isinstance(old.get("summary"), str)
+            or not old["summary"].strip()
+            or any(
+                old.get(key) != node[key] for key in ("path", "title", "text_excerpt")
+            )
+        ):
+            continue
+        before, now = old.get("visibility"), node["visibility"]
+        if (
+            before not in config_loader.VISIBILITY_ORDER
+            or now not in config_loader.VISIBILITY_ORDER
+            or config_loader.strictest_visibility([before, now]) != now
+        ):
+            continue
+        node["summary"] = old["summary"]
+        node["summary_source"] = "generated"
 
 
 def main(argv=None) -> int:
@@ -743,6 +883,13 @@ def main(argv=None) -> int:
         )
     try:
         corpus = build_corpus(args.root)
+    except ChainWalkRefused as exc:
+        return report(
+            ExitCode.CONFIG,
+            "build_corpus: visibility chain cannot be walked",
+            exc.directory,
+            "restore directory listing access, then build again; nothing was written",
+        )
     except config_loader.ConfigError as exc:
         what, where, then = config_fault(
             exc, "build_corpus", "build again; nothing was written"
@@ -755,16 +902,22 @@ def main(argv=None) -> int:
         )
     dups = _duplicate_ids(corpus["nodes"])
     if dups:  # node_id is the corpus primary key — fail loudly, never silently collapse
+        sources = {}
+        for node in corpus["nodes"]:
+            if node["node_id"] in dups:
+                sources.setdefault(node["node_id"], set()).add(node["path"])
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "build_corpus: two nodes share a node_id, the corpus's primary key",
-            ", ".join(dups),
+            ", ".join(
+                "%s (%s)" % (nid, ", ".join(sorted(sources[nid]))) for nid in dups
+            ),
             "give each its own id, then build again; nothing was written",
         )
     out = args.out if os.path.isabs(args.out) else os.path.join(args.root, args.out)
     try:
         boundary = os.path.dirname(out) if os.path.isabs(args.out) else args.root
-        out = confined_path(boundary, out)
+        out = confined_entry(boundary, out, refuse_link=True)
     except PathEscape as exc:
         return report(
             ExitCode.USAGE,
@@ -772,6 +925,7 @@ def main(argv=None) -> int:
             config_loader.shown(str(exc), bare=True),
             "keep relative --out inside --root or choose an explicit absolute output",
         )
+    _keep_generated(corpus, out)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     write_if_changed(
         out, (json.dumps(corpus, indent=2, sort_keys=True) + "\n").encode("utf-8")
@@ -783,7 +937,7 @@ def main(argv=None) -> int:
         "wrote %s: %d nodes (%d summary gaps, %d unowned, %d on the default owner)"
         % (_rel(out, args.root), len(corpus["nodes"]), gaps, unowned, defaulted)
     )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

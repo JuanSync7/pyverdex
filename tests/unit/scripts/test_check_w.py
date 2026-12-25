@@ -21,6 +21,26 @@ import check_structure as cs  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
+
+@pytest.mark.parametrize(
+    "program", ["make", "gmake", "/usr/bin/make", "/usr/bin/gmake", "$(MAKE)"]
+)
+@pytest.mark.parametrize(
+    "driver", ["", "$(PY) scripts/gate_evidence.py --gate verify -- "]
+)
+def test_make_program_basenames_are_recursion_edges(program, driver):
+    assert cs._recursions(driver + program + " write") == (["write"], [])
+
+
+@pytest.mark.parametrize(
+    "program",
+    ["echo", "printf", "true", ":", "/bin/echo", "/usr/bin/printf", "/bin/true"],
+)
+@pytest.mark.parametrize("make", ["make", "/usr/bin/gmake", "$(MAKE)"])
+def test_nonrunning_program_arguments_are_not_recursion_edges(program, make):
+    assert cs._recursions(program + " -- " + make + " write") == ([], [])
+
+
 _POLICY = {
     "unattended_vars": ["CI", "RALPH"],
     "gate_runner_var": "RALPH",
@@ -45,7 +65,7 @@ _CLAUSE = (
     "ignores recipe errors))"
 )
 _GUARD = (
-    "WRITE_GUARD = " + _CLAUSE + '@if [ -n "$(CI)$(RALPH)" ]; then echo '
+    "override WRITE_GUARD = " + _CLAUSE + '@if [ -n "$(CI)$(RALPH)" ]; then echo '
     '"refusing $@" >&2; exit 1; fi\n'
 )
 
@@ -89,6 +109,104 @@ def _run(root, makefile, policy=None, **more):
 
 
 # --- the vacuity control ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "construct,kind",
+    [
+        ("define BODY\nchild: ## [local] hidden\nendef\n$(eval $(BODY))\n", "eval"),
+        ("check: override CI=\n", "target-specific"),
+        ("check: RALPH=\n", "target-specific"),
+        ("check: WRITE_GUARD=\n", "target-specific"),
+        ("%.o: %.c\n\tcompile\n", "pattern"),
+        ("check::\n\tother\n", "double-colon"),
+        ("check:\n\tother\n", "two recipes"),
+    ],
+)
+def test_unsupported_make_constructs_are_errors(repo, construct, kind):
+    errs, _ = _run(repo, "check: artifact.o ## [local] Check\n\tcheck\n" + construct)
+    assert any("Makefile:" in e and "cannot judge" in e and kind in e for e in errs), (
+        errs
+    )
+
+
+def test_duplicate_recipes_across_includes_are_refused(repo):
+    errs, _ = _run(
+        repo,
+        "check: ## [local] Check\n\tfirst\ninclude extra.mk\n",
+        extra_mk="check:\n\tlast\n",
+    )
+    assert any("extra.mk:1" in e and "two recipes" in e for e in errs), errs
+
+
+def test_target_effects_returns_include_diagnostics(repo):
+    _write(repo, "include $(EXTRA)\ncheck: ## [local] Check\n\tcheck\n")
+    _effects, diagnostics = cs.target_effects(str(repo))
+    assert diagnostics and "Makefile:1" in diagnostics[0]
+
+
+def test_target_effects_repeats_unreadable_include_diagnostics(repo):
+    _write(repo, "include broken.mk\ncheck: ## [local] Check\n\tcheck\n")
+    (repo / "broken.mk").write_bytes(b"\xff")
+    for _ in range(2):
+        effects, diagnostics = cs.target_effects(str(repo))
+        assert effects == {} and diagnostics, (effects, diagnostics)
+        assert "broken.mk" in diagnostics[0]
+
+
+@pytest.mark.parametrize("count,expected", [(1, False), (2, True)])
+def test_pattern_rule_exemption_pins_the_occurrence_count(repo, count, expected):
+    policy = _policy(
+        pattern_rule_exempt={
+            "Makefile:%.o": {"reason": "reviewed compiler rule", "count": count}
+        }
+    )
+    errors, _ = _run(repo, "check: ## [local] Check\n%.o: %.c\n\tcompile\n", policy)
+    assert bool(errors) is expected, errors
+    effects, diagnostics = cs.target_effects(str(repo))
+    assert bool(diagnostics) is expected, diagnostics
+    if not expected:
+        assert effects["check"] == (("local",), None)
+
+
+def test_unused_pattern_rule_exemption_is_stale(repo):
+    policy = _policy(
+        pattern_rule_exempt={
+            "Makefile:%.o": {"reason": "reviewed compiler rule", "count": 1}
+        }
+    )
+    errors, _ = _run(repo, "check: ## [local] Check\n", policy)
+    assert len(errors) == 1 and "stale" in errors[0], errors
+
+
+@pytest.mark.parametrize(
+    "assignment", ["override CI ::=", "RALPH :::=", "PREFIX$(NAME) ="]
+)
+def test_target_specific_assignment_forms_are_all_unjudgeable(repo, assignment):
+    errors, _ = _run(repo, "check: ## [local] Check\ncheck: " + assignment + "\n")
+    assert len(errors) == 1 and "target-specific" in errors[0], errors
+
+
+def test_eval_is_refused_even_inside_a_recipe_shell_comment(repo):
+    errors, _ = _run(repo, "check: ## [local] Check\n\t: # $(eval CI=)\n")
+    assert len(errors) == 1 and "eval" in errors[0], errors
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"reason": "", "count": 1},
+        {"reason": "compiler", "count": True},
+        {"reason": "compiler", "count": 0},
+        {"reason": "compiler"},
+    ],
+)
+def test_pattern_rule_exemption_needs_a_reason_and_positive_count(entry):
+    policy, errors = cs.make_targets_policy(
+        {"make_targets": _policy(pattern_rule_exempt={"Makefile:%.o": entry})}
+    )
+    assert policy is None and errors
+    assert "pattern_rule_exempt" in errors[0]
 
 
 def test_a_labelled_makefile_passes(repo):
@@ -226,6 +344,26 @@ def test_an_unlabelled_child_with_a_recipe_warns(repo):
     assert len(warns) == 1 and "`helper`" in warns[0] and "`verify`" in warns[0]
 
 
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "helper: ; echo checked",
+        "helper: input ; echo checked # ordinary comment",
+        "helper sibling: ; @echo checked",
+    ],
+)
+def test_an_unannotated_inline_recipe_cannot_enter_the_gate(repo, rule):
+    errs, _ = _run(repo, rule + "\ncheck: helper ## [local] Check\n")
+    assert any(
+        "Makefile:1" in e and "recipe after a `;`" in e and "helper" in e for e in errs
+    ), errs
+    effects, diagnostics = cs.target_effects(str(repo))
+    assert effects == {} and diagnostics, (effects, diagnostics)
+    assert any("Makefile:1" in e and "recipe after a `;`" in e for e in diagnostics), (
+        diagnostics
+    )
+
+
 def test_a_recursion_this_check_cannot_resolve_warns(repo):
     errs, warns = _run(
         repo, "sub: ## [local] s\n\t$(MAKE) -C api all\n\t$(MAKE) $(NEXT)\n"
@@ -326,6 +464,16 @@ def test_an_escaped_guard_reference_is_text_not_a_call(repo, recipe):
     """make turns `$$` into a literal `$`, so `$$(WRITE_GUARD)` reaches the shell
     as text and the guard never runs: no write to label."""
     assert _run(repo, _GUARD + "platform-look: ## [read] Look\n" + recipe) == ([], [])
+
+
+@pytest.mark.parametrize(
+    "call, runs", [("$$(TEXT)", False), ("$(TEXT)", True), ("$$$(TEXT)", True)]
+)
+def test_a_paired_dollar_before_a_variable_expands_nothing(repo, call, runs):
+    """make reads dollars in pairs from the left, so only an odd run calls."""
+    look = "platform-look: ## [read] Look\n\t@echo %s\n" % call
+    errs, _ = _run(repo, _GUARD + "TEXT = $(WRITE_GUARD)\n" + look)
+    assert bool(errs) is runs, errs
 
 
 def test_an_unlabelled_guarded_recipe_is_this_checks_label_rule_not_the_converse(repo):
@@ -436,10 +584,22 @@ def test_stale_exemptions_are_reported_sorted_by_name(repo):
 @pytest.mark.parametrize(
     "guard, missing",
     [
-        ("WRITE_GUARD = " + _CLAUSE + '@if [ -n "$(CI)" ]; then exit 1; fi\n', "RALPH"),
-        ("WRITE_GUARD = " + _CLAUSE + '@if [ -n "$(RALPH)" ]; then exit 1; fi\n', "CI"),
         (
-            "WRITE_GUARD = " + _CLAUSE + '@if [ -n "$(CI)$(RALPH)" ]; then false; fi\n',
+            "override WRITE_GUARD = "
+            + _CLAUSE
+            + '@if [ -n "$(CI)" ]; then exit 1; fi\n',
+            "RALPH",
+        ),
+        (
+            "override WRITE_GUARD = "
+            + _CLAUSE
+            + '@if [ -n "$(RALPH)" ]; then exit 1; fi\n',
+            "CI",
+        ),
+        (
+            "override WRITE_GUARD = "
+            + _CLAUSE
+            + '@if [ -n "$(CI)$(RALPH)" ]; then false; fi\n',
             "exit 1",
         ),
     ],
@@ -452,8 +612,10 @@ def test_a_guard_that_misses_a_configured_refusal_errors(repo, guard, missing):
 @pytest.mark.parametrize(
     "guard",
     [
-        "WRITE_GUARD = " + _CLAUSE + '@if [ -n "$$CI$${RALPH}" ]; then exit 1; fi\n',
-        "WRITE_GUARD = "
+        "override WRITE_GUARD = "
+        + _CLAUSE
+        + '@if [ -n "$$CI$${RALPH}" ]; then exit 1; fi\n',
+        "override WRITE_GUARD = "
         + _CLAUSE
         + '@if [ -n "${CI}" ] || [ -n "$(RALPH)" ]; then \\\n\texit 1; fi\n',
     ],
@@ -470,7 +632,7 @@ def test_unattended_variable_names_cannot_change_the_regex(spelling: str) -> Non
         cs._guard_findings,
     )
     guard = (
-        "WRITE_GUARD = "
+        "override WRITE_GUARD = "
         + _CLAUSE
         + '@if [ -n "'
         + spelling % "CI"
@@ -504,11 +666,304 @@ def test_a_guard_line_with_a_harmless_prefix_passes(repo, line):
     )
 
 
+# --- every definition of the guard is judged, not the first -------------------
+# make uses the last assignment, and a target-specific or \`override\` one beats
+# it for the targets it names, so a guard that is sound where it first appears
+# can be disarmed by a later line in the same file or in an included makefile.
+
+_LATE = "check: ## [local] c\n\tc\n"
+
+
+@pytest.mark.parametrize(
+    "late",
+    [
+        "WRITE_GUARD = :\n",
+        "WRITE_GUARD =\n",
+        "WRITE_GUARD := :\n",
+        "WRITE_GUARD ::= :\n",
+        "WRITE_GUARD ?= :\n",
+        "WRITE_GUARD += :\n",
+        "WRITE_GUARD != true\n",
+        "override WRITE_GUARD = :\n",
+        "export WRITE_GUARD = :\n",
+        "check: WRITE_GUARD := :\n",
+        "check: override WRITE_GUARD = :\n",
+        "%: WRITE_GUARD = :\n",
+        "a b: export WRITE_GUARD += :\n",
+        "undefine WRITE_GUARD\n",
+        "override undefine WRITE_GUARD\n",
+        "define WRITE_GUARD\n:\nendef\n",
+        "ifdef CI\nWRITE_GUARD = :\nendif\n",
+        "WRITE_GUARD \\\n= :\n",
+        "$(eval WRITE_GUARD = :)\n",
+        "MAKEFLAGS += WRITE_GUARD=:\n",
+    ],
+    ids=[
+        "equals-empty-colon",
+        "equals-empty",
+        "simple",
+        "posix-simple",
+        "conditional",
+        "append",
+        "shell",
+        "override",
+        "export",
+        "target-specific",
+        "target-specific-override",
+        "pattern-specific",
+        "multi-target-append",
+        "undefine",
+        "override-undefine",
+        "define-block",
+        "inside-a-conditional",
+        "continued-name",
+        "eval",
+        "makeflags",
+    ],
+)
+def test_a_later_definition_of_the_guard_that_is_not_the_guard_errors(repo, late):
+    """The guard is sound at line 1; the line after it must not undo that, in
+    whichever form make would read it."""
+    errs, _ = _run(repo, _GUARD + late + _LATE)
+    assert len(errs) == 1, errs
+    at = 2 + next(i for i, ln in enumerate(late.splitlines()) if "WRITE_GUARD" in ln)
+    assert errs[0].startswith("Makefile:%d:" % at) and "WRITE_GUARD" in errs[0], errs
+
+
+def test_a_definition_in_an_included_makefile_errors(repo):
+    errs, _ = _run(
+        repo,
+        _GUARD + "include more.mk\n" + _LATE,
+        more_mk="WRITE_GUARD = :\n",
+    )
+    assert len(errs) == 1, errs
+    assert errs[0].startswith("more.mk:1:") and "WRITE_GUARD" in errs[0], errs
+
+
+def test_a_definition_before_the_sound_one_errors_too(repo):
+    errs, _ = _run(repo, "WRITE_GUARD = :\n" + _GUARD + _LATE)
+    assert len(errs) >= 1 and all("WRITE_GUARD" in e for e in errs), errs
+    assert errs[0].startswith("Makefile:1:"), errs
+
+
+def test_a_second_definition_that_is_itself_sound_errors_as_a_repeat(repo):
+    """The guard is defined exactly once: a repeat, even a sound one, is a second
+    place that could be edited out of step with the first."""
+    errs, _ = _run(repo, _GUARD + _GUARD + _LATE)
+    assert len(errs) == 1, errs
+    assert errs[0].startswith("Makefile:2:") and "once" in errs[0], errs
+
+
+# --- what the reader does not model is an error, not a pass -------------------
+# The reader here is a few regular expressions, not make. A construct it does not
+# model could hide a target's recipe, its label or the guard itself, so each one
+# is an error naming file and line, never a silent pass.
+
+_WRITE_DEPLOY = "deploy: ## [write] Ship\n\t$(WRITE_GUARD)\n\tship\n"
+
+
+def test_an_inline_recipe_after_a_semicolon_on_an_annotated_rule_errors(repo):
+    """`deploy: ; echo sent ## [write] Ship` is a recipe on the rule line: the
+    reader saw prerequisites and an empty recipe, so no guard was demanded."""
+    errs, _ = _run(repo, _GUARD + "deploy: ; echo sent ## [write] Ship\n")
+    assert len(errs) == 1, errs
+    assert errs[0].startswith("Makefile:2:") and "deploy" in errs[0], errs
+    assert "';'" in errs[0] or "`;`" in errs[0], errs
+
+
+@pytest.mark.parametrize("annotated", [False, True])
+@pytest.mark.parametrize("suffix", ["", " ", "\t  "])
+def test_empty_inline_recipe_keeps_effects(repo, annotated, suffix):
+    label = " ## [local] Force" if annotated else ""
+    errs, _ = _run(
+        repo,
+        "FORCE:" + label + "\nFORCE: ;" + suffix + "\ncheck: FORCE ## [local] Check\n",
+    )
+    assert errs == []
+    effects, diagnostics = cs.target_effects(str(repo))
+    assert diagnostics == []
+    assert effects["check"] == (("local",), None)
+
+
+@pytest.mark.parametrize("annotated", [False, True])
+@pytest.mark.parametrize("recipe", ["# shell comment", "echo checked", ";"])
+def test_nonempty_inline_recipe_refused(repo, annotated, recipe):
+    label = "FORCE: ## [local] Force\n" if annotated else ""
+    errs, _ = _run(
+        repo, label + "FORCE: ; " + recipe + "\ncheck: FORCE ## [local] Check\n"
+    )
+    assert any("recipe after a `;`" in error for error in errs)
+    effects, diagnostics = cs.target_effects(str(repo))
+    assert effects == {} and diagnostics
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        r"helper: a\#b ; rm -rf out",
+        "helper: a( ; rm -rf out",
+        "helper: $$( ; rm -rf out",
+        "helper: $(X #) dep ; rm -rf out",
+    ],
+)
+def test_no_prerequisite_text_hides_an_inline_recipe(repo, rule):
+    """An escaped hash or a lone bracket is not a comment or a reference, so the
+    recipe behind it is still refused."""
+    errs, _ = _run(repo, rule + "\ncheck: helper ## [local] Check\n")
+    assert any("Makefile:1" in e and "recipe after a `;`" in e for e in errs), errs
+    effects, diagnostics = cs.target_effects(str(repo))
+    assert effects == {} and diagnostics, (effects, diagnostics)
+
+
+@pytest.mark.parametrize(
+    "rule", ["helper: ${X:)=} ; rm -rf out", 'helper: ; printf "%s: x" a']
+)
+def test_an_inline_recipe_another_judge_names_first_is_still_refused(repo, rule):
+    errs, _ = _run(repo, rule + "\ncheck: helper ## [local] Check\n")
+    assert any("Makefile:1" in e for e in errs), errs
+    effects, diagnostics = cs.target_effects(str(repo))
+    assert effects == {} and diagnostics, (effects, diagnostics)
+
+
+@pytest.mark.parametrize(
+    "body", [r"a\\# x ; y", r"a\;b", "$(X ;) dep", "${X ;} dep # a ; b"]
+)
+def test_a_commented_escaped_or_referenced_semicolon_opens_no_recipe(body):
+    found = []
+    cs.make_target_rules("helper: " + body + "\n", unmodelled=found)
+    assert found == []
+
+
+def test_a_semicolon_inside_a_function_call_is_not_an_inline_recipe(repo):
+    errs, _ = _run(
+        repo, _GUARD + "check: $(shell a;b) ## [local] Validate\n\tpython3 check.py\n"
+    )
+    assert errs == [], errs
+
+
+def test_a_recipeprefix_assignment_errors_at_its_line(repo):
+    """.RECIPEPREFIX changes the character that opens a recipe, so every recipe
+    after it is invisible to the reader."""
+    errs, _ = _run(repo, _GUARD + ".RECIPEPREFIX = >\n" + _LATE)
+    assert len(errs) == 1, errs
+    assert errs[0].startswith("Makefile:2:") and "RECIPEPREFIX" in errs[0], errs
+
+
+def test_an_include_named_through_a_variable_is_an_error_here(repo):
+    """An included file could hold a second WRITE_GUARD, so a file this walk
+    cannot name is one it cannot judge."""
+    errs, _ = _run(repo, _GUARD + "include $(EXTRA)\n" + _LATE)
+    assert len(errs) == 1, errs
+    assert "include $(EXTRA)" in errs[0] and "Makefile:2" in errs[0], errs
+
+
+def test_an_include_named_through_a_wildcard_is_an_error_here(repo):
+    errs, _ = _run(repo, _GUARD + "-include extra/*.mk\n" + _LATE)
+    assert len(errs) == 1 and "Makefile:2" in errs[0], errs
+
+
+def test_check_p_errors_on_an_include_it_cannot_expand(repo):
+    _write(repo, "include $(EXTRA)\nhelp:\n\t@true\n")
+    cs.check_P()
+    assert len(cs.errors) == 1 and "include $(EXTRA)" in cs.errors[0], cs.errors
+    assert not any("include" in w for w in cs.warnings), cs.warnings
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "ifeq (a,b)\n{guard}endif\n",
+        "ifdef CI\n{guard}else\n{guard}endif\n",
+        "ifneq (a,b)\nifdef X\n{guard}endif\nendif\n",
+    ],
+    ids=["inactive-branch", "both-branches", "nested"],
+)
+def test_a_guard_defined_inside_a_conditional_errors(repo, block):
+    """A sound definition in a branch make does not take is not a guard, and the
+    reader counts it as one."""
+    text = block.replace("{guard}", _GUARD) + _WRITE_DEPLOY
+    errs, _ = _run(repo, text)
+    assert errs and all("Makefile:" in e and "WRITE_GUARD" in e for e in errs), errs
+    assert any("conditional" in e for e in errs), errs
+
+
+def test_a_guard_outside_a_conditional_that_follows_one_is_fine(repo):
+    text = "ifdef X\nA = 1\nendif\n" + _GUARD + _WRITE_DEPLOY
+    assert _run(repo, text) == ([], [])
+
+
+@pytest.mark.parametrize(
+    "guard",
+    [
+        _GUARD.replace("override WRITE_GUARD = ", "WRITE_GUARD = "),
+        _GUARD.replace("override WRITE_GUARD = ", "WRITE_GUARD := "),
+        _GUARD.replace("override WRITE_GUARD = ", "WRITE_GUARD ?= "),
+        _GUARD.replace("override WRITE_GUARD = ", "override WRITE_GUARD ?= "),
+        _GUARD.replace("override WRITE_GUARD = ", "export WRITE_GUARD = "),
+    ],
+    ids=["plain", "simple", "conditional-assign", "override-conditional", "export"],
+)
+def test_a_guard_that_a_command_line_or_make_e_could_replace_errors(repo, guard):
+    """A value on make's command line, or in the environment under `make -e`,
+    replaces a plain or `?=` definition; only `override` outranks both."""
+    errs, _ = _run(repo, guard + _WRITE_DEPLOY)
+    assert len(errs) == 1, errs
+    assert errs[0].startswith("Makefile:1:") and "override" in errs[0], errs
+
+
+def test_an_override_with_simple_expansion_is_a_sound_guard(repo):
+    guard = _GUARD.replace("override WRITE_GUARD = ", "override WRITE_GUARD := ")
+    assert _run(repo, guard + _WRITE_DEPLOY) == ([], [])
+
+
+def test_a_makefile_that_cannot_be_read_is_an_error_not_a_pass(repo):
+    """An override could sit in a file the walk could not read, so the check
+    cannot call the guard sound: it says which file and what to do."""
+    _write(repo, _GUARD + "include more.mk\n" + _LATE)
+    (repo / "more.mk").write_bytes(b"\xff\xfe WRITE_GUARD = :\n")
+    cs.check_W()
+    assert any("more.mk" in e for e in cs.errors), cs.errors
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "# WRITE_GUARD = :\n",
+        "X_WRITE_GUARD = :\n",
+        "WRITE_GUARD_NOTE = :\n",
+        "helper: ## [local] c\n\tWRITE_GUARD=: true\n",
+        "define OTHER\nWRITE_GUARD = :\nendef\n",
+        "X = $(WRITE_GUARD)\n",
+        "export WRITE_GUARD\n",
+    ],
+    ids=[
+        "comment",
+        "longer-name",
+        "name-prefix",
+        "recipe-shell-prefix",
+        "inside-another-define",
+        "a-reference",
+        "bare-export",
+    ],
+)
+def test_text_that_is_not_a_definition_of_the_guard_passes(repo, text):
+    assert _run(repo, _GUARD + text + _LATE) == ([], [])
+
+
+def test_a_guard_given_as_a_continued_name_does_not_crash_the_gate(repo):
+    """The unfolded text matched where the raw text did not, and the line number
+    was read off a missing match."""
+    guard = _GUARD.replace("override WRITE_GUARD = ", "override WRITE_GUARD \\\n= ", 1)
+    assert _run(repo, guard + _LATE) == ([], [])
+
+
 @pytest.mark.parametrize(
     "guard",
     [
         _GUARD.replace(_CLAUSE + "@if", _CLAUSE + "-@if"),
-        _GUARD.replace("WRITE_GUARD = " + _CLAUSE, "WRITE_GUARD = -" + _CLAUSE),
+        _GUARD.replace(
+            "override WRITE_GUARD = " + _CLAUSE, "override WRITE_GUARD = -" + _CLAUSE
+        ),
     ],
     ids=["after-the-clause", "before-the-clause"],
 )
@@ -522,11 +977,11 @@ def test_a_guard_definition_that_ignores_its_own_failure_errors(repo, guard):
 @pytest.mark.parametrize(
     "guard",
     [
-        'WRITE_GUARD = @if [ -n "$(CI)$(RALPH)" ]; then echo "refusing $@" >&2; '
+        'override WRITE_GUARD = @if [ -n "$(CI)$(RALPH)" ]; then echo "refusing $@" >&2; '
         "exit 1; fi\n",
-        "WRITE_GUARD = $(if $(findstring i,$(MAKEFLAGS)),$(error no))@if "
+        "override WRITE_GUARD = $(if $(findstring i,$(MAKEFLAGS)),$(error no))@if "
         '[ -n "$(CI)$(RALPH)" ]; then exit 1; fi\n',
-        "WRITE_GUARD = $(if $(findstring i,$(firstword -$(MAKEFLAGS))),$(warning no))"
+        "override WRITE_GUARD = $(if $(findstring i,$(firstword -$(MAKEFLAGS))),$(warning no))"
         '@if [ -n "$(CI)$(RALPH)" ]; then exit 1; fi\n',
     ],
     ids=["shell-only", "whole-makeflags", "warning-not-error"],
@@ -544,7 +999,7 @@ def test_a_guard_without_the_ignore_errors_clause_errors(repo, guard):
 
 def test_a_guard_whose_clause_never_closes_errors(repo):
     guard = (
-        "WRITE_GUARD = "
+        "override WRITE_GUARD = "
         + _CLAUSE[:-1]
         + '@if [ -n "$(CI)$(RALPH)" ]; then exit 1; fi\n'
     )
@@ -580,7 +1035,7 @@ def test_a_guard_whose_refusal_is_a_make_comment_errors(repo):
     this guard is `@true` and never refuses."""
     errs, _ = _run(
         repo,
-        "WRITE_GUARD = " + _CLAUSE + "@true # $(CI) $(RALPH) exit 1\n"
+        "override WRITE_GUARD = " + _CLAUSE + "@true # $(CI) $(RALPH) exit 1\n"
         "d-apply: ## [write] x\n\t$(WRITE_GUARD)\n\techo hi\n",
     )
     assert len(errs) == 1 and "CI" in errs[0] and "exit 1" in errs[0], errs
@@ -591,7 +1046,7 @@ def test_a_guard_testing_a_variable_config_omits_errors(repo):
     in both directions, so a variable only the Makefile tests is never untested."""
     errs, _ = _run(
         repo,
-        "WRITE_GUARD = "
+        "override WRITE_GUARD = "
         + _CLAUSE
         + '@if [ -n "$(CI)$(RALPH)$(NIGHTLY)" ]; then echo "$(MSG)"; '
         "exit 1; fi\ncheck: ## [local] c\n\tc\n",
@@ -686,7 +1141,10 @@ def test_the_gate_runners_limits_are_optional_and_kept_when_set():
             "from 1 to 604800",
         ),
         ({"gate_stop_grace_seconds": 3601}, "a value from 1 to 3600"),
-        ({"gate_timeout_seconds": 10**400}, "gate_timeout_seconds is 1000"),
+        (
+            {"gate_timeout_seconds": 10**400},
+            "gate_timeout_seconds is <hidden: length 401>",
+        ),
     ],
     ids=[
         "zero",
@@ -868,10 +1326,10 @@ def test_the_pytest_selections_are_read_from_the_recipes_not_a_list():
     )
     assert cs.pytest_selections([("Makefile", "")]) == {}
     assert cs.pytest_selections([("Makefile", text)]) == {
-        "test": None,
-        "smoke": "smoke",
-        "quoted": "nightly",
-        "compound": "smoke and not slow",
+        "test": (None,),
+        "smoke": ("smoke",),
+        "quoted": ("nightly",),
+        "compound": ("smoke and not slow",),
     }
 
 
@@ -1002,7 +1460,8 @@ def test_keels_own_makefile_passes(monkeypatch):
     monkeypatch.setattr(cs, "_READ_REPORTED", set())
     cs.check_W()
     assert cs.errors == [] and cs.warnings == []
-    effects = cs.target_effects(str(_ROOT))
+    effects, diagnostics = cs.target_effects(str(_ROOT))
+    assert diagnostics == [], diagnostics
     assert effects, "keel's Makefile yielded no targets -- this proves nothing"
     unlabelled = sorted(t for t, (labels, _) in effects.items() if labels is None)
     assert unlabelled == [], unlabelled
@@ -1046,7 +1505,8 @@ def test_target_effects_closes_over_prerequisites_and_refuses_the_unprovable(tmp
         "bad: ## [nonsense] b\n\tb\n",
         encoding="utf-8",
     )
-    eff = cs.target_effects(str(tmp_path))
+    eff, diagnostics = cs.target_effects(str(tmp_path))
+    assert diagnostics == [], diagnostics
     assert eff["check"] == (("local",), None)
     assert eff["verify"] == (("read",), None)
     assert eff["lying"][0] == ("tree",), eff["lying"]
@@ -1064,7 +1524,8 @@ def test_target_effects_refuses_a_target_annotated_twice_with_different_labels(
         "outer: publish ## [local] o\n",
         encoding="utf-8",
     )
-    eff = cs.target_effects(str(tmp_path))
+    eff, diagnostics = cs.target_effects(str(tmp_path))
+    assert diagnostics == [], diagnostics
     labels, why = eff["publish"]
     assert labels is None and "[local]" in why and "[write]" in why, eff["publish"]
     assert eff["outer"][0] is None, eff["outer"]
@@ -1153,3 +1614,688 @@ def test_the_same_text_in_two_members_is_hidden_in_both_refusals():
     )
     assert len([e for e in errs if _HIDDEN in e]) == 2, errs
     assert not [e for e in errs if "SENTINEL" in e], errs
+
+
+def test_a_second_pytest_line_keeps_its_empty_selection_declaration_live(repo):
+    errs, _ = _run(
+        repo,
+        "both: ## [local] Tests\n\t$(PY) -m pytest -m unit\n"
+        "\t$(PY) -m pytest -m integration\n",
+        _policy(empty_test_selections={"integration": "not built yet"}),
+    )
+    assert errs == []
+
+
+@pytest.mark.parametrize(
+    "assignment",
+    [
+        "ZZ = $(WRITE_GUARD)",
+        "ZZ := $(WRITE_GUARD)",
+        "ZZ = $(INNER)\nINNER = ${WRITE_GUARD}",
+    ],
+)
+def test_a_read_recipe_cannot_hide_the_guard_in_a_variable(repo, assignment):
+    errs, _ = _run(repo, assignment + "\nprobe: ## [read] Probe\n\t$(ZZ)\n")
+    assert len(errs) == 1 and "guarded recipe" in errs[0], errs
+
+
+def test_a_tracked_standalone_makefile_gets_effect_labels(repo, monkeypatch):
+    _write(repo, "ok: ## [local] OK\n\ttrue\n")
+    nested = repo / "api" / "grpc" / "Makefile"
+    nested.parent.mkdir(parents=True)
+    nested.write_text("gen: ## Generate\n\ttrue\n", encoding="utf-8")
+    monkeypatch.setattr(
+        cs.git_tree, "tracked", lambda root, paths: {"api/grpc/Makefile"}
+    )
+    cs.check_W()
+    assert any("api/grpc/Makefile:1" in e and "effect label" in e for e in cs.errors), (
+        cs.errors
+    )
+
+
+@pytest.mark.parametrize(
+    "directory, tracked, declared",
+    [
+        ("api/grpc", True, False),
+        ("api/grpc", False, False),
+        ("node_modules/tool", True, False),
+        ("extension", True, True),
+    ],
+)
+def test_standalone_scope_preserves_tool_and_extension_boundaries(
+    repo, monkeypatch, directory, tracked, declared
+):
+    manifest = {"make_targets": _policy()}
+    if declared:
+        manifest["structure"] = {"extra_toplevel": ["extension"]}
+    _write(repo, "ok: ## [local] OK\n\ttrue\n", manifest=manifest)
+    nested = repo / directory / "Makefile"
+    nested.parent.mkdir(parents=True)
+    nested.write_text("ok: ## Missing label\n\ttrue\n", encoding="utf-8")
+    path = directory + "/Makefile"
+    monkeypatch.setattr(
+        cs.git_tree,
+        "tracked",
+        lambda root, paths: {p for p in paths if tracked and p == path},
+    )
+    cs.check_W()
+    if directory == "api/grpc" and tracked:
+        assert len(cs.errors) == 1 and path in cs.errors[0], cs.errors
+    else:
+        assert cs.errors == []
+
+
+def test_guard_alias_is_seen_even_when_guard_has_a_definition(repo):
+    errs, _ = _run(
+        repo, _GUARD + "ZZ = $(WRITE_GUARD)\nprobe: ## [read] Probe\n\t$(ZZ)\n"
+    )
+    assert len(errs) == 1 and "guarded recipe" in errs[0], errs
+
+
+def test_no_git_warns_that_standalone_makefiles_were_not_judged(repo, monkeypatch):
+    _write(repo, "ok: ## [local] OK\n")
+
+    def unavailable(*args):
+        raise cs.git_tree.NoGitError("unavailable")
+
+    monkeypatch.setattr(cs.git_tree, "tracked", unavailable)
+    cs.check_W()
+    assert cs.errors == []
+    assert any("standalone Makefiles" in w and "git" in w for w in cs.warnings)
+
+
+@pytest.mark.parametrize(
+    "exempt",
+    [{"x-publish": "root only"}, {"api/grpc/Makefile:x-publish": "nested only"}],
+)
+def test_write_exemptions_belong_to_one_makefile(repo, monkeypatch, exempt):
+    _write(
+        repo,
+        "x-publish: ## [read] Read\n",
+        _policy(write_shapes=["-publish"], write_shape_exempt=exempt),
+    )
+    nested = repo / "api/grpc/Makefile"
+    nested.parent.mkdir(parents=True)
+    nested.write_text("x-publish: ## [read] Read\n", encoding="utf-8")
+    monkeypatch.setattr(
+        cs.git_tree, "tracked", lambda root, paths: {"api/grpc/Makefile"}
+    )
+    cs.check_W()
+    assert len(cs.errors) == 1, cs.errors
+    assert "named like a write" in cs.errors[0]
+    assert cs.errors[0].startswith(
+        "api/grpc/Makefile:" if "x-publish" in exempt else "Makefile:"
+    ), cs.errors
+
+
+@pytest.mark.parametrize(
+    "key", ["api/grpc/Makefile:gone-publish", "api/absent/Makefile:x-publish"]
+)
+def test_stale_nested_exemption_names_its_qualified_key(repo, monkeypatch, key):
+    _write(
+        repo,
+        "ok: ## [local] OK\n",
+        _policy(write_shapes=["-publish"], write_shape_exempt={key: "reviewed"}),
+    )
+    nested = repo / "api/grpc/Makefile"
+    nested.parent.mkdir(parents=True)
+    nested.write_text("ok: ## [local] OK\n", encoding="utf-8")
+    monkeypatch.setattr(
+        cs.git_tree, "tracked", lambda root, paths: {"api/grpc/Makefile"}
+    )
+    cs.check_W()
+    assert len(cs.errors) == 1 and key in cs.errors[0] and "stale" in cs.errors[0], (
+        cs.errors
+    )
+
+
+def test_root_staleness_is_not_judged_without_a_root_makefile(repo, monkeypatch):
+    (repo / "config/project.json").write_text(
+        json.dumps(
+            {
+                "make_targets": _policy(
+                    write_shape_exempt={"x-publish": "root only"},
+                    effect_proof_skip={"root": "root only"},
+                    empty_test_selections={"unit": "root only"},
+                )
+            }
+        ),
+        encoding="utf-8",
+    )
+    nested = repo / "api/grpc/Makefile"
+    nested.parent.mkdir(parents=True)
+    nested.write_text("ok: ## [local] OK\n", encoding="utf-8")
+    monkeypatch.setattr(
+        cs.git_tree, "tracked", lambda root, paths: {"api/grpc/Makefile"}
+    )
+    cs.check_W()
+    assert cs.errors == [], cs.errors
+
+
+def test_standalone_walk_does_not_repeat_manifest_declaration_errors(repo, monkeypatch):
+    _write(
+        repo,
+        "ok: ## [local] OK\n",
+        manifest={"make_targets": _policy(), "structure": {"extra_toplevel": ["api"]}},
+    )
+    monkeypatch.setattr(cs.git_tree, "tracked", lambda root, paths: set())
+    cs.check_B()
+    before = list(cs.errors)
+    cs.check_W()
+    assert cs.errors == before, cs.errors
+
+
+def _nested(repo, monkeypatch, root, nested, policy):
+    """check_W's errors over a root Makefile and a tracked api/grpc one."""
+    _write(repo, root, policy)
+    makefile = repo / "api/grpc/Makefile"
+    makefile.parent.mkdir(parents=True)
+    makefile.write_text(nested, encoding="utf-8")
+    monkeypatch.setattr(
+        cs.git_tree, "tracked", lambda root, paths: {"api/grpc/Makefile"}
+    )
+    cs.check_W()
+    return cs.errors
+
+
+_OK = "ok: ## [local] OK\n"
+_PATTERN = "%.o: %.c\n\tcc\n"
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_a_pattern_exemption_belongs_to_its_makefile(repo, monkeypatch, nested):
+    name = ("api/grpc/Makefile" if nested else "Makefile") + ":%.o"
+    bodies = (_OK, _PATTERN) if nested else (_PATTERN, _OK)
+    policy = _policy(pattern_rule_exempt={name: {"reason": "reviewed", "count": 1}})
+    assert _nested(repo, monkeypatch, *bodies, policy) == []
+
+
+@pytest.mark.parametrize("nested", [False, True])
+@pytest.mark.parametrize(
+    "key, value", [("effect_proof_skip", "reviewed"), ("effect_proof_timeouts", 5)]
+)
+def test_sweep_entries_name_root_targets_only(repo, monkeypatch, key, value, nested):
+    """The effect sweep runs root targets, so a nested key would excuse nothing."""
+    target = "t: ## [local] T\n"
+    name = "api/grpc/Makefile:t" if nested else "t"
+    bodies = (_OK, target) if nested else (target, _OK)
+    errs = _nested(repo, monkeypatch, *bodies, _policy(**{key: {name: value}}))
+    if nested:
+        assert len(errs) == 1 and key in errs[0] and name in errs[0], errs
+    else:
+        assert errs == []
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_an_empty_marker_is_live_wherever_a_makefile_selects_it(
+    repo, monkeypatch, nested
+):
+    """tests/selection_guard.py looks the bare marker up, whoever ran pytest."""
+    tier = "t: ## [read] T\n\t$(PY) -m pytest -m smoke\n"
+    bodies = (_OK, tier) if nested else (tier, _OK)
+    policy = _policy(empty_test_selections={"smoke": "no surface yet"})
+    assert _nested(repo, monkeypatch, *bodies, policy) == []
+
+
+def test_a_standalone_makefile_is_no_area(repo, monkeypatch):
+    (repo / "mk").mkdir()
+    body = "##@ Codegen\n" + _OK
+    assert _nested(repo, monkeypatch, _OK, body, _policy(area_dir="mk")) == []
+
+
+@pytest.mark.parametrize("missing_file", [False, True])
+@pytest.mark.parametrize(
+    "key",
+    [
+        "pattern_rule_exempt",
+        "effect_proof_timeouts",
+        "effect_proof_skip",
+        "empty_test_selections",
+    ],
+)
+def test_stale_nested_policy_is_reported_once(repo, monkeypatch, missing_file, key):
+    path = "api/grpc/Makefile"
+    owner = "api/absent/Makefile" if missing_file else path
+    name = owner + (":%.o" if key == "pattern_rule_exempt" else ":gone")
+    entry = (
+        {"reason": "reviewed", "count": 1}
+        if key == "pattern_rule_exempt"
+        else (5 if key == "effect_proof_timeouts" else "reviewed")
+    )
+    _write(repo, "ok: ## [local] OK\n", _policy(**{key: {name: entry}}))
+    makefile = repo / path
+    makefile.parent.mkdir(parents=True)
+    makefile.write_text("ok: ## [local] OK\n", encoding="utf-8")
+    monkeypatch.setattr(cs.git_tree, "tracked", lambda root, paths: {path})
+    cs.check_W()
+    assert len(cs.errors) == 1 and name in cs.errors[0], cs.errors
+    # A qualified marker is refused as no marker; the rest are stale entries.
+    refusal = "bare pytest" if key == "empty_test_selections" else "stale"
+    assert refusal in cs.errors[0], cs.errors
+
+
+@pytest.mark.parametrize("site", ["recipe", "policy", "eval"])
+def test_effect_diagnostics_hide_token_shaped_recipe(repo, site):
+    token = "".join(["gh", "p_", "aB3" * 12])
+    manifest = {
+        "make_targets": _policy(),
+        "child_env": {
+            "credential_value_patterns": {"test": "gh[p]_" + "[A-Za-z0-9]{36}"}
+        },
+    }
+    source = "publish-push: ## [write] publish\n\techo " + token + "\n"
+    if site == "policy":
+        manifest["make_targets"]["unattended_vars"] = [token]
+    elif site == "eval":
+        source = "$(eval X := " + token + ")\ncheck: ## [read] check\n"
+    _write(repo, source, manifest=manifest)
+    cs.check_W()
+    assert cs.errors
+    assert token not in "\n".join(cs.errors + cs.warnings)
+    assert "<hidden:" in "\n".join(cs.errors + cs.warnings)
+
+
+@pytest.mark.parametrize(
+    "site",
+    [
+        "pattern",
+        "pattern_stale",
+        "write_shape_exempt",
+        "effect_proof_skip",
+        "effect_proof_timeouts",
+        "standalone",
+        "empty_test_selections",
+        "target",
+        "inline",
+        "two_recipes",
+        "composite",
+        "area_target",
+    ],
+)
+@pytest.mark.parametrize("secret", [False, True])
+def test_effect_diagnostics_redact_names_and_show_harmless_names(
+    repo, monkeypatch, site, secret
+):
+    name = "".join(["gh", "p_", "aB3" * 12]) if secret else "ordinary-name"
+    policy = _policy()
+    source = "ok: ## [local] OK\n"
+    if site == "pattern":
+        source = name + "%.o: %.c\n"
+    elif site == "target":
+        source = name + ": ## Missing label\n"
+    elif site == "inline":
+        source = name + ": ; echo ok\n"
+    elif site == "two_recipes":
+        source = (name + ":\n\techo one\n") + (name + ":\n\techo two\n")
+    elif site == "composite":
+        source = "check: " + name + " ## [read] Check\n" + name + ": ## [write] Write\n"
+    elif site == "area_target":
+        policy["area_dir"] = "mk"
+        (repo / "mk").mkdir()
+        (repo / "mk" / "jobs.mk").write_text("##@ jobs\n" + name + ": ## [local] Job\n")
+        source += "include mk/jobs.mk\n"
+    elif site == "pattern_stale":
+        policy["pattern_rule_exempt"] = {
+            "Makefile:" + name + "%.o": {"reason": "reviewed", "count": 1}
+        }
+    elif site == "standalone":
+        policy["effect_proof_skip"] = {"api/absent/Makefile:" + name: "reviewed"}
+    else:
+        policy[site] = {name: 5 if site == "effect_proof_timeouts" else "reviewed"}
+    manifest = {
+        "make_targets": policy,
+        "child_env": {
+            "credential_value_patterns": {"test": "gh[p]_" + "[A-Za-z0-9]{36}"}
+        },
+    }
+    _write(repo, source, manifest=manifest)
+    cs.check_W()
+    output = "\n".join(cs.errors + cs.warnings)
+    assert cs.errors
+    if secret:
+        assert name not in output
+        assert "<hidden:" in output
+    else:
+        assert name in output
+
+
+# --- what counts as a call to make ----------------------------------------------------
+
+
+_PUSH = (
+    "OTHER = $(MAKE) push\nVIA = $(OTHER)\nwrap = @echo go; $(1)\n"
+    "mk = $(MAKE) $(1)\nCOND = :\nifdef X\nCOND = make push\nendif\n"
+    "dash-name = $(MAKE) push\nSPLIT = :;\nSPLIT += $(MAKE) push\n"
+    "define STEPS\n@echo one\n@$(MAKE) push\nendef\n"
+    "push: ## [tree] p\n\tp\ntop: ## [local] t\n\t%s\n"
+)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "$(MAKE) push",
+        "$(Q)$(MAKE) push",
+        "@$(Q)make push",
+        "$(MAKE_COMMAND) push",
+        "$(BIN)/make push",
+        # inside make's own functions
+        "$(if 1,$(MAKE) push)",
+        "${if 1,make push}",
+        "$(if $(V),:,$(MAKE) push)",
+        "$(if $(V),,@)$(MAKE) push",
+        "$(foreach x,1,$(MAKE) push;)",
+        "$(or $(NONE),$(MAKE) push)",
+        "$(and 1,$(MAKE) push)",
+        "$(strip $(MAKE) push)",
+        "$(foreach m,make gmake,$(m) push;)",
+        "echo $(shell make push)",
+        "echo '$(shell make push)'",
+        "$(info building)$(MAKE) push",
+        # through variables this makefile assigns
+        "$(OTHER)",
+        "$(VIA)",
+        "$(COND)",
+        "$(dash-name)",
+        "$(SPLIT)",
+        "$(STEPS)",
+        "$(call wrap,$(MAKE) push)",
+        "$(call mk,push)",
+        "$(value OTHER)",
+        # behind a wrapper
+        "timeout 5 make push",
+        "timeout -k 1 --signal=INT 5 make push",
+        "sudo make push",
+        "sudo -u root env X=1 nice -n5 make push",
+        "stdbuf -oL ionice -c 3 setsid make push",
+        "if true; then timeout 5 make push; fi",
+        # in the shell's own places
+        "diff <(make push) b",
+        "(make push)>log",
+        "{ make push; }",
+        "set -- x; $(PY) run.py -- make -j 4 push V=1 > log.txt 2>&1",
+        "cd . && $(MAKE) push",
+    ],
+)
+def test_a_make_call_is_followed_wherever_it_runs(repo, call):
+    errs, warns = _run(repo, _PUSH % call)
+    assert len(errs) == 1 and "reaches `push` [tree]" in errs[0], (errs, warns)
+    assert warns == []
+    assert cs.target_effects(str(repo))[0]["top"] == (("tree",), None)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        # another folder, makefile or machine: `push` there is not `push` here
+        "cd sub && $(MAKE) push",
+        "cd sub; ${MAKE} push",
+        "pushd sub && $(MAKE) push && popd",
+        "(cd sub && $(MAKE) push)",
+        "command cd sub && make push",
+        "cd sub && $(if 1,$(MAKE) push)",
+        "bash -c 'cd sub && $(MAKE) push'",
+        "$(foreach a,$(APPS),cd $(a) && $(MAKE) push;)",
+        "env -C sub $(MAKE)",
+        "env --chdir=sub $(MAKE) push",
+        "sudo -D sub make push",
+        "make -C sub",
+        "make -Csub push",
+        "$(MAKE) -sC sub push",
+        "$(MAKE) -ksCsub push",
+        "make --dir=sub push",
+        "make -f other.mk push",
+        "make -sf other.mk push",
+        "make --eval=x:y push",
+        "make -$(FLAGS) push",
+        "for d in a b; do make -C $$d push; done",
+        "out=$$(make -C sub push)",
+        "ssh host $(MAKE) push",
+        # goals the text does not settle
+        "$(MAKE)",
+        "$(MAKE) $(GOAL)",
+        "$(MAKE) $(addprefix pu,sh)",
+        "make $$(echo push)",
+        "make `echo push`",
+        "make $(shell echo push)",
+        "make pu{sh,x}",
+        "make pus?",
+        "echo push | xargs make",
+        "echo push | xargs $(MAKE) top",
+        # make handed to something this reader does not know
+        "$(call unknown,$(MAKE) push)",
+        "$(call $(F),make push)",
+        "$(subst x,,$(MAKE) push)",
+        "$($(WHICH)HER)",
+        "$(OTHER:push=pull)",
+        "$(PY) run.py make push",
+        "ssh host 'make push'",
+        "flock lock -c 'make push'",
+        "xvfb-run make push",
+        "timeout --unheard-of make push",
+        "cmake -DCMAKE_MAKE_PROGRAM=$(MAKE) .",
+        "MAKE=$(MAKE) ./build.sh",
+        "export M=make; ./build.sh",
+        "M=make; $$M push",
+        "for m in gmake make; do $$m push; done",
+        "$$(which make) push",
+        "$(shell command -v gmake || echo make) push",
+        "sh -c '\"$$@\"' _ make push",
+        "echo make push | sh",
+        "$${MAKE:-make} push",
+        "$${CMD:-make push}",
+        '"$${CMD:-nice make push}"',
+        "$(if 1,$(MAKE) push",
+    ],
+)
+def test_a_make_call_the_text_does_not_settle_is_refused_by_the_runner(repo, call):
+    _errs, warns = _run(repo, _PUSH % call)
+    assert any("`top` runs" in w and "cannot follow" in w for w in warns), warns
+    labels, why = cs.target_effects(str(repo))[0]["top"]
+    assert labels is None and "cannot follow" in why, why
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '[ -f x ] || { echo "run make -C sub build"; exit 2; }',
+        '. scripts/exit_codes.sh; exit_fail 2 "make push" "make -C sub" "x"',
+        "command -v make >/dev/null",
+        "for t in npm make; do command -v $$t >/dev/null; done",
+        "make --version",
+        "echo make -C sub build",
+        "$(warning now run make push)echo done",
+        "$(if $(findstring make,$(MAKE)),echo a,echo b)",
+        "$(if $(X),,$(error run make push))cat Makefile",
+        "apt-get install -y make",
+        "grep -n make push.txt",
+        "cp $(MAKEFILE_LIST) make/ && ls make",
+        "echo $(HINT)",
+        "$(call REQUIRE,a tool)",
+    ],
+)
+def test_text_that_names_make_without_running_it_is_silent(repo, text):
+    head = (
+        "HINT = run make push\n"
+        "define REQUIRE\n"
+        "test -n '$(1)' || { echo \"no $(1); run 'make push'\" >&2; exit 2; }\n"
+        "endef\n"
+    )
+    assert _run(repo, head + "top: ## [local] t\n\t%s\n" % text) == ([], [])
+
+
+@pytest.mark.parametrize(
+    "makefile",
+    [
+        "A0 = $(MAKE) push\n"
+        + "".join("A%d = $(A%d)$(A%d)\n" % (n, n - 1, n - 1) for n in range(1, 60))
+        + "top: ## [local] t\n\t$(A59)\n",
+        "top: ## [local] t\n\t" + "$(if 1," * 2000 + "make push" + ")" * 2000 + "\n",
+        "A = $(B)\nB = $(A) make\ntop: ## [local] t\n\t$(A)\n",
+        "A = $(B)\nB = $(A)\n$(A): fmt\nfmt: ## [tree] f\n\tf\n"
+        "top: ## [local] t\n\tt\n",
+    ],
+    ids=["doubling", "nested", "cycle", "name-cycle"],
+)
+def test_text_too_deep_to_expand_is_undecided_not_a_crash(repo, makefile):
+    (repo / "Makefile").write_text(makefile, encoding="utf-8")
+    labels, why = cs.target_effects(str(repo))[0]["top"]
+    assert labels is None and why
+
+
+def test_a_make_call_in_an_included_makefiles_variable_is_followed(repo):
+    (repo / "vars.mk").write_text("RUN = $(MAKE) push\n", encoding="utf-8")
+    _run(
+        repo,
+        "include vars.mk\npush: ## [tree] p\n\tp\ntop: ## [local] t\n\t$(RUN)\n",
+    )
+    assert cs.target_effects(str(repo))[0]["top"] == (("tree",), None)
+
+
+# --- rules named by a variable, and rules a line expands to ---------------------------
+
+
+@pytest.mark.parametrize("ref", ["$(M)", "${M}"])
+@pytest.mark.parametrize("name", ["%s", "build-%s", "%s-x"])
+def test_a_target_name_with_a_variable_is_unresolved_on_what_it_can_name(
+    repo, name, ref
+):
+    """make adds the rule to whatever the name expands to, so a `[local]` target
+    it can stand for may reach a `[tree]` one."""
+    errs, warns = _run(
+        repo,
+        "build-x: ## [local] b\n\tb\nother-y: ## [local] o\n\to\n"
+        "%s: fmt\nfmt: ## [tree] f\n\tf\n" % (name % ref),
+    )
+    assert errs == []
+    assert any("`build-x`" in w and name % ref in w for w in warns), warns
+    effects, diagnostics = cs.target_effects(str(repo))
+    assert diagnostics == [] and effects["build-x"][0] is None, effects
+    assert (effects["other-y"][0] is None) is (name == "%s"), effects
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "M = check\n$(M): fmt\n",
+        "M ?= other\nifdef X\nM = check\nendif\n$(M): fmt\n",
+        "M = other\n$(M) $(addprefix ch,eck): fmt\n",
+        "M = check.in\nN = $(M:.in=)\n$(N): fmt\n",
+        "M = check.in\nN = $(patsubst %.in,%,$(M))\n$(N): fmt\n",
+        "$(M):\n\t$(MAKE) fmt\n",
+        "$(shell cat names): fmt\n",
+    ],
+)
+def test_a_rule_that_can_name_the_target_makes_it_unresolved(repo, rule):
+    makefile = "check: ## [local] c\n\tc\nfmt: ## [tree] f\n\tf\n" + rule
+    _run(repo, makefile)
+    labels, why = cs.target_effects(str(repo))[0]["check"]
+    assert labels is None and "named by a variable" in why, why
+
+
+def test_a_prerequisite_only_a_computed_rule_makes_is_unresolved(repo):
+    _run(
+        repo,
+        "check: gen-x ## [local] c\ngen-$(M):\n\t$(MAKE) fmt\nfmt: ## [tree] f\n\tf\n",
+    )
+    assert cs.target_effects(str(repo))[0]["check"][0] is None
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "$(OUT)/x.js: x.ts\n\tcc\n",  # it can name nothing this makefile labels
+        "BIN = app\n$(BIN): fmt\n\tcc\n",  # its value is known, and is another name
+        "$(OBJECTS): header.h\n",  # it adds one file, which no rule makes
+        "SRC = $(wildcard *.c)\nOBJ = $(patsubst %.c,build/%.o,$(SRC))\n"
+        "DEP = $(SRC:.c=.d)\n$(OBJ): $(SRC)\n\tcc\n$(DEP): x\n\tcc\n",
+        "DIRS = a b\n$(addsuffix /stamp,$(DIRS)):\n\ttouch $@\n",
+    ],
+    ids=["no-match", "known-value", "file-only", "objects", "stamps"],
+)
+def test_a_computed_target_that_cannot_touch_a_labelled_one_is_silent(repo, rule):
+    makefile = "check: ## [local] c\n\tc\nfmt: ## [tree] f\n\tf\n" + rule
+    assert _run(repo, makefile) == ([], [])
+    assert cs.target_effects(str(repo))[0]["check"] == (("local",), None)
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["all:: x", "x: CI=", "%.o: %.c", "a: b ; run", "note :: text\nx: y=z"],
+)
+def test_text_in_a_define_block_is_not_judged_as_a_rule(repo, body):
+    text = "define NOTE\n" + body + "\nendef\ncheck: ## [local] c\n\tc\n"
+    assert _run(repo, text) == ([], [])
+    assert cs.target_effects(str(repo)) == ({"check": (("local",), None)}, [])
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        "$(NOTE)",
+        "${NOTE}",
+        "$(call NOTE,a)",
+        "$(if 1,$(NOTE))",
+        "$(if 1,check: fmt)",
+        "$(foreach t,check,$(t): fmt)",
+        "check$(COLON) fmt",
+        "$(VIA)",
+        "$(NOTE:a=b)",
+    ],
+)
+def test_a_line_that_expands_to_a_rule_is_refused(repo, use):
+    text = "define NOTE\ncheck: fmt\nendef\nCOLON = :\nVIA = $(NOTE)\n%s\n"
+    text += "check: ## [local] c\n\tc\nfmt: ## [tree] f\n\tf\n"
+    errs, _ = _run(repo, text % use)
+    assert len(errs) == 1 and errs[0].startswith("Makefile:6: cannot judge"), errs
+    assert "write the rule out" in errs[0]
+    effects, diagnostics = cs.target_effects(str(repo))
+    assert effects == {} and len(diagnostics) == 1
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "$(info building: now)",
+        "$(if $(DEST),,$(error usage: make new DEST=x))",
+        "$(UNKNOWN)",
+        "MSG = $(NOTE)",
+        "export MSG $(PLAIN)",
+        "$(call PLAIN,a)",
+    ],
+)
+def test_a_line_that_expands_to_no_rule_is_silent(repo, line):
+    text = "define NOTE\ncheck: fmt\nendef\nPLAIN =\n%s\ncheck: ## [local] c\n\tc\n"
+    assert _run(repo, text % line) == ([], [])
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "X := $(shell make push)",
+        "X != $(MAKE) push",
+        "$(shell $(RUN))",
+        "ifeq ($(shell make push),x)\nendif",
+    ],
+)
+def test_make_run_while_the_makefile_is_read_is_refused(repo, line):
+    """It runs for every target, before any recipe."""
+    text = "RUN = make push\n" + line + "\ncheck: ## [local] c\n\tc\n"
+    errs, _ = _run(repo, text)
+    assert len(errs) == 1 and errs[0].startswith("Makefile:2: cannot judge"), errs
+
+
+@pytest.mark.parametrize(
+    "line", ["X = $(shell make push)", "X := $(shell command -v make)", "X := a"]
+)
+def test_a_line_that_runs_no_make_when_read_is_silent(repo, line):
+    assert _run(repo, line + "\ncheck: ## [local] c\n\tc\n") == ([], [])
+
+
+@pytest.mark.parametrize("inner", ["\tdefine B", "\tendef"])
+def test_a_tabbed_directive_in_a_define_block_is_text(repo, inner):
+    """make closes the block at the first `endef` with no tab in front, so a guard
+    assigned after it is a real one and must not pass unread."""
+    makefile = "define A\n" + inner + "\nendef\n" + _GUARD
+    errs, _ = _run(repo, makefile + "WRITE_GUARD = :\ncheck: ## [local] c\n\tc\n")
+    assert len(errs) == 1 and "WRITE_GUARD" in errs[0], errs

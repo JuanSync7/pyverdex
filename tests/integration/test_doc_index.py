@@ -2,13 +2,14 @@
 title: Integration — every shipped document has a reachable index link
 kind: tests
 layer: n/a
-summary: Walks Markdown links from the root README through READMEs and form: index documents using Copier's shipping matcher, counts twins once and fails on orphan documents or empty document, index or edge sets. Temporary trees prove disconnected cycles, prose, fenced links and leaf-only links cannot satisfy the contract. Reads the checkout and writes only pytest scratch.
+summary: Leaves the one-line CLAUDE.md import out of the walk, as every Markdown walker does. Walks Markdown links from the root README through READMEs and form: index documents using Copier's shipping matcher, counts twins once and fails on orphan documents or empty document, index or edge sets. Temporary trees prove disconnected cycles, prose, fenced links and leaf-only links cannot satisfy the contract. Reads the checkout and writes only pytest scratch.
 """
 
 import posixpath
 from pathlib import Path
 from urllib.parse import unquote
 
+import corpus_level
 import pytest
 from test_doc_drift import (
     _TEMPLATE_ONLY,
@@ -37,6 +38,8 @@ def index_report(root, files=None):
     for source in sorted(files):
         destination = source.removesuffix(".jinja")
         if not destination.endswith(".md") or match(destination):
+            continue
+        if corpus_level.is_import_stub(posixpath.basename(destination)):
             continue
         if not source.endswith(".jinja") and source + ".jinja" in files:
             continue

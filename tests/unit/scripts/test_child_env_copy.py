@@ -71,7 +71,7 @@ def _put(root, manifest):
 
 def _written(tmp_path, **kw):
     root = _project(tmp_path, **kw)
-    assert cc.main([], root=root) == ExitCode.SUCCESS
+    assert cc.main([], root=root) == ExitCode.OK
     return root
 
 
@@ -320,8 +320,8 @@ def test_t3_the_writer_writes_six_files_and_a_second_run_changes_nothing(
             == (_ROOT / "scripts" / (name + ".py")).read_bytes()
         )
     capsys.readouterr()
-    assert cc.main(["--check"], root=root) == ExitCode.SUCCESS
-    assert cc.main([], root=root) == ExitCode.SUCCESS
+    assert cc.main(["--check"], root=root) == ExitCode.OK
+    assert cc.main([], root=root) == ExitCode.OK
     assert "unchanged" in capsys.readouterr().out
     assert _snapshot(root / _PATH) == first
 
@@ -395,7 +395,7 @@ def test_t3_check_is_red_and_names_the_file_and_writes_nothing(tmp_path, capsys,
     leaf = spoil(root)
     before = _snapshot(root)
     capsys.readouterr()
-    assert cc.main(["--check"], root=root) == ExitCode.FAILURE
+    assert cc.main(["--check"], root=root) == ExitCode.FAILED
     assert leaf in capsys.readouterr().err
     assert _snapshot(root) == before
 
@@ -404,8 +404,8 @@ def test_t3_the_writer_repairs_a_stale_copy_and_refuses_to_delete(tmp_path, caps
     root = _written(tmp_path)
     _edit_copy_byte(root)
     _live_helper_edit(root)
-    assert cc.main([], root=root) == ExitCode.SUCCESS
-    assert cc.main(["--check"], root=root) == ExitCode.SUCCESS
+    assert cc.main([], root=root) == ExitCode.OK
+    assert cc.main(["--check"], root=root) == ExitCode.OK
     extra = root / _PATH / "scripts" / "extra.py"
     extra.write_text("x = 1\n", "utf-8")
     capsys.readouterr()
@@ -418,13 +418,13 @@ def test_t3_a_cache_directory_is_not_an_extra_entry(tmp_path):
     root = _written(tmp_path)
     (root / _PATH / "__pycache__").mkdir()
     (root / _PATH / "__pycache__" / "x.pyc").write_bytes(b"")
-    assert cc.main(["--check"], root=root) == ExitCode.SUCCESS
+    assert cc.main(["--check"], root=root) == ExitCode.OK
 
 
 def test_t3_no_declaration_says_so_and_succeeds(tmp_path, capsys):
     root = _project(tmp_path, path="")
     for argv in ([], ["--check"]):
-        assert cc.main(argv, root=root) == ExitCode.SUCCESS
+        assert cc.main(argv, root=root) == ExitCode.OK
         assert "no packaged copy declared" in capsys.readouterr().out
     assert not (root / "src").exists()
 
@@ -455,7 +455,7 @@ def _refused_untouched(root, capsys, target):
     """The writer refuses and the directory a link leads to is left as it was."""
     before = _snapshot(target)
     capsys.readouterr()
-    assert cc.main([], root=root) != ExitCode.SUCCESS
+    assert cc.main([], root=root) != ExitCode.OK
     assert "link" in capsys.readouterr().err
     assert _snapshot(target) == before
 
@@ -472,7 +472,7 @@ def test_t10a_a_linked_config_folder_is_refused_and_the_live_manifest_is_kept(
     assert cc.derived_names(copy) == ()
     _refused_untouched(root, capsys, root / "config")
     assert (root / "config" / "project.json").read_bytes() == live
-    assert cc.main(["--check"], root=root) == ExitCode.FAILURE
+    assert cc.main(["--check"], root=root) == ExitCode.FAILED
 
 
 def test_t10b_a_linked_declared_directory_is_refused_even_when_it_verifies(
@@ -535,8 +535,8 @@ def test_t10f_a_root_reached_through_a_link_is_written_and_verified(tmp_path):
     root = _project(tmp_path)
     via = tmp_path / "via"
     via.symlink_to(root)
-    assert cc.main([], root=via) == ExitCode.SUCCESS
-    assert cc.main(["--check"], root=via) == ExitCode.SUCCESS
+    assert cc.main([], root=via) == ExitCode.OK
+    assert cc.main(["--check"], root=via) == ExitCode.OK
     manifest = json.loads((root / "config/project.json").read_text("utf-8"))
     copy = cc.inspect(str(via), manifest)
     assert not copy.faults
@@ -863,8 +863,8 @@ def test_t5c_a_linked_search_root_that_leads_elsewhere_is_still_accepted(
     link(root)
     manifest = json.loads((root / "config/project.json").read_text("utf-8"))
     assert cc.inspect(str(root), manifest).refusals == []
-    assert cc.main([], root=root) == ExitCode.SUCCESS
-    assert cc.main(["--check"], root=root) == ExitCode.SUCCESS
+    assert cc.main([], root=root) == ExitCode.OK
+    assert cc.main(["--check"], root=root) == ExitCode.OK
 
 
 def _found(name, directory):
@@ -965,7 +965,7 @@ def test_t5c_no_accepted_declaration_lets_python_find_the_copy_under_a_live_name
         if cc.inspect(str(root), manifest).refusals:
             refused.append((path, label))
             continue
-        assert cc.main([], root=root) == ExitCode.SUCCESS, (path, label)
+        assert cc.main([], root=root) == ExitCode.OK, (path, label)
         accepted.append((path, label))
         real = os.path.realpath(str(root / path))
         importlib.invalidate_caches()
@@ -1097,3 +1097,53 @@ def test_t8_pyproject_ships_the_frozen_file_with_the_package(name):
     is a copy that refuses every child (T7), so the line is held here."""
     text = (_ROOT / name).read_text(encoding="utf-8")
     assert _PACKAGE_DATA in text
+
+
+@pytest.mark.parametrize("regular_package", [False, True])
+@pytest.mark.parametrize("prefix", ["prod", "prod/kce"])
+def test_module_beside_copy_prefix_is_refused(tmp_path, regular_package, prefix):
+    root = _project(tmp_path)
+    folder = root / "src" / prefix
+    folder.mkdir(parents=True, exist_ok=True)
+    if regular_package:
+        (folder / "__init__.py").write_text("")
+    folder.with_suffix(".py").write_text("value = 1\n")
+    assert cc.shape_refusals(_PATH, ["src"], str(root))
+
+
+@pytest.mark.parametrize("folder", ["", "config", "scripts"])
+@pytest.mark.parametrize("check", [False, True])
+def test_unreadable_copy_listing_is_a_refusal(
+    tmp_path, monkeypatch, capsys, folder, check
+):
+    root = _written(tmp_path)
+    blocked = root / _PATH / folder
+    before = {
+        path: (path.read_bytes(), path.stat().st_mtime_ns)
+        for path in (root / _PATH).rglob("*")
+        if path.is_file()
+    }
+    listing = cc._listing
+
+    def unreadable(directory):
+        if directory == str(blocked):
+            raise PermissionError("listing refused")
+        return listing(directory)
+
+    monkeypatch.setattr(cc, "_listing", unreadable)
+    for _ in range(2):
+        assert cc.main(["--check"] if check else [], root=root) == (
+            ExitCode.FAILED if check else ExitCode.USAGE
+        )
+        error = capsys.readouterr().err
+        assert str(blocked) + " cannot be listed" in error
+        if not check:
+            assert "a folder of the copy is unreadable" in error
+            assert "make the named folder readable" in error
+            assert "entries it did not write" not in error
+            assert "move or remove" not in error
+    assert {
+        path: (path.read_bytes(), path.stat().st_mtime_ns)
+        for path in (root / _PATH).rglob("*")
+        if path.is_file()
+    } == before

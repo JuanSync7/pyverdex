@@ -9,7 +9,7 @@ tags: [adr, models, credentials, allowlist, redirect, child-env]
 summary: "models/openai_compatible.py sent its bearer token to whatever host base_url named, and urllib re-sent it to whatever host a 301, 302 or 303 named. Now config/project.json models.allowed_hosts lists, per adapter, the `host` or `host:port` entries it may send its credential to, compared exactly in one canonical form that scripts/child_env.py canonical_host_entry defines; an entry with no port matches only the scheme's default port, and http is refused unless the host is a loopback address literal. The list ships empty, so every host, the adapter's default one included, is refused until a project lists it. The check runs at construction, before any request is built and before the credential variable is read, and any redirect is refused rather than followed. Defence in depth, not a sandbox."
 id: docs-adr-0018-model-endpoint-host-allowlist
 created: 2026-10-12
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -110,7 +110,9 @@ may leave the process. Nothing decided *where* it may go.
   reaches whichever local process holds that port.
 - **A proxy sees the request.** urllib honours the proxy variables of the
   process the adapter runs in, and a proxy sees the Authorization header of an
-  http request. The allowlist names the endpoint, not the route.
+  http request. The allowlist names the endpoint, not the route
+  (narrowed since: the adapter uses no proxy for an http request, and an https
+  one is tunnelled, so no proxy sees the header).
 - **DNS answers are trusted.** The check compares names, not addresses. A
   listed name that resolves somewhere else sends the token there.
 - **A project that removes an adapter removes its entry.** An

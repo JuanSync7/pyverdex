@@ -2,7 +2,7 @@
 title: Unit — tests/assertion_quality.py judges whether a test can fail
 kind: tests
 layer: n/a
-summary: Plants assertion, lexical binding, collection, root and policy faults in temporary projects and checks the scanner findings and verdicts. Regressions cover bounded literal folding and false comparisons, entered or callable expectations, comprehension and walrus bindings, every reachable helper tautology, ellipsis handlers, pytest aliases and shadowing, dotted imports, inherited and nested tests, TestCase assertions, named policy errors, malformed AAD schemas and bounded module-cache eviction.
+summary: Checks assertion, lexical binding, collection, root and policy cases in temporary projects against scanner findings and verdicts. Regressions cover bounded literal folding, walrus values, builtin quantifiers and filters, NaN identity membership, stable boolean complements, false and unknown expressions, entered or callable expectations, comprehension bindings, every reachable helper tautology, ellipsis handlers, pytest aliases and shadowing, dotted imports, inherited and nested tests, TestCase assertions, named policy errors, malformed AAD schemas and bounded module-cache eviction.
 """
 
 import ast
@@ -34,7 +34,90 @@ def check(value):
 """
 
 
-def _tree(tmp_path, files):
+@pytest.mark.parametrize(
+    "helper, statement",
+    [
+        (
+            "from contextlib import contextmanager\n@contextmanager\ndef check():\n    assert value\n    yield\n",
+            "with check():\n        pass",
+        ),
+        ("async def check():\n    assert value\n", "asyncio.run(check())"),
+        (
+            "async def check():\n    assert value\n",
+            "await asyncio.gather(check(), check())",
+        ),
+        ("async def check():\n    assert value\n", "consume(check())"),
+        (
+            "async def check():\n    assert value\n",
+            "await asyncio.gather(*[check() for _ in range(2)])",
+        ),
+        (
+            "async def check():\n    assert value\n",
+            "await asyncio.gather(*(check() for _ in range(2)))",
+        ),
+        (
+            "async def check():\n    assert value\n",
+            "tasks = [check(), check()]\nawait asyncio.gather(*tasks)",
+        ),
+        ("async def check():\n    assert value\n", "await asyncio.wait([check()])"),
+        (
+            "async def check():\n    assert value\n\ndef start():\n    return check()\n",
+            "await start()",
+        ),
+        (
+            "async def check():\n    assert value\n",
+            "await (check() if flag else check())",
+        ),
+        ("async def check():\n    assert value\n", "await (pending := check())"),
+    ],
+)
+def test_lazy_helpers_are_credited_when_handed_to_a_consumer(
+    tmp_path, helper, statement
+):
+    source = helper + "async def test_a():\n" + textwrap.indent(statement, "    ")
+    assert _scan(tmp_path, {_TEST: source}) == (1, [])
+
+
+@pytest.mark.parametrize(
+    "statement",
+    ["[check(), check()]", "tasks = [check()]", "[check() for _ in range(2)]"],
+)
+def test_a_held_coroutine_nobody_receives_asserts_nothing(tmp_path, statement):
+    source = "async def check():\n    assert value\n\nasync def test_a():\n    "
+    findings = _scan(tmp_path, {_TEST: source + statement + "\n"})[1]
+    assert [finding.kind for finding in findings] == [aq.NO_ASSERTION]
+
+
+@pytest.mark.parametrize("kind", ["generator", "coroutine", "async-generator"])
+@pytest.mark.parametrize("executed", [False, True])
+@pytest.mark.parametrize("alias", [False, True])
+def test_lazy_helper_asserts_only_when_executed(tmp_path, kind, executed, alias):
+    asynchronous = kind != "generator"
+    helper = ("async " if asynchronous else "") + "def check(value):\n"
+    helper += "    assert value == 2\n"
+    if kind != "coroutine":
+        helper += "    yield value\n"
+    expression = "pending" if alias else "check(value)"
+    statement = "pending = check(value)\n    " if alias else ""
+    if not executed:
+        statement += expression
+    elif kind == "coroutine":
+        statement += "await " + expression
+    else:
+        statement += (
+            ("async " if asynchronous else "")
+            + "for item in "
+            + expression
+            + ":\n        pass"
+        )
+    source = helper + "\n" + ("async " if asynchronous else "")
+    source += "def test_a(value):\n    " + statement + "\n"
+    count, findings = _scan(tmp_path, {_TEST: source})
+    assert count == 1
+    assert [f.kind for f in findings] == ([] if executed else [aq.NO_ASSERTION])
+
+
+def _tree(tmp_path: Path, files: dict[str, str]) -> str:
     (tmp_path / "config").mkdir(parents=True, exist_ok=True)
     (tmp_path / "config/project.json").write_text(
         json.dumps(
@@ -55,9 +138,176 @@ def _tree(tmp_path, files):
     return str(tmp_path)
 
 
-def _scan(tmp_path, files, depth=3, roots=_ROOTS):
+def _scan(
+    tmp_path: Path,
+    files: dict[str, str],
+    depth: int = 3,
+    roots: tuple[str, ...] = _ROOTS,
+) -> tuple[int, list[aq.Finding]]:
     root = _tree(tmp_path, files)
-    return aq.scan(root, aq.test_files(root, roots), roots, depth, _SEARCH)
+    count, findings = aq.scan(root, aq.test_files(root, roots), roots, depth, _SEARCH)
+    return count, findings
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "list([check(0)])",
+        "tuple((check(0),))",
+        "list({check(0)})",
+        "list({'held': check(0)})",
+        "list(check(0) for _ in range(2))",
+        "consume(check(0))",
+        "consume([check(0)])",
+        "''.join([check(0)])",
+        "[].extend([check(0)])",
+        "set().update([check(0)])",
+        "unknown.join(check(0))",
+        "unknown.extend(check(0))",
+        "unknown.update(check(0))",
+        "set = unknown\n    set().update(check(0))",
+        "for key in {'held': check(0)}:\n        list(key)",
+        "for key in {str(i): check(0) for i in range(2)}:\n        list(key)",
+    ],
+)
+def test_generator_objects_require_proven_iteration(
+    tmp_path: Path, statement: str
+) -> None:
+    source = (
+        "def check(value):\n    assert value == 1\n    yield None\n"
+        "def test_empty():\n    " + statement + "\n"
+    )
+    count, findings = _scan(tmp_path, {_TEST: source})
+    assert count == 1
+    assert [finding.kind for finding in findings] == [aq.NO_ASSERTION]
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "''.join(check(1))",
+        "[].extend(check(1))",
+        "set().update(check(1))",
+        "items = []\n    items.extend(check(1))",
+        "items = set()\n    items.update(check(1))",
+        "separator = ''\n    separator.join(check(1))",
+    ],
+)
+def test_known_method_consumers_iterate_the_generator(
+    tmp_path: Path, statement: str
+) -> None:
+    source = (
+        "def check(value):\n    assert value == 1\n    yield 'ok'\n"
+        "def test_consumed():\n    " + statement + "\n"
+    )
+    assert _scan(tmp_path, {_TEST: source}) == (1, [])
+
+
+_SYNC_CHECK = "def check(value):\n    assert value == 1\n    yield value\n"
+_ASYNC_CHECK = "async " + _SYNC_CHECK
+
+
+@pytest.mark.parametrize(
+    ("helpers", "statement", "kinds"),
+    [
+        pytest.param(
+            _SYNC_CHECK + "def make():\n    return check(1)\n",
+            "list(make())",
+            [],
+            id="returned-listed",
+        ),
+        pytest.param(
+            _SYNC_CHECK + "def make():\n    return check(1)\n",
+            "for _ in make():\n        pass",
+            [],
+            id="returned-looped",
+        ),
+        pytest.param(
+            _SYNC_CHECK + "def make():\n    held = check(1)\n    return held\n",
+            "list(make())",
+            [],
+            id="returned-by-name",
+        ),
+        pytest.param(
+            _SYNC_CHECK
+            + "def inner():\n    return check(1)\ndef make():\n    return inner()\n",
+            "list(make())",
+            [],
+            id="returned-twice",
+        ),
+        pytest.param(
+            _SYNC_CHECK + "async def make():\n    return check(1)\n",
+            "list(await make())",
+            [],
+            id="awaited-then-listed",
+        ),
+        pytest.param(
+            _ASYNC_CHECK + "def make():\n    return check(1)\n",
+            "async for _ in make():\n        pass",
+            [],
+            id="async-returned-looped",
+        ),
+        pytest.param(
+            "def check(value):\n    assert value == 1\n"
+            "def make():\n    return (check(v) for v in [1])\n",
+            "list(make())",
+            [],
+            id="generator-expression",
+        ),
+        pytest.param(
+            _SYNC_CHECK + "async def inner():\n    return check(1)\n"
+            "async def make():\n    return await inner()\n",
+            "list(await make())",
+            [],
+            id="awaited-twice-then-listed",
+        ),
+        pytest.param(
+            "def check(value):\n    assert value == 1\n"
+            "def make():\n    return (check(v) for v in [1])\n",
+            "make()",
+            [aq.NO_ASSERTION],
+            id="expression-never-iterated",
+        ),
+        pytest.param(
+            "def check(value):\n    assert value == 1\n"
+            "def make():\n    return (check(v) for v in [1])\n",
+            "async for _ in make():\n        pass",
+            [aq.NO_ASSERTION],
+            id="expression-wrong-protocol",
+        ),
+        pytest.param(
+            _SYNC_CHECK + "def make():\n    return check(1)\n",
+            "make()",
+            [aq.NO_ASSERTION],
+            id="never-iterated",
+        ),
+        pytest.param(
+            _SYNC_CHECK + "def make():\n    check(1)\n    return [1]\n",
+            "list(make())",
+            [aq.NO_ASSERTION],
+            id="other-value-returned",
+        ),
+        pytest.param(
+            _ASYNC_CHECK + "def make():\n    return check(1)\n",
+            "list(make())",
+            [aq.NO_ASSERTION],
+            id="wrong-protocol",
+        ),
+        pytest.param(
+            _SYNC_CHECK + "async def make():\n    return check(1)\n",
+            "await make()",
+            [aq.NO_ASSERTION],
+            id="awaited-never-iterated",
+        ),
+    ],
+)
+def test_iteration_reaches_a_generator_a_helper_returns(
+    tmp_path: Path, helpers: str, statement: str, kinds: list[str]
+) -> None:
+    source = helpers + "async def test_a():\n    " + statement + "\n"
+    count, findings = _scan(tmp_path, {_TEST: source})
+    assert count == 1
+    assert [finding.kind for finding in findings] == kinds
 
 
 # (row id, files, the kinds the judge reports for the one test in _TEST)
@@ -433,7 +683,7 @@ def test_cmp13_receiver_controls(tmp_path, method):
         ("gen = " + _GEN + "\ngen = " + _GEN + "\nlist(gen)", [aq.NO_ASSERTION]),
         ("list(*(" + _GEN + ",))", [aq.NO_ASSERTION]),
         ("list(" + _GEN + ", **options)", [aq.NO_ASSERTION]),
-        ("''.join(" + _GEN + ")", [aq.NO_ASSERTION]),
+        ("''.join(" + _GEN + ")", []),
     ],
 )
 def test_generator_execution_boundaries(tmp_path, body, kinds):
@@ -916,9 +1166,9 @@ def test_policy_reads_the_four_keys(tmp_path):
 
 
 def test_policy_takes_the_defaults_and_says_so(tmp_path, capsys):
-    assert aq.policy(_config(tmp_path, {})) == aq.Policy(
-        ("tests",), 3, {}, config_loader.rows(aq.CONSUMERS)[0].default
-    )
+    consumers = config_loader.rows(aq.CONSUMERS)[0].default
+    assert isinstance(consumers, dict)
+    assert aq.policy(_config(tmp_path, {})) == aq.Policy(("tests",), 3, {}, consumers)
     assert (
         "[using default] test_quality.assertions.helper_depth"
         in capsys.readouterr().err
@@ -955,8 +1205,6 @@ def test_policy_refuses_a_bad_value_naming_the_key(tmp_path, key, value):
         "True",
         "1",
         "'message'",
-        "x == y == y",
-        "x <= x < y",
         "a[0] == a[0]",
         "a[1:] >= a[1:]",
         "(True, 'msg')",
@@ -977,12 +1225,127 @@ def test_statically_true_expressions_are_tautologies(tmp_path, expression):
     assert [finding.kind for finding in findings] == [aq.TAUTOLOGY]
 
 
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "x == x and y == y",
+        "(x == x) or flag",
+        "flag or x == x",
+        "not (x < x)",
+        "not (x is not x)",
+        "not not (x == x)",
+        "(x != x) or (y == y)",
+        "x == x and True",
+        "True and x == x",
+        "a[0] == a[0] and not (a[1] > a[1])",
+        "(x == x and y == y) or flag",
+        "not (x == x and flag) or x == x",
+        "x == x == x and y >= y",
+    ],
+)
+def test_a_self_comparison_inside_a_boolean_operation_is_a_tautology(
+    tmp_path, expression
+):
+    count, findings = _scan(
+        tmp_path,
+        {_TEST: f"def test_a(x, y, a, flag):\n    assert {expression}\n"},
+    )
+    assert count == 1
+    assert [finding.kind for finding in findings] == [aq.TAUTOLOGY]
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "flag and x == x",
+        "x == x and flag",
+        "x != x",
+        "not (x == x)",
+        "x == x and y != y",
+        "not (x == x) or flag",
+        "x == x and f() == f()",
+        "x in x and y in y",
+        "not (x != x) and flag",
+        "(x == x or flag) and y",
+    ],
+)
+def test_a_boolean_operation_with_an_operand_that_can_fail_stays_real(
+    tmp_path, expression
+):
+    source = f"def test_a(x, y, flag, f):\n    assert {expression}\n"
+    assert _scan(tmp_path, {_TEST: source}) == (1, [])
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "x == y == y",
+        "x == x == y",
+        "y == x == x",
+        "x <= y <= y",
+        "x == x == y and flag",
+        "x <= x < y",
+        "not (x == y == y)",
+        "x == x != x == y",
+    ],
+)
+def test_a_comparison_chain_with_a_pair_that_can_fail_stays_real(tmp_path, expression):
+    source = f"def test_a(x, y, flag):\n    assert {expression}\n"
+    assert _scan(tmp_path, {_TEST: source}) == (1, [])
+
+
+@pytest.mark.parametrize(
+    "method, argument",
+    [
+        ("assertTrue", "x == x and y == y"),
+    ],
+)
+def test_unittest_assertions_share_the_boolean_operation_judge(
+    tmp_path, method, argument
+):
+    source = (
+        "import unittest\nclass Checks(unittest.TestCase):\n"
+        "    def test_a(self, x=1, y=2):\n"
+        f"        self.{method}({argument})\n"
+    )
+    count, findings = _scan(tmp_path, {_TEST: source})
+    assert count == 1
+    assert [f.kind for f in findings] == [aq.TAUTOLOGY]
+
+
 @pytest.mark.parametrize("expression", ["x or False", "True and x", "[]", "f() == f()"])
 def test_unknown_or_false_truth_does_not_make_a_tautology(tmp_path, expression):
     assert (
         _scan(tmp_path, {_TEST: f"def test_a(x, f):\n    assert {expression}\n"})[1]
         == []
     )
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "not (x != x)",
+        "not (a[0] != a[0])",
+        "not (x != x < y)",
+        "not (x != x) and (y <= y)",
+    ],
+)
+def test_negated_inequality_can_check_for_nan(tmp_path, expression):
+    source = f"def test_a(x, y, a):\n    assert {expression}\n"
+    assert _scan(tmp_path, {_TEST: source}) == (1, [])
+
+
+@pytest.mark.parametrize(
+    "method, argument",
+    [("assertFalse", "x != x or y != y"), ("assertTrue", "not (x != x)")],
+)
+def test_unittest_nan_checks_remain_real(tmp_path, method, argument):
+    source = (
+        "import unittest\nclass Checks(unittest.TestCase):\n"
+        "    def test_a(self, x, y):\n"
+        f"        self.{method}({argument})\n"
+    )
+    assert _scan(tmp_path, {_TEST: source}) == (1, [])
 
 
 def test_a_real_assertion_does_not_hide_a_constant_tautology(tmp_path):
@@ -1788,3 +2151,280 @@ def test_fix2_assignment_unpacking(tmp_path, target, kinds):
     count, findings = _scan(tmp_path, {_TEST: source})
     assert count == 1
     assert [f.kind for f in findings] == kinds
+
+
+@pytest.mark.parametrize(
+    "expression",
+    ["(y := True)", "(y := x == x)", "(y := (z := 2 + 2))"],
+)
+def test_walrus_value_truth_is_judged(tmp_path, expression):
+    count, findings = _scan(
+        tmp_path, {_TEST: f"def test_a(x):\n    assert {expression}\n"}
+    )
+    assert count == 1
+    assert [f.kind for f in findings] == [aq.TAUTOLOGY]
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "all([])",
+        "all(())",
+        "all({})",
+        "all('')",
+        "all(b'')",
+        "not any([])",
+        "not any(())",
+        "not any({})",
+        "not any('')",
+        "not any(b'')",
+        "all(True for x in rows)",
+        "all(x == x for x in rows)",
+        "all(True for x in rows if x)",
+        "all(True for x in rows if False)",
+        "all([True for x in rows])",
+        "all({True for x in rows})",
+        "all(all([]) for x in rows)",
+        "all(any(True for y in [1]) for x in rows)",
+        "all(True for x in rows for y in x if y)",
+        "all(True for x in await rows)",
+        "any(True for x in [1])",
+        "any(True for x in (1, 2))",
+        "any(True for x in {1})",
+        "any(True for x in {'key': 1})",
+        "any(True for x in 'x')",
+        "any(True for x in b'x')",
+        "any([True for x in [1]])",
+        "any({True for x in [1]})",
+        "any(x == x for x in [1] if 1 < 2)",
+        "any(True for x in [1] for y in (2,) if True)",
+    ],
+)
+def test_builtin_quantifier_vacuity(tmp_path, expression):
+    count, findings = _scan(
+        tmp_path, {_TEST: f"async def test_a(rows):\n    assert {expression}\n"}
+    )
+    assert count == 1
+    assert [f.kind for f in findings] == [aq.TAUTOLOGY]
+
+
+@pytest.mark.parametrize("display", ["[x]", "(x,)", "{x}", "[other, x]"])
+def test_membership_in_a_display_containing_the_operand(tmp_path, display):
+    count, findings = _scan(
+        tmp_path, {_TEST: f"def test_a(x, other):\n    assert x in {display}\n"}
+    )
+    assert count == 1
+    assert [f.kind for f in findings] == [aq.TAUTOLOGY]
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "x or not x",
+        "not x or x",
+        "flag or x or not x",
+        "x or flag or not x",
+    ],
+)
+def test_stable_boolean_complements(tmp_path, expression):
+    count, findings = _scan(
+        tmp_path,
+        {_TEST: f"def test_a(x, flag, obj, items):\n    assert {expression}\n"},
+    )
+    assert count == 1
+    assert [f.kind for f in findings] == [aq.TAUTOLOGY]
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "(y := f())",
+        "(y := x)",
+        "(y := False)",
+        "all(x for x in rows)",
+        "all(False for x in rows)",
+        "all(True for x in rows if x) == False",
+        "any(True for x in rows)",
+        "any(True for x in [])",
+        "any(True for x in [1] if x)",
+        "any(True for x in [1] if False)",
+        "any(True for x in [1] for y in rows)",
+        "any(True for x in [1] for y in [])",
+        "any(True for x in [f()])",
+        "any(True for x in [*rows])",
+        "all(*((),))",
+        "all([], extra=True)",
+        "all(True async for x in rows)",
+        "any(True async for x in [1])",
+        "all(True for x in rows if await x)",
+        "all(True for x in rows for y in await x)",
+        "all(True for obj[await x] in [1])",
+        "all(True for y in [1] for obj[await x] in [1])",
+        "x in [y]",
+        "f() in [f()]",
+        "x in [f(), x]",
+        "x in (x, f())",
+        "x in {x, f()}",
+        "x + 0 in [x + 0]",
+        "-x in [-x]",
+        "obj.value in [obj.value]",
+        "items[0] in [items[0]]",
+        "not (x + 0 not in [x + 0])",
+        "not (-x not in [-x])",
+        "not (x not in [f(), x])",
+        "x in [(x := 1), x]",
+        "x not in [x]",
+        "x in [x] == rows",
+        "f() or not f()",
+        "not f() or f()",
+        "not (f() and not f())",
+        "obj[f()] or not obj[f()]",
+        "obj.value or not obj.value",
+        "items[0] or not items[0]",
+        "-x or not -x",
+        "x + 0 or not (x + 0)",
+        "not (obj.value and not obj.value)",
+        "not (items[0] and not items[0])",
+        "x or not y",
+        "x and not x",
+        "not x and x",
+        "not x or (x := False) or x",
+        "not x or f() or x",
+        "x != x",
+        "not (x != x)",
+    ],
+)
+def test_undecided_and_false_vacuity_forms_stay_real(tmp_path, expression):
+    source = f"async def test_a(x, y, f, obj, rows):\n    assert {expression}\n"
+    assert _scan(tmp_path, {_TEST: source}) == (1, [])
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "(y := False)",
+        "x not in [x]",
+        "x not in (x,)",
+        "x not in {x}",
+        "x and not x",
+        "not x and x",
+        "x and flag and not x",
+    ],
+)
+def test_known_false_forms_become_tautologies_under_not(tmp_path, expression):
+    count, findings = _scan(
+        tmp_path, {_TEST: f"def test_a(x, flag):\n    assert not ({expression})\n"}
+    )
+    assert count == 1
+    assert [f.kind for f in findings] == [aq.TAUTOLOGY]
+
+
+@pytest.mark.parametrize("name", ["all", "any"])
+@pytest.mark.parametrize(
+    "source",
+    [
+        "{name} = replacement\ndef test_a():\n    assert {name}({argument})\n",
+        "def test_a({name}):\n    assert {name}({argument})\n",
+        "def test_a():\n    assert {name}({argument})\n    {name} = replacement\n",
+        "def test_a():\n    del {name}\n    assert {name}({argument})\n",
+        "from other import {name}\ndef test_a():\n    assert {name}({argument})\n",
+        "from other import *\ndef test_a():\n    assert {name}({argument})\n",
+        "def test_a():\n    {name} = replacement\n"
+        "    def check():\n        assert {name}({argument})\n    check()\n",
+        "def test_a():\n    def change():\n        global {name}\n"
+        "        {name} = replacement\n    assert {name}({argument})\n",
+        "def test_a():\n    assert all({name}({argument}) for {name} in rows)\n",
+    ],
+)
+def test_quantifiers_require_an_unshadowed_builtin(tmp_path, name, source):
+    argument = "[]" if name == "all" else "True for x in [1]"
+    assert _scan(tmp_path, {_TEST: source.format(name=name, argument=argument)}) == (
+        1,
+        [],
+    )
+
+
+@pytest.mark.parametrize(
+    "expression",
+    ["(y := True)", "all([])", "any(True for x in [1])", "x in [x]", "x or not x"],
+)
+@pytest.mark.parametrize("method", ["assertTrue", "assertFalse"])
+def test_unittest_uses_the_same_vacuity_rules(tmp_path, expression, method):
+    argument = expression if method == "assertTrue" else f"not ({expression})"
+    source = (
+        "import unittest\nclass Checks(unittest.TestCase):\n"
+        f"    def test_a(self, x=None):\n        self.{method}({argument})\n"
+    )
+    count, findings = _scan(tmp_path, {_TEST: source})
+    assert count == 1
+    assert [f.kind for f in findings] == [aq.TAUTOLOGY]
+
+
+def test_quantifier_truth_is_independent_of_consumer_credit(tmp_path):
+    root = _tree(tmp_path, {_TEST: "def test_a():\n    assert all([])\n"})
+    count, findings = aq.scan(
+        root, [_TEST], _ROOTS, 3, _SEARCH, settings=aq.Policy(_ROOTS, 3, {}, {})
+    )
+    assert count == 1
+    assert [f.kind for f in findings] == [aq.TAUTOLOGY]
+
+
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        "class TestA:\n    all = replacement\n    def test_a(self):\n",
+        "def test_a():\n    [all for all in rows]\n",
+    ],
+)
+def test_class_and_separate_comprehension_bindings_do_not_hide_the_builtin(
+    tmp_path, prefix
+):
+    indent = "        " if prefix.startswith("class") else "    "
+    count, findings = _scan(tmp_path, {_TEST: prefix + indent + "assert all([])\n"})
+    assert count == 1
+    assert [f.kind for f in findings] == [aq.TAUTOLOGY]
+
+
+def test_membership_identity_precedes_nan_equality():
+    value = float("nan")
+    for display in ([value], (value,), {value}):
+        assert value in display
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "(y := " * 80 + "True" + ")" * 80,
+        " or ".join(["x"] * 4200 + ["not x"]),
+    ],
+)
+def test_new_expression_rules_are_bounded(tmp_path, expression):
+    assert _scan(tmp_path, {_TEST: f"def test_a(x):\n    assert {expression}\n"}) == (
+        1,
+        [],
+    )
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "not " * 80 + "True",
+        "not " * 65 + "False",
+        "1" + " + 1" * 65,
+        "(" + ", ".join(["a"] * 3000) + ")",
+        "True or " + " or ".join(["a"] * 2500),
+    ],
+)
+def test_legacy_truth_decisions_survive_the_new_rule_budget(tmp_path, expression):
+    count, findings = _scan(
+        tmp_path, {_TEST: f"def test_a(a):\n    assert {expression}\n"}
+    )
+    assert count == 1
+    assert [f.kind for f in findings] == [aq.TAUTOLOGY]
+
+
+@pytest.mark.parametrize("operand", ["False", "x == x"])
+def test_truth_recursion_exhaustion_is_undecided(operand):
+    expression = ast.parse("not " * 1500 + operand, mode="eval").body
+    bindings = aq._BindingIndex(ast.Module(body=[], type_ignores=[]))
+    assert aq._is_tautology(expression, bindings.scope, bindings) is False

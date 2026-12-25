@@ -531,3 +531,13 @@ def test_next_run_names_the_finish_command_only_under_an_update():
     assert finish == "run `%s`" % conflict_guard.finish_rerun("/opt/py 3/bin/python")
     assert conflict_guard.next_run(None, "run the job again") == "run the job again"
     assert conflict_guard.next_run("", "rerun") == "rerun"
+
+
+def test_outer_marker_lines_names_each_opener_and_closer():
+    """What a gate over a whole tree asks: any line that opens or closes a hunk,
+    so a half-resolved one counts, and a separator, alone or not, never does."""
+    assert conflict_guard.outer_marker_lines(_merge()) == [2, 6]
+    assert conflict_guard.outer_marker_lines(_diff3()) == [2, 8]
+    assert conflict_guard.outer_marker_lines("x\n%s\n" % _CLOSE) == [2]
+    assert conflict_guard.outer_marker_lines("Title\n%s\n\nBody\n" % _SPLIT) == []
+    assert conflict_guard.outer_marker_lines("%sx\n '%s'\n" % (_OPEN, _CLOSE)) == []

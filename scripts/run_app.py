@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 title: run_app — run the composition root config/project.json declares
-summary: `make run` runs this. It reads config/project.json `layers.app` and runs that module as `__main__` with the arguments it was given, so the entrypoint lives in the manifest scripts/check_structure.py check_H validates, not in the Makefile. An absent or null `layers.app` exits 2 with a message saying which, and the module's own exit code comes back unchanged. A first argument `-h`/`--help` describes this runner and runs nothing (scripts/AGENT.md); the app's own arguments go after `--` when the first of them would otherwise be read here. It writes nothing and starts no process.
+summary: `make run` runs this. It reads config/project.json `layers.app` and runs that module as `__main__` with the arguments it was given, so the entrypoint lives in the manifest scripts/check_structure.py check_H validates, not in the Makefile. An absent or null `layers.app` exits 2 with a message saying which, and an integer exit from the module passes through with Python's low-eight-bit conversion. An app exit carrying None returns OK; a noninteger exit returns a reported FAILED member. A first argument `-h`/`--help` describes this runner and runs nothing (scripts/AGENTS.md); the app's own arguments go after `--` when the first of them would otherwise be read here. It writes nothing and starts no process.
 
 What `layers.app` must hold is decided once, by check_structure.composition_root,
 which check_H also applies, so the gate and this runner cannot disagree about
@@ -51,26 +51,13 @@ def _refuse(message):
     )
 
 
-def _app_status(code):
-    """The exit status Python gives a SystemExit carrying *code*: none is 0, an
-    int is its low eight bits, and anything else is printed to stderr and is 1."""
-    if code is None:
-        return 0
-    if type(code) is int:
-        # The app ran in this process, so a negative code is not a child
-        # killed by a signal, which is how `passthrough` would read it.
-        return code & _STATUS_BITS
-    sys.stderr.write("%s\n" % (code,))
-    return 1
-
-
 def main(argv=None, root=None):
     """Run the declared composition root with `argv`; return 2 when none is."""
     root = _ROOT if root is None else root
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv and argv[0] in ("-h", "--help"):
         sys.stdout.write(_USAGE)
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     if argv and argv[0] == "--":
         argv = argv[1:]
     try:
@@ -101,9 +88,19 @@ def main(argv=None, root=None):
     try:
         runpy.run_module(module, run_name="__main__", alter_sys=True)
     except SystemExit as stop:
-        # The app's own status is the process's: this launcher adds no verdict.
-        return passthrough(_app_status(stop.code))
-    return ExitCode.SUCCESS
+        if stop.code is None:
+            return ExitCode.OK
+        if type(stop.code) is int:
+            # A negative in-process exit is not a child killed by a signal;
+            # Python gives its low eight bits to the shell.
+            return passthrough(stop.code & _STATUS_BITS)
+        return report(
+            ExitCode.FAILED,
+            "run_app: the composition root exited with a noninteger status",
+            str(stop.code).strip() or "an empty exit message",
+            "return an integer status from the composition root",
+        )
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

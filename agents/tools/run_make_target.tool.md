@@ -10,7 +10,7 @@ tags: [tool, gate, make, verify]
 summary: Run one make target a gate may run (by its effect label) and report a structured pass/fail that also fails a run which changed the tree — the refactor loop's gate.
 id: tool-run-make-target
 created: 2026-07-07
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 tool_command: python3 scripts/run_make_target.py verify --json
@@ -36,7 +36,10 @@ not one path-like word or carries a credential (`carries_credential` in
 `scripts/child_env.py`, which judges user information such as
 `http://user:password@host` and any value a `child_env.credential_value_patterns`
 regular expression matches, such as a bearer header or a JWT), an allowlist `scripts/child_env.py` cannot build
-or that would copy a value carrying a credential, and a tree without git. Every
+or that would copy a value carrying a credential, a `PY` that is not a Python
+at or above the `pyproject.toml` `requires-python` floor (the runner runs it
+once with a fixed probe and compares the version and the executable it reports),
+and a tree without git. Every
 refusal names the variable, and the pattern label it matched, and never quotes
 its value. It passes the
 `make_targets.gate_runner_var` variable (`RALPH=1` in keel) last, so a `[write]`
@@ -85,7 +88,7 @@ readable tree-identity labels `(HEAD commit)` and `(HEAD branch)`.
 `refused` is the reason when the runner did not run make, and `null`
 otherwise. Exit 0 when the target passed and changed nothing, 1 when it was red,
 timed out, changed the tree, leaked a process or left one holding its output, 2 when it was refused or the name was unsafe, 14
-when `make_targets.gate_timeout_seconds` is not a whole number from 1 to 604800
+when a `PY` the caller supplied or exported is not a usable Python (the refusal is in `refused`), 14 also when `make_targets.gate_timeout_seconds` is not a whole number from 1 to 604800
 or `make_targets.gate_stop_grace_seconds` not one from 1 to 3600, and 130 when it was interrupted.
 A `make_targets.gate_vars` value present in the caller's environment and not
 given as `--make-arg` is forwarded on make's command line under the same

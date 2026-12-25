@@ -10,7 +10,7 @@ tags: [tool, refactor, gate, apply, rollback]
 summary: Recover interrupted refactors, then journal one bounded spec and commit it after a green gate; retain failed restores for replay.
 id: tool-apply-refactor
 created: 2026-07-07
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 tool_command: python3 scripts/apply_refactor.py --spec - --root . --gate verify --json
@@ -25,7 +25,9 @@ tool_effect: writes
 
 ## Purpose
 The refactor loop's **hands + safety net**. Given a JSON edit spec on stdin it
-validates each edit before writing (each `find` must match its file exactly once).
+validates each edit before writing (each `find` must match its file exactly once,
+counting matches that overlap, and an empty `find` is refused). A spec whose
+edits a file already holds is refused, so applying it twice leaves one edit.
 It recovers pending originals under an exclusive nonblocking lock before reading
 stdin or a spec file, then plans and applies that proposal in the same run.
 The required `refactor.journal_path` names an ignored, untracked journal
@@ -61,12 +63,23 @@ unlinks only the configured journal and leaves every target untouched. Without
 `--yes`, discard refuses before creating artifacts. These modes and `--dry-run`
 are mutually exclusive. Both agents keep their existing argument sets.
 
+Command-line parsing, root, timeout and journal-confirmation refusals with
+`--json` carry `applied: false` and empty `recovered` paths before the journal
+check. This means this invocation applied nothing; it does not judge an earlier
+journal. Refusals after the startup journal check that leave no edit in the
+tree also carry `applied: false` and `recovered` paths. Ordinary refusals skip
+the chunk and log the error in both brains. Lock and journal conflicts stop for inspection or retry first. Only
+`RollbackError` or an unexplained missing verdict raises the unrestored warning.
+A refusal before that check (an unreadable config, an empty gate), a lock or
+journal conflict, and incomplete replay or restoration omit the verdict,
+because an earlier run's edit may still be in the tree.
+
 ## When to use
 - To apply one proposed, bounded refactor with a durable journal and restoration
   on red; inspect any restore failure before another run.
 - NOT to decide *which* edit to make (that is the agent's model step) and NOT to
   gate without editing (that is `run_make_target`).
-- NOT for editing a check, a test, the Makefile, config, an ADR or an AGENT.md:
+- NOT for editing a check, a test, the Makefile, config, an ADR or an AGENTS.md:
   those are refused; propose the change to their owner instead (R-AGT-33).
 - NOT for creating a file, or editing one git does not track (git's own state,
   `.venv`, `node_modules`, an ignored file): those are refused; a person adds a

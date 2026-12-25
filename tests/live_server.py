@@ -1,11 +1,12 @@
 """
 title: Live-server harness — the REST app as a real process on a loopback socket, and an MCP server over its real stdio
-summary: Starts the REST transport under uvicorn as its own process group on a loopback port the OS picks, waits on a readiness probe within config/project.json `e2e.server.ready_timeout_s`, drives it over HTTP with the stdlib and no proxy, and kills the whole group in a `finally` - after a startup that never became ready and after a scenario that raised too - and, while the server lives, on a SIGTERM or SIGHUP to the runner before re-raising it, since neither unwinds to that `finally`. It walks the routes the app serves in a child (`rest_routes`), as the installed FastAPI flattens them, for the end-to-end gate. Also runs one JSON-RPC exchange with an MCP server over its stdio within `e2e.list_timeout_s`. Every value comes from the `e2e` block, read by key and refused by its dotted name when missing or mistyped; the port alone comes from the OS. Every child starts through scripts/child_env.py build_child_env. It writes nothing into the tree: the server's log goes to an anonymous temporary file.
+summary: Starts the REST transport under uvicorn as its own process group on a loopback port the OS picks, waits on a readiness probe within config/project.json `e2e.server.ready_timeout_s`, drives it over HTTP with the stdlib and no proxy, and kills the whole group in a `finally` - after a startup that never became ready and after a scenario that raised too - and, while the server lives, on a SIGTERM or SIGHUP to the runner before re-raising it, since neither unwinds to that `finally`. On POSIX the child watches a pipe whose only write end stays in the harness process, so runner death before or after watcher startup stops the server even when its launching thread has ended; other children inherit no write end. A stdlib-only launcher preserves python -m uvicorn module search and import state. It walks the routes an app serves in a child (`rest_routes`, and `app_routes` for an app `e2e.apps` declares, read by `load_apps_config`, through the walker of its `kind`, the one function that names a web framework), as the installed FastAPI flattens them, marking the documentation routes FastAPI itself added, for the end-to-end gate. Also runs one JSON-RPC exchange with an MCP server over its stdio within `e2e.list_timeout_s`. Every value comes from the `e2e` block, read by key and refused by its dotted name when missing or mistyped; the port alone comes from the OS. Every child starts through scripts/child_env.py build_child_env. It writes nothing into the tree: the server's log goes to an anonymous temporary file.
 """
 
 import ipaddress
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -25,12 +26,16 @@ if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
 import config_loader  # noqa: E402
+import git_tree  # noqa: E402
 from scripts.child_env import build_child_env  # noqa: E402
 
 __all__ = [
+    "APP_KINDS",
     "LiveServerError",
     "free_port",
     "live_server",
+    "app_routes",
+    "load_apps_config",
     "load_e2e_config",
     "load_mcp_config",
     "load_server_config",
@@ -42,6 +47,7 @@ __all__ = [
 _MANIFEST = os.path.join("config", "project.json")
 _BLOCK = "e2e"
 _SERVER = "server"
+_APPS = "apps"
 _REST = "rest"
 # The server keys and the type each must hold. A bool is an int to isinstance,
 # so numbers are checked with _is_number, which refuses it.
@@ -57,6 +63,8 @@ _SERVER_NUMBERS = (
 _LOG_TAIL_LINES = 40
 _OK = 200
 _JSON = "application/json"
+# How the child `app_routes` starts receives a boolean on its command line.
+_FLAG = {False: "no", True: "yes"}
 
 
 class LiveServerError(Exception):
@@ -113,6 +121,75 @@ def load_server_config(root):
             "%s: `%s.probe_path` must start with /" % (_MANIFEST, where)
         )
     return dict(server)
+
+
+# The keys of one `e2e.apps` entry; `kind` names the deriver (APP_KINDS).
+_APP_KEYS = ("app", "dir", "factory", "kind")
+_APP_IMPORT = re.compile(r"^[A-Za-z_][\w.]*:[A-Za-z_][\w.]*$")
+
+
+def load_apps_config(root):
+    """`e2e.apps`: {name: {"dir", "app", "factory", "kind"}} with every entry
+    checked; an error names the dotted key. An app is a name, the directory its
+    module is imported from (relative to *root*), the `module:attribute` that
+    names it, whether that attribute is a factory the gate calls to get the app,
+    and the `kind` of deriver that reads its routes (one of APP_KINDS)."""
+    try:
+        manifest = config_loader.read(str(root))
+        got = config_loader.resolve(
+            manifest, config_loader.rows((_BLOCK, _APPS)), _MANIFEST, environ={}
+        )
+    except config_loader.ConfigError as exc:
+        raise LiveServerError("; ".join(exc.lines)) from exc
+    apps = got[(_BLOCK, _APPS)]
+    where = "%s.%s" % (_BLOCK, _APPS)
+    for name, entry in apps.items():
+        key = "%s.%s" % (where, name)
+        if not name or any(c.isspace() for c in name):
+            raise LiveServerError(
+                "%s: `%s` is an app name with no whitespace and not empty, as the "
+                "first word of its endpoint ids" % (_MANIFEST, key)
+            )
+        if not isinstance(entry, dict):
+            raise LiveServerError("%s: `%s` must be an object" % (_MANIFEST, key))
+        for extra in sorted(set(entry) - set(_APP_KEYS)):
+            raise LiveServerError(
+                "%s: `%s.%s` is not a key of an app (%s)"
+                % (_MANIFEST, key, extra, ", ".join(_APP_KEYS))
+            )
+        directory = entry.get("dir")
+        if (
+            not isinstance(directory, str)
+            or not directory
+            or os.path.isabs(directory)
+            or ".." in directory.split("/")
+        ):
+            raise LiveServerError(
+                "%s: `%s.dir` must be a relative path below the project root, "
+                "with no `..`" % (_MANIFEST, key)
+            )
+        try:
+            git_tree.confined_path(str(root), directory)
+        except git_tree.PathEscape:
+            raise LiveServerError(
+                "%s: `%s.dir` must be a relative path below the project root, "
+                "with no `..`; %r resolves outside the project root"
+                % (_MANIFEST, key, directory)
+            ) from None
+        if not isinstance(entry.get("app"), str) or not _APP_IMPORT.match(entry["app"]):
+            raise LiveServerError(
+                "%s: `%s.app` must be `module:attribute`" % (_MANIFEST, key)
+            )
+        if not isinstance(entry.get("factory"), bool):
+            raise LiveServerError(
+                "%s: `%s.factory` must be a boolean" % (_MANIFEST, key)
+            )
+        if entry.get("kind") not in APP_KINDS:
+            raise LiveServerError(
+                "%s: `%s.kind` must be one of %s, not %r"
+                % (_MANIFEST, key, ", ".join(APP_KINDS), entry.get("kind"))
+            )
+    return {name: dict(entry) for name, entry in apps.items()}
 
 
 def load_mcp_config(root):
@@ -212,6 +289,26 @@ def _stop_group(proc, stop_timeout_s):
 _UNWINDLESS = tuple(
     getattr(signal, name) for name in ("SIGTERM", "SIGHUP") if hasattr(signal, name)
 )
+
+
+# Stdin source avoids importing this harness in the server. These modules are already
+# present under `python -m`; the watcher imports signal only after EOF, when
+# the server must end, so app imports see the normal module search and cache.
+_SERVER_LAUNCHER = """
+import _thread, os, runpy, sys
+fd = int(sys.argv.pop(1))
+os.set_inheritable(fd, False)
+def watch_parent():
+    try:
+        os.read(fd, 1)
+    finally:
+        os.close(fd)
+        import signal
+        os.killpg(os.getpgrp(), signal.SIGKILL)
+_thread.start_new_thread(watch_parent, ())
+sys.path[0] = os.getcwd()
+runpy._run_module_as_main("uvicorn")
+"""
 
 
 @contextmanager
@@ -323,8 +420,7 @@ def live_server(
     base_url = "http://%s:%d" % (_url_host(host), port)
     cmd = [
         sys.executable,
-        "-m",
-        "uvicorn",
+        "-",
         app,
         "--app-dir",
         str(rest_dir_path),
@@ -333,39 +429,88 @@ def live_server(
         "--port",
         str(port),
     ]
-    with tempfile.TemporaryFile() as log:
-        proc = subprocess.Popen(
-            cmd,
-            cwd=str(root),
-            env=build_child_env(root=str(root)),
-            stdin=subprocess.DEVNULL,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
+    # Only this process holds the write end. Every server receives just its
+    # own read end, so a second server cannot keep an orphaned first one alive.
+    with tempfile.TemporaryFile() as launcher, tempfile.TemporaryFile() as log:
+        # Python 3.14 imports linecache for -c, but neither a module nor
+        # stdin source does; stdin preserves the app's initial import cache.
+        launcher.write(_SERVER_LAUNCHER.encode("utf-8"))
+        launcher.seek(0)
+        parent_read, parent_write = os.pipe()
         try:
-            with _stopped_on_termination(proc, config["stop_timeout_s"]):
-                if on_start is not None:
-                    on_start({"pid": proc.pid, "port": port})
-                _wait_ready(proc, log, base_url + probe_path, config, ready_timeout_s)
-                yield _Handle(base_url, proc.pid, port, config["request_timeout_s"])
+            try:
+                proc = subprocess.Popen(
+                    cmd[:2] + [str(parent_read)] + cmd[2:],
+                    cwd=str(root),
+                    env=build_child_env(root=str(root)),
+                    stdin=launcher,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                    close_fds=True,
+                    pass_fds=(parent_read,),
+                )
+            finally:
+                os.close(parent_read)
+            try:
+                with _stopped_on_termination(proc, config["stop_timeout_s"]):
+                    if on_start is not None:
+                        on_start({"pid": proc.pid, "port": port})
+                    _wait_ready(
+                        proc, log, base_url + probe_path, config, ready_timeout_s
+                    )
+                    yield _Handle(base_url, proc.pid, port, config["request_timeout_s"])
+            finally:
+                _stop_group(proc, config["stop_timeout_s"])
         finally:
-            _stop_group(proc, config["stop_timeout_s"])
+            os.close(parent_write)
 
 
 def _load_app(rest_dir_path, app):
     """The object *app* (`module:attribute`) names, imported with
     *rest_dir_path* first on sys.path, as uvicorn's `--app-dir` does."""
-    import importlib
+    import importlib.util
 
     module_name, _, attribute = app.partition(":")
     if not module_name or not attribute:
         raise LiveServerError("app %r is not `module:attribute`" % app)
     sys.path.insert(0, str(rest_dir_path))
+    # find_spec does not execute the named module, but imports its parents:
+    # validate each parent before looking up a child that could import it.
+    parts = module_name.split(".")
+    for length in range(1, len(parts) + 1):
+        name = ".".join(parts[:length])
+        spec = importlib.util.find_spec(name)
+        if spec is None:
+            raise ModuleNotFoundError("No module named %r" % name)
+        _require_under(spec, rest_dir_path, name)
     target = importlib.import_module(module_name)
     for part in attribute.split("."):
         target = getattr(target, part)
     return target
+
+
+def _require_under(spec, directory, name):
+    """Refuse a module spec that does not lie under *directory*: one named like a
+    module the process imported before (`json`, a package of the framework)
+    resolves to that module, not the app's file, and the walk would judge the
+    wrong thing."""
+    base = os.path.realpath(str(directory))
+    found = (
+        [spec.origin] if spec.origin else list(spec.submodule_search_locations or [])
+    )
+    if found and all(
+        os.path.realpath(path) == base
+        or os.path.realpath(path).startswith(base.rstrip(os.sep) + os.sep)
+        for path in found
+    ):
+        return
+    raise LiveServerError(
+        "the module %r the app names resolved to %s, which is not under %s: "
+        "use a module inside that directory; if its name clashes with a module "
+        "already imported, rename the app's module"
+        % (name, found[0] if found else "no file", directory)
+    )
 
 
 def _where(endpoint):
@@ -376,45 +521,90 @@ def _where(endpoint):
     return "%s:%d" % (os.path.relpath(code.co_filename), code.co_firstlineno)
 
 
-def _walk_routes(rest_dir_path, app):
-    """{"docs": [...], "routes": [...]}: every route the app serves, as the
-    installed FastAPI flattens its included routers, with the effective
-    `include_in_schema` of each. Runs in the child `rest_routes` starts."""
-    from fastapi import routing
+# What a route the framework adds to serve the API's own documentation is:
+# FastAPI registers each as a Starlette route whose endpoint is a closure made
+# inside its own `FastAPI.setup`. The app's `docs_url` and `openapi_url` are
+# not evidence of that: `FastAPI(openapi_url=None)` serves none of them and
+# keeps a default `docs_url`, so a project route at that path would pass.
+_FRAMEWORK_MODULE = "fastapi.applications"
+_FRAMEWORK_QUALNAME = "FastAPI.setup.<locals>."
 
-    served = _load_app(rest_dir_path, app)
-    # FastAPI that resolves included routers lazily keeps them as one entry in
-    # app.routes and exposes iter_route_contexts to flatten them; an older one
-    # copies each route into app.routes, which is flat already.
-    flatten = getattr(routing, "iter_route_contexts", None)
-    leaves = list(flatten(served.routes)) if flatten else list(served.routes)
-    routes = []
-    for leaf in leaves:
-        original = getattr(leaf, "original_route", leaf)
-        kind = type(original)
-        in_schema = getattr(leaf, "include_in_schema", None)
-        routes.append(
-            {
-                "type": "%s.%s" % (kind.__module__, kind.__qualname__),
-                "api": isinstance(original, routing.APIRoute),
-                "path": getattr(leaf, "path", None),
-                "in_schema": in_schema if isinstance(in_schema, bool) else None,
-                "where": _where(getattr(leaf, "endpoint", None)),
-            }
+
+def _is_framework_docs(endpoint):
+    return getattr(endpoint, "__module__", None) == _FRAMEWORK_MODULE and str(
+        getattr(endpoint, "__qualname__", "")
+    ).startswith(_FRAMEWORK_QUALNAME)
+
+
+def _walk_fastapi_openapi(app_dir_path, app, *, factory=False, document=False):
+    """The one place that names a web framework: {"routes": [...]} (and, with
+    *document*, {"document": the app's OpenAPI document}): every route the app
+    serves, as the installed FastAPI flattens its included routers, with the
+    effective `include_in_schema` of each and whether the framework itself added
+    it for the API's documentation. With *factory* the app is what calling the
+    named attribute returns. Runs in the child `app_routes` starts, as the
+    walker of the `fastapi-openapi` kind."""
+    from fastapi import routing
+    from fastapi.testclient import TestClient
+
+    served = _load_app(app_dir_path, app)
+    if factory:
+        served = served()
+    # The client's context enters ASGI lifespan, as uvicorn does for scenarios;
+    # both inventories must see startup registrations before shutdown runs.
+    with TestClient(served):
+        # FastAPI that resolves included routers lazily keeps them as one entry in
+        # app.routes and exposes iter_route_contexts to flatten them; an older one
+        # copies each route into app.routes, which is flat already.
+        flatten = getattr(routing, "iter_route_contexts", None)
+        leaves = list(flatten(served.routes)) if flatten else list(served.routes)
+        routes = []
+        for leaf in leaves:
+            original = getattr(leaf, "original_route", leaf)
+            kind = type(original)
+            in_schema = getattr(leaf, "include_in_schema", None)
+            routes.append(
+                {
+                    "type": "%s.%s" % (kind.__module__, kind.__qualname__),
+                    "api": isinstance(original, routing.APIRoute),
+                    "methods": sorted(getattr(original, "methods", None) or [])
+                    if isinstance(original, routing.APIRoute)
+                    else [],
+                    "path": getattr(leaf, "path_format", None)
+                    or getattr(leaf, "path", None),
+                    "in_schema": in_schema if isinstance(in_schema, bool) else None,
+                    "framework_docs": _is_framework_docs(
+                        getattr(leaf, "endpoint", None)
+                    ),
+                    "where": _where(getattr(leaf, "endpoint", None)),
+                }
+            )
+        record = {"routes": routes}
+        if document:
+            record["document"] = served.openapi()
+    return record
+
+
+# The route walkers by `e2e.apps.<app>.kind`, a closed vocabulary: the REST
+# transport keeps its own route export behind `e2e.openapi_exporter` the same
+# way, so a second web framework is one more walker here and one more deriver
+# in tests/integration/test_e2e_coverage.py, and no other line names it.
+_WALKERS = {"fastapi-openapi": _walk_fastapi_openapi}
+APP_KINDS = tuple(sorted(_WALKERS))
+# The kind of the REST transport's app: api/rest_fastapi serves it.
+_REST_KIND = "fastapi-openapi"
+
+
+def _walk_routes(kind, app_dir_path, app, *, factory=False, document=False):
+    """The record of the walker of *kind*; an unknown kind is a LiveServerError
+    naming the kinds there are."""
+    walker = _WALKERS.get(kind)
+    if walker is None:
+        raise LiveServerError(
+            "no route walker for the app kind %r; the kinds are %s"
+            % (kind, ", ".join(APP_KINDS))
         )
-    # The routes the framework adds to serve the API's own documentation,
-    # read from the app's settings so a project that renames or drops one is
-    # judged by what it serves.
-    docs = [
-        getattr(served, name, None)
-        for name in (
-            "openapi_url",
-            "docs_url",
-            "redoc_url",
-            "swagger_ui_oauth2_redirect_url",
-        )
-    ]
-    return {"docs": sorted(d for d in docs if isinstance(d, str)), "routes": routes}
+    return walker(app_dir_path, app, factory=factory, document=document)
 
 
 def rest_routes(root, rest_dir_path, timeout_s, app=None):
@@ -422,9 +612,26 @@ def rest_routes(root, rest_dir_path, timeout_s, app=None):
     importing the app touches neither this process's modules nor its sys.path.
     *app* defaults to `e2e.server.app`, the object the scenario server loads."""
     app = load_server_config(root)["app"] if app is None else app
+    return app_routes(root, rest_dir_path, app, timeout_s, kind=_REST_KIND)
+
+
+def app_routes(
+    root, app_dir_path, app, timeout_s, *, kind, factory=False, document=False
+):
+    """The `_walk_routes` record of the app `module:attribute` names, imported
+    from *app_dir_path*, built in a child process by the walker of *kind*.
+    *factory* and *document* are `_walk_routes`'s."""
     try:
         proc = subprocess.run(
-            [sys.executable, os.path.abspath(__file__), str(rest_dir_path), app],
+            [
+                sys.executable,
+                os.path.abspath(__file__),
+                str(app_dir_path),
+                app,
+                kind,
+                _FLAG[factory],
+                _FLAG[document],
+            ],
             cwd=str(root),
             env=build_child_env(root=str(root)),
             stdin=subprocess.DEVNULL,
@@ -499,5 +706,17 @@ def mcp_exchange(root, path, messages, timeout_s, extra_env=None):
 
 
 if __name__ == "__main__":
-    # The child `rest_routes` starts: argv is the REST directory and the app.
-    sys.stdout.write(json.dumps(_walk_routes(sys.argv[1], sys.argv[2])) + "\n")
+    # The child `app_routes` starts: argv is the app directory, the app, its
+    # kind, and the factory and document flags.
+    sys.stdout.write(
+        json.dumps(
+            _walk_routes(
+                sys.argv[3],
+                sys.argv[1],
+                sys.argv[2],
+                factory=sys.argv[4] == _FLAG[True],
+                document=sys.argv[5] == _FLAG[True],
+            )
+        )
+        + "\n"
+    )

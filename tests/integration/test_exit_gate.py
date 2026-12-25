@@ -2,7 +2,7 @@
 title: Integration — a process ends only through the exit helper, and the exit-code table is the enum
 kind: tests
 layer: n/a
-summary: Three tree-wide gates over every Python file tests/source_tree.py `python_files` lists, and the first over every shell script too (the walk `check_structure.walk` uses), read from the syntax tree. The first fails an exit written anywhere but scripts/exit_codes.py (`sys.exit`, `os._exit` except as a call inside the child branch of a fork, any `.exit(...)` attribute such as argparse's, `raise SystemExit`, a SystemExit subclass, the builtins `exit` and `quit`, each of those as an attribute of `builtins` or `__builtins__`, and an import that renames any of them), an entry block that hands `finish` nothing while its module imports the helper, or that calls a function of its module and drops the value it returns (an expression statement or assignment of the result of a status-returning function, in a module that binds the helper, to a name `finish` is never handed directly (a result copied to a second name before `finish` is a drop, so the entry line is `finish(main())`), including annotated, unpacked, chained, attribute, subscript and augmented-assignment targets; binding an ordinary value counts as use), a return scripts/exit_code_table.py `read_script` cannot follow to an ExitCode member (a returned name bound by anything but a plain assignment included), a `report` or `fail` call missing one of its three message parts or holding a blank literal one, or handed a code that is not a failure member, a `passthrough` handed the script's own status (the entry function's result, directly or through a name, an int literal, a member, or a function of the module whose every return is one of those, also under a sign, in an arithmetic or `and`/`or` of them, or through a builtin such as `int`), an entry line `finish(passthrough(...))`, and an import of the helper under a second name. The second fails an ExitCode member the generated table in the limits guide does not name and a table row no member backs (scripts/exit_code_table.py `table_findings`). The third fails a `fail` or `finish` call outside the entry block of a module another project module imports (an import from tests/ does not count, and scripts/exit_codes.py is the helper), because a shared module raises or returns and only an entry point ends the process; `passthrough` is no ending, it marks a status and returns it. config/project.json `import_layers.may_end_the_process` names a module that may, with a non-blank reason, and an entry naming no such module is a finding. A walk that finds no Python file, or no entry block, is a failure, never a pass. `os._exit` is accepted only as a call inside the child branch of a fork: in the body of `if pid == 0:`, `if 0 == pid:` or `if not pid:`, or in the non-empty `else` of `if pid:`, `if pid != 0:`, `if 0 != pid:`, `if pid > 0:` or `if 0 < pid:`, in the same function (or module body) as an earlier assignment of `os.fork()`, `os.forkpty()` or `pty.fork()` to `pid` (the first name of a pair), with `pid` bound nowhere else there or in anything nested in it (a nested def with its own local or parameter named `pid` is refused on purpose), and `os` (`pty`) a name whose every binding is a plain `import os`, `import os as X` or `import os.sub` made in the module's own scope, in a module with no star import; the early-return form, the parent branch, a fork in another function, a `pid` bound twice, an `os._exit` in a nested def, lambda, class or helper, an `import os` made only inside a def or class, a bare reference, `from os import _exit` and every other exit form stay findings, and the argument of `os._exit` is not judged. It cannot see a bound status overwritten before `finish` reads the name; the assignment scan is not flow-sensitive. It does not judge whether a message part is useful, and it cannot see an exit reached through `getattr`, `os.abort`, `os.kill`, an uncaught exception, argparse's own `--help` and usage exits, a `python -c` line in a makefile, or a status dropped by another callable (`asyncio.run(main())`); and it does not check a `passthrough` over a helper that returns another process's status (scripts/run_app.py `_app_status`), which passes by design, nor one over a function some of whose returns are the script's own literals and others a tool's status. The first also reads every file scripts/shell_gate.py `classify` calls a shell script (with no repository yet, every one the structure walk reaches), less scripts/exit_codes.sh itself: a script must source that helper by a path ending in `/exit_codes.sh` and end through it, as `exit "$EXIT_<NAME>"`, `exit_fail "$EXIT_<NAME>" WHAT ON NEXT` with a member other than SUCCESS and no blank part, or `exit_passthrough "$?"` for a wrapped tool's status, or of a name assigned as `name=$?` and otherwise only read as `$name` or `${name}` outside comments and quoted here-document bodies (any other occurrence, `let`, `(( ))`, `${name:=...}`, `printf -v`, `read`, `mapfile`, `for`, a word that only names it, is a finding at its own line), never a number or a member; a bare `exit 3`, `exit $?` or `exit` is a finding at its file and line, in a subshell, `$(...)`, backquotes or a process substitution `<(...)` or `>(...)` too, inside double quotes or a `${...}` as well (a quoted `}` closes no `${...}`), and so is a status the script renames: an `exit_passthrough` or `return` of anything else (`$((...))`, a positional, a name never assigned), and a `return` of a number or of nothing. A command name with no expansion has its quotes and backslashes removed and a `$'...'` decoded as bash decodes it, so `"exit"`, `\\exit`, `$'exit'`, `command exit` and `builtin exit` are `exit`; a command named by an expansion (`$x 3`, `"$cmd" 3`) and an `eval` are findings where the command could end the script (not inside `$(...)`, backquotes, a process substitution or `( ... )`, nor before a single `|` or `&`), because the gate cannot judge them; and an ending that needs the helper on a line before the one that sources it is a finding. Comments, quoted words, here-document bodies and a `case` subject or pattern are not commands, inside `$(...)` too, while a command in a clause body is judged; a file it cannot read to its end, such as one with an open quote or nested past `_SH_MAX_DEPTH` levels, is a finding, and a CRLF line end is the file's one finding, naming the carriage return. No shell script is a finding unless config/project.json `shell.no_scripts` gives the reason or `shell.enabled` (the copier answer `shell`) is false; every other finding holds whatever `shell.enabled` says, because it switches the shell tools only. It cannot see `set -e`, `trap`, `exec`, `kill`, an `sh -c` string, a pathname or brace expansion in a command name, or a script that falls off its end after some other ending. The first and third hand their findings to scripts/expiring_tier.py as the checks `exit-helper` and `exit-shared-module`: in the template repository, which holds copier.yml, every finding is red; in a generated project a finding its `expiring_tier.baseline` records warns until `expiring_tier.expires`, and any other is red. The first's held-status findings are the exception: they go as `exit-held-status`, which scripts/expiring_tier_data.py `WARN_ONLY` lists, and warn and never fail, in the template too, because the rule still flags ordinary scripts. Catching SystemExit is not an exit and is not a finding: the exception itself, or a tuple holding it, as the type of an `except` clause or an argument of pytest's `raises`; anywhere deeper in those expressions, and in a `raises` that is not pytest's, it is one. Not a check_* letter: the letters A to Z are taken.
+summary: Tree-wide gates over every Python file tests/source_tree.py `python_files` lists, and the first over every shell script too (the walk `check_structure.walk` uses), read from the syntax tree. The first fails an exit written anywhere but scripts/exit_codes.py (`sys.exit`, `os._exit` except as a call inside the child branch of a fork, any `.exit(...)` attribute such as argparse's, `raise SystemExit`, a SystemExit subclass, the builtins `exit` and `quit`, each of those as an attribute of `builtins` or `__builtins__`, and an import that renames any of them), an entry block that hands `finish` nothing while its module imports the helper, or that calls a function of its module and drops the value it returns (an expression statement or assignment of the result of a status-returning function, in a module that binds the helper, to a name `finish` is never handed directly (a result copied to a second name before `finish` is a drop, so the entry line is `finish(main())`), including annotated, unpacked, chained, attribute, subscript and augmented-assignment targets; binding an ordinary value counts as use), a return scripts/exit_code_table.py `read_script` cannot follow to an ExitCode member (a returned name bound by anything but a plain assignment included), a `report` or `fail` call missing one of its three message parts or holding a blank literal one, or handed a code that is not a failure member, a `passthrough` handed the script's own status (the entry function's result, directly or through a name, an int literal, a member, or a function of the module with any such return, including a mix with tool statuses, also under a sign, in an arithmetic or `and`/`or` of them, or through a builtin such as `int`), an entry line `finish(passthrough(...))`, and an import of the helper under a second name. The second fails an ExitCode member the generated table in the limits guide does not name and a table row no member backs (scripts/exit_code_table.py `table_findings`). The third fails a `fail` or `finish` call outside the entry block of a module another project module imports (an import from tests/ does not count, and scripts/exit_codes.py is the helper), because a shared module raises or returns and only an entry point ends the process; `passthrough` is no ending, it marks a status and returns it. config/project.json `import_layers.may_end_the_process` names a module that may, with a non-blank reason, and an entry naming no such module is a finding. A walk that finds no Python file, or no entry block, is a failure, never a pass. `os._exit` is accepted only as a call inside the child branch of a fork: in the body of `if pid == 0:`, `if 0 == pid:` or `if not pid:`, or in the non-empty `else` of `if pid:`, `if pid != 0:`, `if 0 != pid:`, `if pid > 0:` or `if 0 < pid:`, in the same function (or module body) as an earlier assignment of `os.fork()`, `os.forkpty()` or `pty.fork()` to `pid` (the first name of a pair), with `pid` bound nowhere else there or in anything nested in it (a nested def with its own local or parameter named `pid` is refused on purpose), and `os` (`pty`) a name whose every binding is a plain `import os`, `import os as X` or `import os.sub` made in the module's own scope, in a module with no star import; the early-return form, the parent branch, a fork in another function, a `pid` bound twice, an `os._exit` in a nested def, lambda, class or helper, an `import os` made only inside a def or class, a bare reference, `from os import _exit` and every other exit form stay findings, and the argument of `os._exit` is not judged. It cannot see a bound status overwritten before `finish` reads the name; the assignment scan is not flow-sensitive. It refuses os.abort, os.kill/os.killpg targeting literal 0 or an imported os.getpid()/os.getpgrp() call (the replay exception accepts only os.kill(os.getpid(), ...), with a parameter without a default of the enclosing function or the target of an enclosing for loop whose iterable contains no integer literal or imported named signal; under tests/ the same process target also accepts an imported named signal other than SIGKILL; no group target is excused), getattr on os/sys/builtins with a literal exit name, and explicit parser.exit/parser.error calls on directly constructed parsers or their local subclasses. Standard ArgumentParser usage exits are accepted only while ExitCode.USAGE is 2; --help exits 0. Uncaught exceptions remain unseen: static syntax cannot decide whether arbitrary execution raises or whether a caller catches it. Dynamic getattr names, computed signal targets, parser receivers returned by factories or stored in attributes, .error() on a parser received as a parameter or self.error() in a subclass, modified argparse internals, a python -c string in a makefile, and statuses dropped through another callable (asyncio.run(main())) also remain unseen. A passthrough over a local function follows every return, plain assignment and conditional; a script-chosen integer on any path is refused, while helpers whose returns all read tool statuses pass. The first also reads every file scripts/shell_gate.py `classify` calls a shell script (with no repository yet, every one the structure walk reaches), less scripts/exit_codes.sh itself: a script must source that helper by a path ending in `/exit_codes.sh` and end through it, as `exit "$EXIT_<NAME>"`, `exit_fail "$EXIT_<NAME>" WHAT ON NEXT` with a member other than OK and no blank part, or `exit_passthrough "$?"` for a wrapped tool's status, or of a name assigned as `name=$?` and otherwise only read as `$name` or `${name}` outside comments and quoted here-document bodies (any other occurrence, `let`, `(( ))`, `${name:=...}`, `printf -v`, `read`, `mapfile`, `for`, a word that only names it, is a finding at its own line), never a number or a member; a bare `exit 3`, `exit $?` or `exit` is a finding at its file and line, in a subshell, `$(...)`, backquotes or a process substitution `<(...)` or `>(...)` too, inside double quotes or a `${...}` as well (a quoted `}` closes no `${...}`), and so is a status the script renames: an `exit_passthrough` or `return` of anything else (`$((...))`, a positional, a name never assigned), and a `return` of a number or of nothing. A command name with no expansion has its quotes and backslashes removed and a `$'...'` decoded as bash decodes it, so `"exit"`, `\\exit`, `$'exit'`, `command exit` and `builtin exit` are `exit`; a command named by an expansion (`$x 3`, `"$cmd" 3`) and an `eval` are findings where the command could end the script (not inside `$(...)`, backquotes, a process substitution or `( ... )`, nor before a single `|` or `&`), because the gate cannot judge them; and an ending that needs the helper on a line before the one that sources it is a finding. Comments, quoted words, here-document bodies and a `case` subject or pattern are not commands, inside `$(...)` too, while a command in a clause body is judged; a file it cannot read to its end, such as one with an open quote or nested past `_SH_MAX_DEPTH` levels, is a finding, and a CRLF line end is the file's one finding, naming the carriage return. No shell script is a finding unless config/project.json `shell.no_scripts` gives the reason or `shell.enabled` (the copier answer `shell`) is false; every other finding holds whatever `shell.enabled` says, because it switches the shell tools only. It cannot see `set -e`, `trap`, `exec`, `kill`, an `sh -c` string, a pathname or brace expansion in a command name, or a script that falls off its end after some other ending. The first and third hand their findings to scripts/expiring_tier.py as the checks `exit-helper` and `exit-shared-module`: in the template repository, which holds copier.yml, every finding is red; in a generated project a finding its `expiring_tier.baseline` records warns until `expiring_tier.expires`, and any other is red. The first's held-status findings are the exception: they go as `exit-held-status`, which scripts/expiring_tier_data.py `WARN_ONLY` lists, and warn and never fail, in the template too, because the rule still flags ordinary scripts. Catching SystemExit is not an exit and is not a finding: the exception itself, or a tuple holding it, as the type of an `except` clause or an argument of pytest's `raises`; anywhere deeper in those expressions, and in a `raises` that is not pytest's, it is one. In the template checkout only (copier.yml present), the hand-written Script/When table is compared in both directions with non-test Python entry scripts from that same walk; missing, stale or duplicate script rows fail. Not a check_* letter: the letters A to Z are taken.
 """
 
 import ast
@@ -30,7 +30,6 @@ import config_loader  # noqa: E402
 import exit_code_table as et  # noqa: E402
 import expiring_tier  # noqa: E402
 import git_tree  # noqa: E402
-import playbook_lock as pl  # noqa: E402
 import shell_gate  # noqa: E402
 
 import hermetic_git  # noqa: E402
@@ -49,7 +48,7 @@ _EXIT_EXCEPTION = "SystemExit"
 # otherwise recognise at its call.
 _EXIT_IMPORTS = {
     "sys": ("exit",),
-    "os": ("_exit",),
+    "os": ("_exit", "abort"),
     "builtins": (*_EXIT_BUILTINS, _EXIT_EXCEPTION),
 }
 # The module whose attributes are the builtins, and the name every module
@@ -399,14 +398,147 @@ def _child_exit_calls(tree):
     return accepted
 
 
-def exit_form_findings(tree, relpath):
+def _exit_imports(tree: ast.AST) -> dict[str, str]:
+    """The spellings of exit-related modules and their imported symbols."""
+    names = {_BUILTINS_GLOBAL: _BUILTINS_MODULE, "getattr": "builtins.getattr"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                head = alias.name.split(".")[0]
+                if head in (*_EXIT_IMPORTS, "argparse", "signal"):
+                    names[alias.asname or head] = alias.name if alias.asname else head
+        elif (
+            isinstance(node, ast.ImportFrom)
+            and node.level == 0
+            and node.module is not None
+            and node.module in (*_EXIT_IMPORTS, "argparse", "signal")
+        ):
+            for alias in node.names:
+                names[alias.asname or alias.name] = node.module + "." + alias.name
+    return names
+
+
+def _exit_symbol(node: ast.AST, imports: dict[str, str]) -> str:
+    """The imported symbol *node* names, or an empty string."""
+    if isinstance(node, ast.Name):
+        return imports.get(node.id, "")
+    if isinstance(node, ast.Attribute):
+        base = _exit_symbol(node.value, imports)
+        return base + "." + node.attr if base else ""
+    return ""
+
+
+def _parser_names(tree: ast.AST, imports: dict[str, str]) -> tuple[set[str], set[str]]:
+    """Parser instance and constructor names, following local aliases and bases."""
+    nodes = list(ast.walk(tree))
+    constructors = {
+        name for name, symbol in imports.items() if symbol == "argparse.ArgumentParser"
+    }
+    parsers: set[str] = set()
+
+    def constructor(node: ast.AST) -> bool:
+        return _exit_symbol(node, imports) == "argparse.ArgumentParser" or (
+            isinstance(node, ast.Name) and node.id in constructors
+        )
+
+    while True:
+        before = len(constructors), len(parsers)
+        for node in nodes:
+            if isinstance(node, ast.ClassDef) and any(
+                constructor(base) for base in node.bases
+            ):
+                constructors.add(node.name)
+            elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+                value = node.value
+                if value is None:
+                    continue
+                targets = (
+                    node.targets if isinstance(node, ast.Assign) else [node.target]
+                )
+                names = {
+                    target.id for target in targets if isinstance(target, ast.Name)
+                }
+                if constructor(value):
+                    constructors.update(names)
+                elif (
+                    isinstance(value, ast.Call)
+                    and constructor(value.func)
+                    or isinstance(value, ast.Name)
+                    and value.id in parsers
+                ):
+                    parsers.update(names)
+        if before == (len(constructors), len(parsers)):
+            return parsers, constructors
+
+
+def _replays_a_signal(
+    call: ast.Call, tree: ast.AST, relpath: str, imports: dict[str, str]
+) -> bool:
+    """Whether os.kill(os.getpid(), ...) sends on a received signal: a
+    parameter without a default of the enclosing function, or the target of
+    an enclosing for loop whose iterable contains no literal signal. Under
+    tests/ only, an imported named signal other than SIGKILL is also accepted.
+    A process-group target is never accepted by this exception."""
+    if not (
+        len(call.args) >= 2
+        and _exit_symbol(call.func, imports) == "os.kill"
+        and isinstance(call.args[0], ast.Call)
+        and _exit_symbol(call.args[0].func, imports) == "os.getpid"
+    ):
+        return False
+    sent = call.args[1]
+    if isinstance(sent, ast.Name):
+        parents = {
+            child: parent
+            for parent in ast.walk(tree)
+            for child in ast.iter_child_nodes(parent)
+        }
+        node: ast.AST = call
+        while node in parents:
+            node = parents[node]
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                args = node.args
+                positional = [*args.posonlyargs, *args.args]
+                required = positional[: len(positional) - len(args.defaults)]
+                required.extend(
+                    arg
+                    for arg, default in zip(
+                        args.kwonlyargs, args.kw_defaults, strict=True
+                    )
+                    if default is None
+                )
+                if any(arg.arg == sent.id for arg in required):
+                    return True
+                break
+            if isinstance(node, ast.ClassDef):
+                break
+            if isinstance(node, ast.For) and _is_name(node.target, sent.id):
+                return not any(
+                    isinstance(value, ast.Constant)
+                    and isinstance(value.value, int)
+                    or _exit_symbol(value, imports).startswith("signal.SIG")
+                    for value in ast.walk(node.iter)
+                )
+    symbol = _exit_symbol(sent, imports)
+    return (
+        relpath.startswith("tests/")
+        and symbol.startswith("signal.SIG")
+        and symbol != "signal.SIGKILL"
+    )
+
+
+def exit_form_findings(
+    tree: ast.Module, relpath: str, usage_code: int | None = 2
+) -> list[str]:
     """Each place *tree* ends the process, or names the means to, without the
     helper: `relpath:line: what`."""
-    out = []
+    out: list[str] = []
     builtins_names = _builtins_names(tree)
     allowed = _caught_or_expected(tree, builtins_names) | _child_exit_calls(tree)
+    imports = _exit_imports(tree)
+    parsers, constructors = _parser_names(tree, imports)
 
-    def finding(node, what):
+    def finding(node: ast.stmt | ast.expr, what: str) -> None:
         out.append(
             "%s:%d: %s -- end the process through `finish(main())` (%s)"
             % (relpath, node.lineno, what, et.HELPER)
@@ -415,7 +547,57 @@ def exit_form_findings(tree, relpath):
     for node in ast.walk(tree):
         if id(node) in allowed:
             continue
-        if isinstance(node, ast.Attribute) and node.attr in _EXIT_ATTRIBUTES:
+        if isinstance(node, ast.Call):
+            symbol = _exit_symbol(node.func, imports)
+            if symbol == "builtins.getattr" and len(node.args) >= 2:
+                module = _exit_symbol(node.args[0], imports)
+                name = node.args[1]
+                if isinstance(name, ast.Constant) and name.value in _EXIT_IMPORTS.get(
+                    module, ()
+                ):
+                    finding(
+                        node, "`getattr(%s, %r)` names an exit" % (module, name.value)
+                    )
+            elif symbol in ("os.kill", "os.killpg") and node.args:
+                target = node.args[0]
+                if _is_zero(target) or (
+                    isinstance(target, ast.Call)
+                    and _exit_symbol(target.func, imports)
+                    in ("os.getpid", "os.getpgrp")
+                ):
+                    if _replays_a_signal(node, tree, relpath, imports):
+                        continue
+                    finding(node, "`%s` targets this process or its group" % symbol)
+            elif usage_code != 2 and (
+                symbol == "argparse.ArgumentParser"
+                or isinstance(node.func, ast.Name)
+                and node.func.id in constructors
+            ):
+                finding(
+                    node, "`ArgumentParser` uses exit 2, which is not ExitCode.USAGE"
+                )
+            elif (
+                isinstance(node.func, ast.Attribute)
+                and node.func.attr == "error"
+                and (
+                    isinstance(node.func.value, ast.Name)
+                    and node.func.value.id in parsers
+                    or isinstance(node.func.value, ast.Call)
+                    and (
+                        _exit_symbol(node.func.value.func, imports)
+                        == "argparse.ArgumentParser"
+                        or isinstance(node.func.value.func, ast.Name)
+                        and node.func.value.func.id in constructors
+                    )
+                )
+            ):
+                finding(node, "`parser.error` ends the process here")
+        if (
+            isinstance(node, ast.Attribute)
+            and _exit_symbol(node, imports) == "os.abort"
+        ):
+            finding(node, "`os.abort` ends the process here")
+        elif isinstance(node, ast.Attribute) and node.attr in _EXIT_ATTRIBUTES:
             finding(node, "`.%s` ends the process here" % node.attr)
         elif (
             isinstance(node, ast.Attribute)
@@ -613,7 +795,7 @@ def entry_findings(tree, relpath, quiet_names, *, exercises_helper=False):
 
 
 def _mirror_test(relpath):
-    """The unit test that mirrors the script at *relpath* (tests/AGENT.md)."""
+    """The unit test that mirrors the script at *relpath* (tests/AGENTS.md)."""
     directory, name = os.path.split(relpath)
     return "tests/unit/%s/test_%s" % (directory, name)
 
@@ -622,17 +804,18 @@ def helper_findings(root):
     """Every finding of the first gate over the tree at *root*, with the count
     of files walked and of entry blocks judged. Raises st.SourceTreeError when there
     is nothing to walk."""
-    files = st.judged_python_files(root)
+    files = st.python_files(root)
     if not files:
         raise st.SourceTreeError("%s: no Python file to judge -- zero items" % root)
     members = et.read_members(str(root))
     quiet = frozenset(m.name for m in members if m.value == 0)
     known = {m.name for m in members}
+    usage_code = next((m.value for m in members if m.name == "USAGE"), None)
     findings, entries = [], 0
     for relpath in files:
         tree = st.parse(root, relpath)
         if relpath != et.HELPER:
-            findings.extend(exit_form_findings(tree, relpath))
+            findings.extend(exit_form_findings(tree, relpath, usage_code))
         # The helper's mirror unit test calls it with bad arguments on purpose.
         exercises = relpath == _mirror_test(et.HELPER)
         if not exercises:
@@ -673,19 +856,15 @@ def library_findings(root):
     `import_layers.may_end_the_process` names a module that may, with its
     reason; an entry that names no shared module calling the helper is
     stale and a finding."""
-    files = st.judged_python_files(root)
+    files = st.python_files(root)
     if not files:
         raise st.SourceTreeError("%s: no Python file to judge -- zero items" % root)
     policy = st.import_layers(root)
     exempt = policy["may_end_the_process"]
     importers = {}
-    copies = set(st.recorded_copies(root))
     for importer, _lineno, imported in st.import_edges(
         root, files, policy["search_roots"]
     ):
-        # A recorded copy is outside the judged set whoever imports it.
-        if imported in copies:
-            continue
         if not importer.startswith(_TESTS) and imported != et.HELPER:
             importers.setdefault(imported, importer)
     findings, enders = [], set()
@@ -1598,7 +1777,7 @@ def _sh_ending_findings(head, args, known, quiet, held):
         out = []
         if member is None or member in quiet:
             out.append(
-                '`%s` takes "$EXIT_<NAME>" of a member other than SUCCESS first' % said
+                '`%s` takes "$EXIT_<NAME>" of a member other than OK first' % said
             )
         if any(_SH_BLANK.match(part) for part in args[1:]):
             out.append(
@@ -1766,7 +1945,7 @@ def shell_file_tiers(text, relpath, known, quiet):
     if sourced is None:
         findings.append(
             "%s:1: does not source %s, so it cannot end through it; add "
-            '`. "$(dirname "$0")/%s"` before its first command'
+            '`. "$(dirname "$0")/%s"` after the child_env re-exec line and before any ending'
             % (relpath, et.HELPER_SH, _SH_HELPER_NAME)
         )
     elif not ends:
@@ -1858,6 +2037,74 @@ def exit_helper_red(python_findings, shell, root):
 # --- the tree itself -------------------------------------------------------------
 
 
+def script_table_findings(text, scripts):
+    """Membership differences between the Script/When table and entry scripts."""
+    table = cs._pipe_table(text, ("Script", "When"))
+    if table is None:
+        return ["no Script/When table was judged -- zero items"]
+    named = [row[0].strip("`") for row in table[1]]
+    if not scripts:
+        return ["no script entry block was judged -- zero items"]
+    findings = [
+        "missing Script/When row: " + path for path in set(scripts) - set(named)
+    ]
+    findings.extend(
+        "stale Script/When row: " + path for path in set(named) - set(scripts)
+    )
+    findings.extend(
+        "duplicate Script/When row: " + path
+        for path, count in collections.Counter(named).items()
+        if count > 1
+    )
+    return sorted(findings)
+
+
+def test_the_script_when_table_names_every_script_entry_and_only_those():
+    if not (_ROOT / "copier.yml").is_file():
+        pytest.skip("not a copier template — this is a generated project")
+    guide, _target = et.load_policy(str(_ROOT))
+    scripts = [
+        path
+        for path in st.python_files(_ROOT)
+        if not path.startswith("tests/") and et.entry_blocks(st.parse(_ROOT, path))
+    ]
+    findings = script_table_findings(
+        (_ROOT / guide).read_text(encoding="utf-8"), scripts
+    )
+    assert not findings, "\n".join(findings)
+
+
+def test_script_when_completeness_is_skipped_in_a_generated_project(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setitem(globals(), "_ROOT", tmp_path)
+    with pytest.raises(pytest.skip.Exception, match="not a copier template"):
+        test_the_script_when_table_names_every_script_entry_and_only_those()
+
+
+@pytest.mark.parametrize(
+    "rows, scripts, expected",
+    [
+        (["one.py"], ["one.py"], []),
+        (["one.py"], ["one.py", "two.py"], ["missing Script/When row: two.py"]),
+        (["one.py", "two.py"], ["one.py"], ["stale Script/When row: two.py"]),
+        (["one.py", "one.py"], ["one.py"], ["duplicate Script/When row: one.py"]),
+        (["one.py"], [], ["no script entry block was judged -- zero items"]),
+    ],
+)
+def test_script_when_membership_is_compared_in_both_directions(rows, scripts, expected):
+    text = "| Script | When |\n|---|---|\n" + "".join(
+        "| `%s` | 0: success |\n" % path for path in rows
+    )
+    assert script_table_findings(text, scripts) == expected
+
+
+def test_a_missing_script_when_table_is_not_a_pass():
+    assert script_table_findings("", ["one.py"]) == [
+        "no Script/When table was judged -- zero items"
+    ]
+
+
 def test_no_process_in_the_tree_ends_outside_the_helper():
     result = helper_findings(_ROOT)
     assert result["entries"] > 0, "no entry block was judged -- zero items"
@@ -1902,7 +2149,7 @@ _GOOD = (
     "def main():\n"
     "    if len(sys.argv) > 1:\n"
     "        return report(ExitCode.USAGE, 'tool: no', sys.argv[1], 'drop it')\n"
-    "    return ExitCode.SUCCESS\n"
+    "    return ExitCode.OK\n"
     "\n"
     "if __name__ == '__main__':\n"
     "    finish(main())\n"
@@ -1939,66 +2186,6 @@ def _generate(root):
     assert et.main([], root=str(root)) == 0
 
 
-# A copy's own exits are the vault's authoring pattern, not this project's.
-_BARE_EXIT = "import sys\n\nsys.exit(1)\n"
-_COPY = "playbooks/demo/run_all.py"
-
-
-def _with_copy(tmp_path, *, recorded):
-    """The good tree plus one file at *_COPY* that exits bare, recorded in the
-    playbook lock or not, and the same file under scripts/ outside the copies
-    directory."""
-    root = _tree(tmp_path, extra={_COPY: _BARE_EXIT, "scripts/other.py": _BARE_EXIT})
-    if recorded:
-        st.record_copies(root, [_COPY])
-    return root
-
-
-def test_a_recorded_copy_is_not_judged_by_the_exit_gate(tmp_path):
-    root = _with_copy(tmp_path, recorded=True)
-    findings = helper_findings(root)["findings"]
-    assert [f for f in findings if f.startswith(_COPY)] == [], findings
-    assert st.recorded_copies(root) == [_COPY]
-
-
-def test_a_copy_the_lock_does_not_record_is_judged_by_the_exit_gate(tmp_path):
-    root = _with_copy(tmp_path, recorded=False)
-    findings = helper_findings(root)["findings"]
-    assert any(f.startswith(_COPY) for f in findings), findings
-
-
-def test_a_file_outside_the_copies_is_judged_though_the_lock_records_a_copy(tmp_path):
-    root = _with_copy(tmp_path, recorded=True)
-    findings = helper_findings(root)["findings"]
-    assert any(f.startswith("scripts/other.py") for f in findings), findings
-
-
-def test_a_recorded_copy_is_not_judged_as_a_shared_module(tmp_path):
-    root = _shared(tmp_path, _FAIL_IN_A_FUNCTION)
-    copy = root / "playbooks" / "demo" / "lib.py"
-    copy.parent.mkdir(parents=True)
-    copy.write_text(_FAIL_IN_A_FUNCTION, encoding="utf-8")
-    (root / "scripts" / "user.py").write_text(
-        "import lib\nimport playbooks.demo.lib\n", encoding="utf-8"
-    )
-    before = library_findings(root)["findings"]
-    assert any("playbooks/demo/lib.py" in f for f in before), before
-    st.record_copies(root, ["playbooks/demo/lib.py"])
-    after = library_findings(root)["findings"]
-    assert not any("playbooks/demo/lib.py" in f for f in after), after
-    assert any("scripts/lib.py" in f for f in after), after
-
-
-def test_a_recorded_link_does_not_take_its_target_out_of_the_exit_gate(tmp_path):
-    root = _tree(tmp_path, extra={"scripts/outside.py": _BARE_EXIT})
-    link = root / "playbooks" / "demo" / "link.py"
-    link.parent.mkdir(parents=True)
-    link.symlink_to("../../scripts/outside.py")
-    st.record_copies(root, ["playbooks/demo/link.py"])
-    with pytest.raises(pl.LockUnreadable):
-        helper_findings(root)
-
-
 def test_a_tree_that_ends_through_the_helper_has_no_finding(tmp_path):
     root = _tree(tmp_path)
     _generate(root)
@@ -2008,6 +2195,32 @@ def test_a_tree_that_ends_through_the_helper_has_no_finding(tmp_path):
 
 
 _EXIT_FORMS = {
+    "os.abort": "import os\nos.abort()\n",
+    "aliased os.abort": "import os as proc\nproc.abort()\n",
+    "from os import abort": "from os import abort as stop\nstop()\n",
+    "kill self": "import os\nos.kill(os.getpid(), 15)\n",
+    "kill zero": "import os\nos.kill(0, 15)\n",
+    "kill group": "import os\nos.kill(os.getpgrp(), 15)\n",
+    "killpg self": "import os\nos.killpg(os.getpid(), 15)\n",
+    "killpg zero": "import os\nos.killpg(0, 15)\n",
+    "killpg group": "import os as proc\nproc.killpg(proc.getpgrp(), 15)\n",
+    "imported kill self": "from os import kill, getpid\nkill(getpid(), 15)\n",
+    "getattr os exit": "import os\ngetattr(os, '_exit')(1)\n",
+    "getattr sys exit": "import sys as s\ngetattr(s, 'exit')(1)\n",
+    "getattr builtins exit": "import builtins as b\ngetattr(b, 'quit')()\n",
+    "getattr implicit builtins exit": "getattr(__builtins__, 'exit')()\n",
+    "getattr os abort": "import os\ngetattr(os, 'abort')()\n",
+    "parser error": (
+        "import argparse\nparser = argparse.ArgumentParser()\nparser.error('bad')\n"
+    ),
+    "parser alias error": (
+        "import argparse\np = argparse.ArgumentParser()\nq = p\nq.error('bad')\n"
+    ),
+    "parser subclass error": (
+        "from argparse import ArgumentParser as Parser\n"
+        "class Local(Parser):\n    pass\n"
+        "class Child(Local):\n    pass\nChild().error('bad')\n"
+    ),
     "sys.exit": "import sys\nsys.exit(1)\n",
     "sys.exit(main())": (
         "import sys\n\ndef main():\n    return 1\n\n"
@@ -2055,6 +2268,111 @@ def test_each_exit_form_outside_the_helper_is_a_finding(tmp_path, form):
     # Green again once the exit is gone: the finding was the exit's, not the file's.
     (root / "src" / "pkg" / "mod.py").write_text("X = 1\n", encoding="utf-8")
     assert helper_findings(root)["findings"] == []
+
+
+@pytest.mark.parametrize("usage", [1, None])
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from argparse import ArgumentParser as Parser\nParser()\n",
+        "import argparse\nclass Local(argparse.ArgumentParser):\n    pass\nLocal()\n",
+    ],
+)
+def test_argparse_usage_must_match_the_documented_member(
+    usage: int | None, source: str
+) -> None:
+    tree = ast.parse(source)
+    findings = exit_form_findings(tree, "tool.py", usage)
+    assert len(findings) == 1
+    assert findings[0].startswith("tool.py:%d:" % len(source.splitlines()))
+    assert "ExitCode.USAGE" in findings[0]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import os\nos.kill(child_pid, 15)\n",
+        "import os\nos.killpg(child_group, 15)\n",
+        "import os\ngetattr(os, 'path')\n",
+        "import logging\nlogging.error('bad')\n",
+        "import argparse\nargparse.ArgumentParser().parse_args()\n",
+        "def refuse(parser):\n    parser.error('bad')\n",
+        "import argparse\nclass Parser(argparse.ArgumentParser):\n"
+        "    def refuse(self):\n        self.error('bad')\n",
+        "raise RuntimeError('uncaught')\n",
+    ],
+)
+def test_other_targets_and_standard_parser_exits_are_allowed(source: str) -> None:
+    assert exit_form_findings(ast.parse(source), "tool.py") == []
+
+
+_SELF_SIGNAL = "import os\nimport signal\n"
+
+
+@pytest.mark.parametrize(
+    ("relpath", "source", "found"),
+    [
+        ("tool.py", "def handler(signum, _f):\n    os.kill(os.getpid(), signum)\n", 0),
+        ("tool.py", "for signum in pending:\n    os.kill(os.getpid(), signum)\n", 0),
+        ("tool.py", "STOP = 15\nos.kill(os.getpid(), STOP)\n", 1),
+        ("tool.py", "os.kill(os.getpid(), signal.SIGTERM)\n", 1),
+        ("tests/test_a.py", "os.kill(os.getpid(), signal.SIGTERM)\n", 0),
+        ("tests/test_a.py", "os.kill(os.getpid(), signal.SIGKILL)\n", 1),
+        ("tests/test_a.py", "os.kill(os.getpid(), 15)\n", 1),
+        (
+            "tool.py",
+            "SIG = 9\ndef other(SIG):\n    pass\nos.kill(os.getpid(), SIG)\n",
+            1,
+        ),
+        ("tool.py", "for s in (signal.SIGKILL,):\n    os.kill(os.getpid(), s)\n", 1),
+        ("tool.py", "for s in [9]:\n    os.kill(os.getpid(), s)\n", 1),
+        ("tool.py", "for s in {signal.SIGTERM}:\n    os.kill(os.getpid(), s)\n", 1),
+        ("tool.py", "for s in (9,):\n    pass\nos.kill(os.getpid(), s)\n", 1),
+        ("tool.py", "def die(s=9):\n    os.kill(os.getpid(), s)\n", 1),
+        ("tool.py", "def die(*, s=9):\n    os.kill(os.getpid(), s)\n", 1),
+        ("tool.py", "def die(s):\n    os.killpg(0, s)\n", 1),
+        ("tool.py", "def die(s):\n    os.kill(0, s)\n", 1),
+        ("tests/test_a.py", "os.killpg(os.getpgrp(), signal.SIGTERM)\n", 1),
+        (
+            "tool.py",
+            "def outer(s):\n    def inner():\n        os.kill(os.getpid(), s)\n",
+            1,
+        ),
+        (
+            "tool.py",
+            "for s in pending:\n    def inner():\n        os.kill(os.getpid(), s)\n",
+            1,
+        ),
+        ("tool.py", "for s in pending:\n    pass\nos.kill(os.getpid(), s)\n", 1),
+        ("tool.py", "def die(*, s):\n    os.kill(os.getpid(), s)\n", 0),
+        (
+            "tool.py",
+            "for s in dict.fromkeys(pending):\n    os.kill(os.getpid(), s)\n",
+            0,
+        ),
+        ("tool.py", "def die(s, /):\n    os.kill(os.getpid(), s)\n", 0),
+        ("tool.py", "async def die(s):\n    os.kill(os.getpid(), s)\n", 0),
+        ("tool.py", "die = lambda s: os.kill(os.getpid(), s)\n", 0),
+        ("tool.py", "die = lambda s=9: os.kill(os.getpid(), s)\n", 1),
+        ("tool.py", "def die(s):\n    os.killpg(os.getpid(), s)\n", 1),
+        ("tests/test_a.py", "os.kill(os.getpid(), thing.SIGTERM)\n", 1),
+        (
+            "tests/test_a.py",
+            "from signal import SIGTERM as term\nos.kill(os.getpid(), term)\n",
+            0,
+        ),
+        (
+            "tests/test_a.py",
+            "from signal import SIGKILL as stop\nos.kill(os.getpid(), stop)\n",
+            1,
+        ),
+    ],
+)
+def test_a_received_signal_may_be_sent_on_but_a_chosen_one_ends_the_process(
+    relpath: str, source: str, found: int
+) -> None:
+    tree = ast.parse(_SELF_SIGNAL + source)
+    assert len(exit_form_findings(tree, relpath)) == found
 
 
 @pytest.mark.parametrize(
@@ -2604,22 +2922,22 @@ def test_the_same_module_with_the_exit_after_the_if_is_one_finding(tmp_path):
 
 
 _BAD_ENTRIES = {
-    "int return": _GOOD.replace("return ExitCode.SUCCESS", "return 0"),
+    "int return": _GOOD.replace("return ExitCode.OK", "return 0"),
     "bare failure member": _GOOD.replace(
-        "return ExitCode.SUCCESS", "return ExitCode.FAILURE"
+        "return ExitCode.OK", "return ExitCode.FAILED"
     ),
-    "falls off the end": _GOOD.replace("    return ExitCode.SUCCESS\n", ""),
+    "falls off the end": _GOOD.replace("    return ExitCode.OK\n", ""),
     "status dropped": _GOOD.replace("finish(main())", "main()"),
     "unknown member": _GOOD.replace("ExitCode.USAGE", "ExitCode.NOPE"),
     "another module's call": _GOOD.replace(
-        "return ExitCode.SUCCESS", "return sys.getrecursionlimit()"
+        "return ExitCode.OK", "return sys.getrecursionlimit()"
     ),
     "finish outside the block": _GOOD.replace(
-        "def main():\n", "def stop():\n    finish(ExitCode.SUCCESS)\n\ndef main():\n"
+        "def main():\n", "def stop():\n    finish(ExitCode.OK)\n\ndef main():\n"
     ),
     "finish of a literal": _GOOD.replace("finish(main())", "finish(1)"),
     "report of the success member": _GOOD.replace(
-        "return ExitCode.SUCCESS", "return report(ExitCode.SUCCESS, 'a', 'b', 'c')"
+        "return ExitCode.OK", "return report(ExitCode.OK, 'a', 'b', 'c')"
     ),
     "status dropped, helper not imported": (
         "import sys\n\ndef main():\n    sys.stderr.write('check failed\\n')\n"
@@ -2631,7 +2949,7 @@ _BAD_ENTRIES = {
         "    finally:\n        print('done')\n"
     ),
 }
-# Each line rebinds `rc` after `rc = ExitCode.SUCCESS` in a way the reader of
+# Each line rebinds `rc` after `rc = ExitCode.OK` in a way the reader of
 # returns does not follow, so the name can hold a status that is no member.
 _REBINDINGS = {
     "tuple unpacking": "    rc, out = divmod(7, 8)\n",
@@ -2647,21 +2965,21 @@ _REBINDINGS = {
     "nested def": "    def rc():\n        return 7\n",
 }
 _REBOUND = _GOOD.replace(
-    "    return ExitCode.SUCCESS\n", "    rc = ExitCode.SUCCESS\n%s    return rc\n"
+    "    return ExitCode.OK\n", "    rc = ExitCode.OK\n%s    return rc\n"
 )
 _BAD_ENTRIES.update({"rebound by " + k: _REBOUND % v for k, v in _REBINDINGS.items()})
 _BAD_ENTRIES["rebound by a parameter default"] = (
-    "from exit_codes import ExitCode, finish\n\nrc = ExitCode.SUCCESS\n\n"
+    "from exit_codes import ExitCode, finish\n\nrc = ExitCode.OK\n\n"
     "def main(rc=7):\n    return rc\n\nif __name__ == '__main__':\n    finish(main())\n"
 )
 _BAD_ENTRIES["rebound by another function's global"] = (
-    "from exit_codes import ExitCode, finish\n\nrc = ExitCode.SUCCESS\n\n"
+    "from exit_codes import ExitCode, finish\n\nrc = ExitCode.OK\n\n"
     "def spoil():\n    global rc\n    rc = 7\n\n"
     "def main():\n    spoil()\n    return rc\n\n"
     "if __name__ == '__main__':\n    finish(main())\n"
 )
 _BAD_ENTRIES["rebound in a module-level branch"] = (
-    "import sys\nfrom exit_codes import ExitCode, finish\n\nrc = ExitCode.SUCCESS\n"
+    "import sys\nfrom exit_codes import ExitCode, finish\n\nrc = ExitCode.OK\n"
     "if sys.argv:\n    rc, _ = 7, 8\n\n"
     "def main():\n    return rc\n\nif __name__ == '__main__':\n    finish(main())\n"
 )
@@ -2669,7 +2987,7 @@ _BAD_ENTRIES["rebound in a module-level branch"] = (
 # `passthrough` marks a wrapped tool's status. Handed main's own result, or a
 # status this script wrote itself, it would label the script's choice as a
 # tool's and let a main returning integers past the gate.
-_INT_MAIN = _GOOD.replace("return ExitCode.SUCCESS", "return 0").replace(
+_INT_MAIN = _GOOD.replace("return ExitCode.OK", "return 0").replace(
     "return report(ExitCode.USAGE, 'tool: no', sys.argv[1], 'drop it')", "return 2"
 )
 _BAD_ENTRIES["finish of passthrough of main"] = _INT_MAIN.replace(
@@ -2709,7 +3027,7 @@ _BAD_ENTRIES["passthrough of a negative literal"] = _BAD_ENTRIES[
 def test_a_name_bound_only_by_plain_assignments_is_followed(tmp_path):
     """The control for the rebinding fixtures: the same script without the
     rebinding line has no finding, annotated or not."""
-    for line in ("", "    rc: ExitCode = ExitCode.SUCCESS\n", "    other, x = 1, 2\n"):
+    for line in ("", "    rc: ExitCode = ExitCode.OK\n", "    other, x = 1, 2\n"):
         root = _tree(tmp_path / str(len(line)), tool=_REBOUND % line)
         assert helper_findings(root)["findings"] == [], line
 
@@ -2734,15 +3052,15 @@ def test_a_passthrough_of_a_wrapped_status_is_no_finding(tmp_path):
 @pytest.mark.parametrize(
     "entry",
     [
-        "    main(); finish(ExitCode.SUCCESS)\n",
-        "    status = main()\n    finish(ExitCode.SUCCESS)\n",
-        "    status: ExitCode = main()\n    finish(ExitCode.SUCCESS)\n",
-        "    status = main()\n    print(status)\n    finish(ExitCode.SUCCESS)\n",
-        "    status: ExitCode = main()\n    print(status)\n    finish(ExitCode.SUCCESS)\n",
-        "    a = b = main()\n    finish(ExitCode.SUCCESS)\n",
-        "    a, b = main()\n    finish(ExitCode.SUCCESS)\n",
-        "    [a, *b] = main()\n    finish(ExitCode.SUCCESS)\n",
-        "    a = (b, c) = main()\n    finish(ExitCode.SUCCESS)\n",
+        "    main(); finish(ExitCode.OK)\n",
+        "    status = main()\n    finish(ExitCode.OK)\n",
+        "    status: ExitCode = main()\n    finish(ExitCode.OK)\n",
+        "    status = main()\n    print(status)\n    finish(ExitCode.OK)\n",
+        "    status: ExitCode = main()\n    print(status)\n    finish(ExitCode.OK)\n",
+        "    a = b = main()\n    finish(ExitCode.OK)\n",
+        "    a, b = main()\n    finish(ExitCode.OK)\n",
+        "    [a, *b] = main()\n    finish(ExitCode.OK)\n",
+        "    a = (b, c) = main()\n    finish(ExitCode.OK)\n",
     ],
     ids=[
         "expression",
@@ -2763,7 +3081,7 @@ def test_an_entry_reports_a_dropped_result_even_when_it_calls_finish(entry):
         "    return report(ExitCode.USAGE, 'bad', 'input', 'fix it')\n"
         "if __name__ == '__main__':\n" + entry
     )
-    findings = entry_findings(tree, "tool.py", frozenset({"SUCCESS"}))
+    findings = entry_findings(tree, "tool.py", frozenset({"OK"}))
     assert len(findings) == 1, findings
     assert findings[0].startswith("tool.py:5: "), findings
     assert "drops what `main` returns" in findings[0], findings
@@ -2777,9 +3095,9 @@ def test_an_entry_reports_a_dropped_result_even_when_it_calls_finish(entry):
 def test_a_status_in_an_extended_binding_is_dropped(tmp_path, binding):
     tool = (
         "from exit_codes import ExitCode, finish\n"
-        "def main():\n    return ExitCode.SUCCESS\n"
+        "def main():\n    return ExitCode.OK\n"
         "if __name__ == '__main__':\n"
-        "    " + binding + "\n    finish(ExitCode.SUCCESS)\n"
+        "    " + binding + "\n    finish(ExitCode.OK)\n"
     )
     result = helper_findings(_tree(tmp_path, tool=tool))
     assert result["entries"] > 0, "no entry block was judged -- zero items"
@@ -2804,7 +3122,7 @@ def test_a_status_in_an_extended_binding_handed_to_finish_passes(
 ):
     tool = (
         "from exit_codes import ExitCode, finish\n"
-        "def main():\n    return ExitCode.SUCCESS\n"
+        "def main():\n    return ExitCode.OK\n"
         "if __name__ == '__main__':\n"
         "    " + binding + "\n    finish(" + handed + ")\n"
     )
@@ -2828,7 +3146,7 @@ def test_a_status_handed_on_through_a_different_target_is_dropped(
     # subscript as one target would pass these.
     tool = (
         "from exit_codes import ExitCode, finish\n"
-        "def main():\n    return ExitCode.SUCCESS\n"
+        "def main():\n    return ExitCode.OK\n"
         "if __name__ == '__main__':\n"
         "    " + binding + "\n    finish(" + handed + ")\n"
     )
@@ -2845,11 +3163,11 @@ def test_a_status_handed_on_through_a_different_target_is_dropped(
 def test_a_finding_names_the_target_as_written():
     tree = ast.parse(
         "from exit_codes import ExitCode, finish\n"
-        "def main():\n    return ExitCode.SUCCESS\n"
+        "def main():\n    return ExitCode.OK\n"
         "if __name__ == '__main__':\n"
         "    ns.a, ns.b = main()\n    finish(ns.a)\n"
     )
-    findings = entry_findings(tree, "tool.py", frozenset({"SUCCESS"}))
+    findings = entry_findings(tree, "tool.py", frozenset({"OK"}))
     assert len(findings) > 0, findings
     assert all("<exit-target-" not in finding for finding in findings), findings
     assert any("ns.a" in finding for finding in findings), findings
@@ -2867,13 +3185,13 @@ def test_a_dropped_tool_result_is_not_a_passthrough_of_the_scripts_own_status():
         "    tool_status()\n"
         "    finish(main())\n"
     )
-    findings = entry_findings(tree, "tool.py", frozenset({"SUCCESS"}))
+    findings = entry_findings(tree, "tool.py", frozenset({"OK"}))
     assert any(
         "tool.py:8: the entry block drops what `tool_status` returns" in f
         for f in findings
     )
     assert not any("passthrough" in f for f in findings), findings
-    reading = et.read_tree(tree, "tool.py", frozenset({"SUCCESS"}))
+    reading = et.read_tree(tree, "tool.py", frozenset({"OK"}))
     assert reading.passes, reading
     assert reading.findings == [], reading
 
@@ -2881,11 +3199,11 @@ def test_a_dropped_tool_result_is_not_a_passthrough_of_the_scripts_own_status():
 def test_a_drop_keeps_the_generated_projects_baseline_text():
     tree = ast.parse(
         "from exit_codes import ExitCode, finish\n"
-        "def main():\n    return ExitCode.SUCCESS\n"
+        "def main():\n    return ExitCode.OK\n"
         "if __name__ == '__main__':\n"
-        "    main(); finish(ExitCode.SUCCESS)\n"
+        "    main(); finish(ExitCode.OK)\n"
     )
-    assert entry_findings(tree, "tool.py", frozenset({"SUCCESS"})) == [
+    assert entry_findings(tree, "tool.py", frozenset({"OK"})) == [
         "tool.py:5: the entry block drops what `main` returns, so the process "
         "exits 0 whatever it found -- write `finish(main())` with `main` "
         "returning members (scripts/exit_codes.py), or return nothing from it"
@@ -2896,10 +3214,10 @@ def test_a_drop_keeps_the_generated_projects_baseline_text():
 def test_a_main_drop_without_finish_has_only_the_hands_nothing_finding(entry):
     tree = ast.parse(
         "from exit_codes import ExitCode, finish\n"
-        "def main():\n    return ExitCode.SUCCESS\n"
+        "def main():\n    return ExitCode.OK\n"
         "if __name__ == '__main__':\n" + entry
     )
-    findings = entry_findings(tree, "tool.py", frozenset({"SUCCESS"}))
+    findings = entry_findings(tree, "tool.py", frozenset({"OK"}))
     assert len(findings) == 1, findings
     assert "hands nothing to `finish`" in findings[0], findings
 
@@ -2910,7 +3228,7 @@ def test_a_printed_binding_without_the_helper_is_clean():
         "if __name__ == '__main__':\n"
         "    text = helper()\n    print(text)\n"
     )
-    findings = entry_findings(tree, "tool.py", frozenset({"SUCCESS"}))
+    findings = entry_findings(tree, "tool.py", frozenset({"OK"}))
     assert findings == []
 
 
@@ -2922,7 +3240,7 @@ def test_a_bound_main_without_the_helper_is_clean():
         "if __name__ == '__main__':\n"
         "    data = main()\n    print(json.dumps(data))\n"
     )
-    findings = entry_findings(tree, "tool.py", frozenset({"SUCCESS"}))
+    findings = entry_findings(tree, "tool.py", frozenset({"OK"}))
     assert findings == []
 
 
@@ -2931,9 +3249,8 @@ def test_a_bound_main_without_the_helper_is_clean():
     [
         "    rc = main()\n    status = rc\n    finish(status)\n",
         "    rc = main()\n    held = rc\n    status = held\n    finish(status)\n",
-        "    rc = ExitCode.SUCCESS\n    status = rc\n    rc = main()\n"
-        "    finish(status)\n",
-        "    rc = main()\n    status = ExitCode.SUCCESS\n"
+        "    rc = ExitCode.OK\n    status = rc\n    rc = main()\n    finish(status)\n",
+        "    rc = main()\n    status = ExitCode.OK\n"
         "    def unused():\n        status = rc\n    finish(status)\n",
     ],
     ids=["one-hop", "two-hop", "copied-before-the-call", "copied-in-a-nested-def"],
@@ -2947,18 +3264,18 @@ def test_a_status_moved_to_a_second_name_is_dropped(entry):
         "def main():\n    return report(ExitCode.USAGE, 'bad', 'input', 'fix')\n"
         "if __name__ == '__main__':\n" + entry
     )
-    findings = entry_findings(tree, "tool.py", frozenset({"SUCCESS"}))
+    findings = entry_findings(tree, "tool.py", frozenset({"OK"}))
     assert any("the entry block drops what `main`" in f for f in findings), findings
 
 
 def test_a_status_forwarded_to_a_name_finish_never_reads_is_dropped():
     tree = ast.parse(
         "from exit_codes import ExitCode, finish\n"
-        "def main():\n    return ExitCode.SUCCESS\n"
+        "def main():\n    return ExitCode.OK\n"
         "if __name__ == '__main__':\n"
-        "    rc = main()\n    kept = rc\n    finish(ExitCode.SUCCESS)\n"
+        "    rc = main()\n    kept = rc\n    finish(ExitCode.OK)\n"
     )
-    findings = entry_findings(tree, "tool.py", frozenset({"SUCCESS"}))
+    findings = entry_findings(tree, "tool.py", frozenset({"OK"}))
     assert len(findings) == 1
     assert findings[0].startswith("tool.py:5: the entry block drops what `main`")
 
@@ -2982,21 +3299,21 @@ def test_an_entry_uses_an_ordinary_value_before_finish(setup, entry):
     tree = ast.parse(
         "from exit_codes import ExitCode, finish\n"
         + setup
-        + "def main(*args):\n    return ExitCode.SUCCESS\n"
+        + "def main(*args):\n    return ExitCode.OK\n"
         "if __name__ == '__main__':\n" + entry
     )
-    assert entry_findings(tree, "tool.py", frozenset({"SUCCESS"})) == []
+    assert entry_findings(tree, "tool.py", frozenset({"OK"})) == []
 
 
 def test_a_bare_ordinary_result_has_only_the_drop_finding():
     tree = ast.parse(
         "from exit_codes import ExitCode, finish\n"
         "def warm_cache():\n    return {}\n"
-        "def main():\n    return ExitCode.SUCCESS\n"
+        "def main():\n    return ExitCode.OK\n"
         "if __name__ == '__main__':\n"
         "    warm_cache()\n    finish(main())\n"
     )
-    findings = entry_findings(tree, "tool.py", frozenset({"SUCCESS"}))
+    findings = entry_findings(tree, "tool.py", frozenset({"OK"}))
     assert len(findings) == 1, findings
     assert "tool.py:7: the entry block drops what `warm_cache` returns" in findings[0]
 
@@ -3004,12 +3321,12 @@ def test_a_bare_ordinary_result_has_only_the_drop_finding():
 def test_hands_nothing_does_not_cover_another_functions_drop():
     tree = ast.parse(
         "from exit_codes import ExitCode, finish\n"
-        "def helper():\n    return ExitCode.SUCCESS\n"
-        "def main():\n    return ExitCode.SUCCESS\n"
+        "def helper():\n    return ExitCode.OK\n"
+        "def main():\n    return ExitCode.OK\n"
         "if __name__ == '__main__':\n"
         "    helper(); main()\n"
     )
-    findings = entry_findings(tree, "tool.py", frozenset({"SUCCESS"}))
+    findings = entry_findings(tree, "tool.py", frozenset({"OK"}))
     assert len(findings) == 2, findings
     assert any("hands nothing to `finish`" in f for f in findings), findings
     assert any(
@@ -3026,7 +3343,7 @@ def test_hands_nothing_does_not_cover_another_functions_drop():
         "    status: ExitCode = main()\n    finish(status)\n",
         "    a = b = main()\n    finish(a)\n",
         "    a = b = main()\n    finish(b)\n",
-        "    if main():\n        print('used')\n    finish(ExitCode.SUCCESS)\n",
+        "    if main():\n        print('used')\n    finish(ExitCode.OK)\n",
     ],
     ids=[
         "forwarded",
@@ -3046,7 +3363,7 @@ def test_an_entry_that_uses_its_returned_values_stays_clean(entry):
         "    return report(ExitCode.USAGE, 'bad', 'input', 'fix it')\n"
         "if __name__ == '__main__':\n" + entry
     )
-    assert entry_findings(tree, "tool.py", frozenset({"SUCCESS"})) == []
+    assert entry_findings(tree, "tool.py", frozenset({"OK"})) == []
 
 
 @pytest.mark.parametrize(
@@ -3116,7 +3433,7 @@ def test_a_blank_part_of_fail_is_a_finding(tmp_path):
     [
         "exit_codes.fail(7, 'a', path, 'c')",
         "exit_codes.report(7, 'a', path, 'c')",
-        "exit_codes.fail(exit_codes.ExitCode.SUCCESS, 'a', path, 'c')",
+        "exit_codes.fail(exit_codes.ExitCode.OK, 'a', path, 'c')",
         "exit_codes.report(code=path, what='a', on=path, next_step='c')",
         "exit_codes.fail(what='a', on=path, next_step='c')",
     ],
@@ -3262,7 +3579,7 @@ _FAIL_IN_A_FUNCTION = (
             "from exit_codes import ExitCode, finish\n"
             "\n"
             "def check():\n"
-            "    finish(ExitCode.SUCCESS)\n",
+            "    finish(ExitCode.OK)\n",
             4,
             "finish",
         ),
@@ -3321,7 +3638,7 @@ def test_an_entry_block_or_passthrough_in_a_shared_module_is_no_finding(tmp_path
         "    return passthrough(3)\n"
         "\n"
         "def main():\n"
-        "    return ExitCode.SUCCESS\n"
+        "    return ExitCode.OK\n"
         "\n"
         "if __name__ == '__main__':\n"
         "    finish(main())\n"
@@ -3363,7 +3680,7 @@ def test_an_exemption_with_a_blank_reason_is_an_error_not_a_pass(tmp_path):
 # --- fixtures: a shell script ends only through the helper ------------------------
 
 _SH_HEAD = '#!/bin/sh\n. "$(dirname "$0")/exit_codes.sh"\n'
-_SH_TAIL = 'exit "$EXIT_SUCCESS"\n'
+_SH_TAIL = 'exit "$EXIT_OK"\n'
 _SH_GOOD = (
     _SH_HEAD
     + '[ "$#" -eq 0 ] || exit_fail "$EXIT_USAGE" "tool: no argument" "$1" "drop it"\n'
@@ -3428,7 +3745,7 @@ _SH_PASSES = {
     "a single-quoted word": "echo 'exit 3'\n",
     "a here-document body": "cat <<EOF\nexit 3\nEOF\n",
     "a quoted here-document": "cat <<-'END'\n\texit 3\n\tEND\n",
-    "a member under a keyword": 'if true; then exit "$EXIT_FAILURE"; fi\n',
+    "a member under a keyword": 'if true; then exit "$EXIT_FAILED"; fi\n',
     "a descriptor redirection": 'echo x >&2 2>/dev/null\nexit "$EXIT_USAGE" 2>&1\n',
     "a quoted command name": '"exit" "$EXIT_USAGE"\n',
     "a query of the exit builtin": "command -v exit >/dev/null\n",
@@ -3533,18 +3850,18 @@ _SH_FINDINGS = {
     "no status": ("exit\n", 3, "`exit` with no status"),
     "an unknown member": ('exit "$EXIT_NOPE"\n', 3, "names EXIT_NOPE"),
     "two words": ('exit "$EXIT_USAGE" 2\n', 3, "is not a member"),
-    "a failure that is SUCCESS": (
-        'exit_fail "$EXIT_SUCCESS" a b c\n',
+    "a failure that is OK": (
+        'exit_fail "$EXIT_OK" a b c\n',
         3,
-        "a member other than SUCCESS",
+        "a member other than OK",
     ),
-    "a failure that is a number": ("exit_fail 3 a b c\n", 3, "other than SUCCESS"),
+    "a failure that is a number": ("exit_fail 3 a b c\n", 3, "other than OK"),
     "a failure of three parts": ('exit_fail "$EXIT_USAGE" a b\n', 3, "four"),
     "a blank part": ('exit_fail "$EXIT_USAGE" a "" c\n', 3, "blank message part"),
     "a space part": ("exit_fail \"$EXIT_USAGE\" a ' ' c\n", 3, "blank message part"),
     "a passthrough of a number": ("exit_passthrough 3\n", 3, "own status"),
     "a passthrough of a member": (
-        'exit_passthrough "$EXIT_FAILURE"\n',
+        'exit_passthrough "$EXIT_FAILED"\n',
         3,
         "own status",
     ),
@@ -4151,7 +4468,7 @@ def test_a_shell_script_that_does_not_source_the_helper_is_a_finding(
     root = _sh_tree(tmp_path, monkeypatch, {"scripts/tool.sh": script})
     assert shell_findings(root)["findings"] == [
         "scripts/tool.sh:1: does not source %s, so it cannot end through it; add "
-        '`. "$(dirname "$0")/%s"` before its first command'
+        '`. "$(dirname "$0")/%s"` after the child_env re-exec line and before any ending'
         % (et.HELPER_SH, os.path.basename(et.HELPER_SH))
     ]
 
@@ -4220,7 +4537,7 @@ def test_nesting_past_the_bound_is_one_finding_never_a_recursion_error(shape):
             head + "echo " + opening * depth + "a" + closing * depth + "\n" + _SH_TAIL
         )
 
-    known, quiet = {"SUCCESS", "USAGE"}, {"SUCCESS"}
+    known, quiet = {"OK", "USAGE"}, {"OK"}
     at_bound = script(_SH_MAX_DEPTH // levels)
     assert shell_file_findings(at_bound, "s.sh", known, quiet) == []
     findings = shell_file_findings(script(3000), "s.sh", known, quiet)
@@ -4234,7 +4551,7 @@ def test_a_backquote_counts_toward_the_nesting_bound():
     depth it was opened at, so the bound holds across it."""
     nested = "$(" * _SH_MAX_DEPTH + "a" + ")" * _SH_MAX_DEPTH
     text = _SH_HEAD + "echo `" + nested + "`\n" + _SH_TAIL
-    (finding,) = shell_file_findings(text, "s.sh", {"SUCCESS"}, {"SUCCESS"})
+    (finding,) = shell_file_findings(text, "s.sh", {"OK"}, {"OK"})
     assert finding.startswith("s.sh:3: cannot be read to its end"), finding
     assert "nests deeper than %d" % _SH_MAX_DEPTH in finding, finding
 

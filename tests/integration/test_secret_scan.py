@@ -126,7 +126,7 @@ def test_a_clean_repository_scans_clean(project, capsys):
     capsys.readouterr()
     before = git_tree.tree_snapshot(str(root))
     for mode in ("--staged", "--history"):
-        assert scan_secrets.main([mode], root=str(root)) == ExitCode.SUCCESS, mode
+        assert scan_secrets.main([mode], root=str(root)) == ExitCode.OK, mode
     assert git_tree.tree_snapshot(str(root)) == before, "a scan changed the tree"
 
 
@@ -135,7 +135,7 @@ def test_a_staged_credential_is_red_and_never_printed(project, capsys):
     _plant(root)
     _git(root, env, "add", "creds.py")
     capsys.readouterr()
-    assert scan_secrets.main(["--staged"], root=str(root)) == ExitCode.FAILURE
+    assert scan_secrets.main(["--staged"], root=str(root)) == ExitCode.FAILED
     assert _quiet(capsys) == ["creds.py:1 aws-access-token"]
 
 
@@ -147,7 +147,7 @@ def test_a_committed_credential_stays_red_after_it_is_deleted(project, capsys):
     _git(root, env, "rm", "-q", "creds.py")
     _git(root, env, "commit", "-q", "-m", "delete")
     capsys.readouterr()
-    assert scan_secrets.main(["--history"], root=str(root)) == ExitCode.FAILURE
+    assert scan_secrets.main(["--history"], root=str(root)) == ExitCode.FAILED
     (line,) = _quiet(capsys)
     assert line.startswith("creds.py:1 aws-access-token "), line
 
@@ -158,10 +158,10 @@ def test_an_exact_exclusion_passes_and_a_neighbouring_rule_does_not(project, cap
     _git(root, env, "add", "creds.py")
     _git(root, env, "commit", "-q", "-m", "fixture")
     _set_exclusions(root, {"creds.py": {"aws-access-token": "a planted fixture"}})
-    assert scan_secrets.main(["--history"], root=str(root)) == ExitCode.SUCCESS
+    assert scan_secrets.main(["--history"], root=str(root)) == ExitCode.OK
     _set_exclusions(root, {"creds.py": {"generic-api-key": "names no finding"}})
     capsys.readouterr()
-    assert scan_secrets.main(["--history"], root=str(root)) == ExitCode.FAILURE
+    assert scan_secrets.main(["--history"], root=str(root)) == ExitCode.FAILED
     _quiet(capsys)
 
 
@@ -218,12 +218,12 @@ def test_the_commit_hook_run_outside_a_commit_judges_the_history(project, capsys
     root, env = project
     args = _commit_hook_args()
     capsys.readouterr()
-    assert scan_secrets.main(args, root=str(root)) == ExitCode.SUCCESS
+    assert scan_secrets.main(args, root=str(root)) == ExitCode.OK
     _plant(root)
     _git(root, env, "add", "creds.py")
     _git(root, env, "commit", "-q", "-m", "leak")
     capsys.readouterr()
-    assert scan_secrets.main(args, root=str(root)) == ExitCode.FAILURE
+    assert scan_secrets.main(args, root=str(root)) == ExitCode.FAILED
     said, line = _quiet(capsys)
     assert "nothing is staged" in said, said
     assert line.startswith("creds.py:1 aws-access-token "), line

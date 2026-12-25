@@ -59,6 +59,7 @@ class AgentReply:
 
     Field names are neutral; a wire adapter maps them onto its own payload
     (e.g. AAD's `io` map) so the surface never hard-codes a dialect's keys.
+    The caller must escape text it puts in ``html``.
     """
 
     answer: str

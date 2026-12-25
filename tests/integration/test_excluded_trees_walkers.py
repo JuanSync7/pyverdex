@@ -70,9 +70,8 @@ def _label(root, name):
     slug = name.replace("/", "-")
     kind = "doc\nform: index" if name == "docs" else "readme"
     (d / "README.md").write_text(_FM % (name, kind, slug + "-readme"))
-    (d / "AGENT.md").write_text(_FM % (name, "rules", slug + "-rules"))
-    if not (d / "CLAUDE.md").is_symlink():
-        os.symlink("AGENT.md", str(d / "CLAUDE.md"))
+    (d / "AGENTS.md").write_text(_FM % (name, "rules", slug + "-rules"))
+    (d / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
 
 
 def _git(root, *argv):
@@ -145,6 +144,10 @@ def _w_sorted_walk(root):
     return _files(root, cs.sorted_walk)
 
 
+def _w_sorted_tree(root):
+    return _files(root, lambda r: corpus_level.sorted_tree(r, changed_left(r)))
+
+
 def _w_python_files(root):
     return set(source_tree.python_files(root))
 
@@ -193,6 +196,7 @@ def _w_check_practices(root):
 _PY_WALKERS = {
     "walk": (_w_walk, "src/kept.py", "src/vendor/mod.py"),
     "sorted_walk": (_w_sorted_walk, "src/kept.py", "src/vendor/mod.py"),
+    "sorted_tree": (_w_sorted_tree, "src/kept.py", "src/vendor/mod.py"),
     "python_files": (_w_python_files, "src/kept.py", "src/vendor/mod.py"),
     "traceability": (_w_traceability, "src/kept.py", "src/vendor/mod.py"),
     "check_generic": (_w_check_generic, "src/kept.py", "src/vendor/mod.py"),
@@ -688,319 +692,667 @@ _INVENTORY_SKIPPED = "tests/unit/"
 # and accounts for the others by function name.
 _INVENTORY = {
     "scripts/apply_refactor.py": (
-        1,
+        (("_clean", "directory.glob(_TEMP_PREFIX + '*')"),),
         "not-source",
         "lists one temp-file directory to clean its own leftovers",
     ),
     "scripts/assemble_fragments.py": (
-        5,
+        (
+            ("_changelog_entries", "folder.iterdir()"),
+            ("_render", "folder.iterdir()"),
+            ("_table", "folder.iterdir()"),
+            ("assemble", "base.glob('*' + folder_suffix)"),
+            ("assemble", "directory.iterdir()"),
+            ("assemble", "folder.iterdir()"),
+            ("changelog_plan", "base.iterdir()"),
+        ),
         "not-source",
         "lists the named fragment folders it assembles, which hold change entries, not code",
     ),
     "scripts/audit_project.py": (
-        2,
+        (
+            ("_dest_paths", "check_structure.walk(dest)"),
+            ("audit", "check_structure.walk(dest)"),
+        ),
         "reader",
         "check_structure.walk, the shared walk, lists a destination checkout",
     ),
     "scripts/canary.py": (
-        1,
+        (("_marked", "os.walk(dest)"),),
         "not-source",
         "looks for conflict markers in a destination it just generated",
     ),
     "scripts/check_generic.py": (
-        1,
+        (("_py_files", "os.walk(base)"),),
         "reader",
         "_py_files asks left_out_trees once and skips what it names",
     ),
     "scripts/check_practices.py": (
-        1,
+        (("_py_files", "os.walk(base)"),),
         "reader",
         "_py_files asks left_out_trees once and skips what it names",
     ),
     "scripts/check_structure.py": (
-        8,
+        (
+            ("_area_findings", "os.listdir(base)"),
+            ("_entries", "os.listdir(path)"),
+            ("_project_check_files", "os.listdir(full)"),
+            ("_spawn_roots", "os.listdir(ROOT)"),
+            ("adr_inventory", "os.listdir(base)"),
+            ("check_G", "os.listdir(tools_dir)"),
+            ("check_X", "os.listdir(ROOT)"),
+            ("walk", "os.walk(root, onerror=_unlistable)"),
+        ),
         "reader",
         "walk and _entries are the reader's own walk; _spawn_roots and check_X list top-level names and then walk every root through walk (the check_X sites belong to slice S3); _project_check_files, check_G, _area_findings and adr_inventory list the files of one named directory and open them as files",
     ),
     "scripts/child_env_copy.py": (
-        1,
+        (("_listing", "os.listdir(directory)"),),
         "not-source",
         "_listing names every entry of the three folders of the one declared directory and compares each to a closed set of six files, so a stray is a fault and is never left out, with one exception: the caller sets a `__pycache__` entry aside; no walk follows from it",
     ),
     "scripts/corpus_level.py": (
-        1,
+        (
+            ("sorted_tree", "os.walk(root, onerror=refuse)"),
+            ("walk_markdown", "os.walk(root)"),
+        ),
         "reader",
-        "walk_markdown takes the left-out set from its caller and skips it",
+        "walk_markdown and sorted_tree take the left-out set from their caller and skip it",
+    ),
+    "scripts/jobs/keep_edited_retired.py": (
+        (("_walk_files", "os.walk(full, onerror=onerror)"),),
+        "not-source",
+        "_walk_files lists every entry under one path an answer retires; prune compares bytes and HEAD git mode against the template render without evaluating old exclusions, keeping and naming differing files rather than leaving them out",
     ),
     "scripts/jobs/rebuild_index.py": (
-        1,
+        (("build_index", "os.walk(root)"),),
         "reader",
         "build_index asks left_out_trees once and skips what it names",
     ),
     "scripts/jobs/review_docs.py": (
-        1,
+        (("_walked", "os.walk(root)"),),
         "reader",
         "_walked asks left_out_trees once and skips what it names",
     ),
-    "scripts/playbook_copies.py": (
-        2,
+    "scripts/new_test.py": (
+        (("_collected_tests", "os.walk(start, followlinks=True, onerror=unreadable)"),),
         "not-source",
-        "_walk_copies lists the one named copies directory and, below it, each recorded copy, and checks every entry against the lock, so a stray is a fault and is never left out",
+        "checks pytest's configured testpaths and norecursedirs against its import-name uniqueness rule; follows directory links with an ancestor real-path loop guard, because leaving out a collected test could hide a collision",
     ),
     "scripts/resource_limits.py": (
-        3,
+        (
+            ("pipe_holders", "os.listdir('/proc')"),
+            ("pipe_holders", "os.listdir('/proc/%s/fd' % name)"),
+            ("session_members", "os.listdir('/proc')"),
+        ),
         "not-source",
         "reads /proc, which is process state and not a source tree",
     ),
+    "scripts/standard_checks.py": (
+        (("python_files", "os.walk(base, onerror=_note)"),),
+        "not-source",
+        "python_files walks the repository the caller names with --root, which has no config/project.json to declare an excluded tree in, and skips a dot or cache folder; a keel checkout is judged through check_structure.walk by check_C",
+    ),
     "scripts/traceability.py": (
-        1,
+        (("_files_under", "os.walk(top, onerror=unreadable)"),),
         "reader",
         "_files_under asks left_out_trees once and skips what it names",
     ),
-    "tests/doc_stamps.py": (1, "reader", "check_structure.walk, the shared walk"),
+    "tests/ci_adapters.py": (
+        (("workflow_faults", "folder.glob('*')"),),
+        "not-source",
+        "lists the workflow files of one folder, never a source tree",
+    ),
+    "tests/doc_stamps.py": (
+        (("newest_stamp", "check_structure.walk(str(root))"),),
+        "reader",
+        "check_structure.walk, the shared walk",
+    ),
     "tests/e2e/test_showcase_journey.py": (
-        1,
+        (
+            (
+                "test_a_confidential_node_reaches_neither_the_server_nor_the_static_site",
+                "site.rglob('*')",
+            ),
+        ),
         "not-source",
         "lists the static site the test just built",
     ),
     "tests/integration/test_agent_tool_limits.py": (
-        1,
+        (("agent_and_mcp_files", "(root / top).rglob('*.py')"),),
         "reader",
         "agent_and_mcp_files filters the listing through source_tree.outside_left_out",
     ),
+    "tests/integration/test_atomic_write_gate.py": (
+        (
+            (
+                "test_two_runs_that_write_one_file_do_not_share_a_temporary",
+                "(tmp_path / 'out').iterdir()",
+            ),
+        ),
+        "not-source",
+        "lists the output directory the test made",
+    ),
     "tests/integration/test_canary_wiring.py": (
-        2,
+        (
+            ("_canary_workflows", "_WORKFLOWS.glob('*.yml')"),
+            (
+                "test_one_set_renders_and_updates_with_real_copier_and_a_stub_make",
+                "scratch.rglob('*')",
+            ),
+        ),
         "not-source",
         "lists the named workflows folder and a scratch directory the test made",
     ),
     "tests/integration/test_changelog_fragments.py": (
-        2,
+        (
+            (
+                "test_independent_entries_render_without_leaking_template_history",
+                "folder.glob('*.part')",
+            ),
+            (
+                "test_rotation_converges_and_next_entry_is_only_unreleased",
+                "folder.rglob('*.part')",
+            ),
+        ),
         "not-source",
         "lists fragment files in a temporary project",
     ),
     "tests/integration/test_check_structure_manifest_refusal.py": (
-        1,
+        (
+            (
+                "test_an_existing_adr_section_uses_the_grammar",
+                "(populated_tree / 'docs/adr/keel').glob('*.md')",
+            ),
+        ),
         "not-source",
         "the one counted listing globs the ADR directory of a temporary copy to pick a file to rewrite; the copy itself is a shutil.copytree the scan does not count, which leaves out what the one reader returns for the real checkout (left_out_trees) and is made a git work tree so a declared entry is honoured",
     ),
+    "tests/integration/test_ci_pipeline_gate.py": (
+        (("_unbounded_jobs", "folder.glob('*.yml')"),),
+        "not-source",
+        "lists the named workflows folder and a scratch directory the test made",
+    ),
     "tests/integration/test_committed_secrets_gate.py": (
-        1,
+        (("candidates", "cs.walk(str(root))"),),
         "reader",
         "cs.walk, the shared walk",
     ),
     "tests/integration/test_config_reads_gate.py": (
-        1,
+        (("shell_scripts", "cs.walk(base)"),),
         "reader",
         "cs.walk, the shared walk",
     ),
     "tests/integration/test_conflict_entry_points.py": (
-        1,
+        (("_files", "root.rglob('*')"),),
         "git-tracked",
         "_files asks git for the files a commit carries and lists every file only where git is missing, where the reader declares nothing; the planted row is test_a_git_tracked_listing_never_lists_a_declared_tree",
     ),
     "tests/integration/test_copier_audit.py": (
-        4,
+        (
+            ("_adr_names", "os.listdir(str(d))"),
+            ("_scratch_left", "Path(tmpdir).iterdir()"),
+            ("_tree", "os.walk(str(root), followlinks=False)"),
+            (
+                "test_an_update_from_7f0a68b_moves_template_adrs_and_keeps_the_projects_own",
+                "os.listdir(str(_ROOT / 'docs' / 'adr' / 'keel'))",
+            ),
+        ),
         "not-source",
         "walks generated projects and lists a named ADR folder for its numbers",
     ),
     "tests/integration/test_copier_finish_update.py": (
-        1,
+        (("_files", "os.walk(str(root))"),),
         "not-source",
         "snapshots a temporary generated project",
     ),
     "tests/integration/test_copier_generation.py": (
-        12,
+        (
+            ("_drift_project", "dest.rglob('*.md')"),
+            ("_rendered_paths", "os.walk(dest)"),
+            ("_tree_bytes", "os.walk(root, followlinks=False)"),
+            (
+                "test_a_generated_project_replays_its_evals",
+                "(dest / block['dataset_dir']).iterdir()",
+            ),
+            (
+                "test_a_test_that_imports_a_module_the_showcase_answer_prunes_is_pruned_with_it",
+                "check_structure.walk(str(_ROOT / 'tests'))",
+            ),
+            (
+                "test_declining_the_showcase_leaves_nothing_importing_it",
+                "dest.rglob('*.py')",
+            ),
+            (
+                "test_generated_project_does_not_ship_keels_template_meta_tests",
+                "(dest / 'tests' / 'integration').glob('test_copier_*.py')",
+            ),
+            (
+                "test_meta_tests_neutralise_themselves_in_a_project_that_still_has_them",
+                "(_ROOT / 'tests' / 'integration').glob('test_copier_*.py')",
+            ),
+            (
+                "test_no_code_the_generated_project_runs_carries_the_templates_name",
+                "base.rglob('*')",
+            ),
+            (
+                "test_no_file_of_the_generated_frontend_carries_the_templates_name",
+                "(dest / 'src' / 'frontend').rglob('*')",
+            ),
+            (
+                "test_no_shipped_file_points_at_a_frontend_the_answers_pruned",
+                "root.rglob('*')",
+            ),
+            (
+                "test_split_campaign_plans_preserve_ids_and_never_ship",
+                "campaigns.glob('cmp-*.md')",
+            ),
+            (
+                "test_split_campaign_plans_preserve_ids_and_never_ship",
+                "dest.rglob('*.md')",
+            ),
+        ),
         "not-source",
-        "lists generated destinations; the one listing of the checkout tests directory names the template-only meta-test modules",
+        "lists generated destinations; the one glob of the checkout tests directory names the template-only meta-test modules; the walk of that directory is check_structure.walk, the shared reader, which finds the tests that import a module a declined answer removes",
     ),
     "tests/integration/test_copier_generator_contract.py": (
-        1,
+        (("test_runtime_collection_rejects_a_real_module_bypass", "_ROOT.iterdir()"),),
         "reader",
         "_test_modules lists through source_tree.glob_outside_left_out (planted row _h_contract_modules); the one raw site, the checkout top level in a fixture builder, is a fixture",
     ),
     "tests/integration/test_copier_job_conflict_refusal.py": (
-        1,
+        (("_shipped", "os.walk(str(project))"),),
         "not-source",
         "walks a generated project",
     ),
     "tests/integration/test_copier_update.py": (
-        3,
+        (
+            ("_conflicted_files", "project.rglob('*')"),
+            (
+                "test_a_rej_mode_update_leaves_no_rejects_and_touches_no_document",
+                "rej_update.rglob('*.rej')",
+            ),
+            (
+                "test_an_update_carries_an_edited_rules_file_to_its_new_name",
+                "project.rglob('AGENT.md')",
+            ),
+            (
+                "test_an_update_replaces_every_claude_md_link_with_the_one_line_import",
+                "project.rglob('CLAUDE.md')",
+            ),
+            ("test_update_leaves_no_conflicts", "project.rglob('*.rej')"),
+        ),
         "not-source",
-        "lists a generated project for reject files",
+        "lists a generated project for reject files, AGENT.md and CLAUDE.md",
     ),
     "tests/integration/test_corpus_completeness.py": (
-        1,
+        (("_disk_modules", "cs.walk(str(base))"),),
         "reader",
         "cs.walk, the shared walk",
     ),
     "tests/integration/test_doc_drift.py": (
-        7,
+        (
+            ("_non_markdown_files", "cs.walk(str(root))"),
+            ("derived_waivers", "root.glob(_CHECKER_GLOB)"),
+            ("leaked_history_findings", "cs.walk(str(root))"),
+            ("python_names", "cs.walk(str(root))"),
+            ("shipped_docs", "cs.walk(str(root))"),
+            ("shipping_toplevel_dirs", "root.iterdir()"),
+            (
+                "test_directory_exclusion_catches_existing_and_nonexistent_descendants",
+                "exclusion_tree.rglob('*')",
+            ),
+        ),
         "reader",
         "four cs.walk sites are the shared walk; shipping_toplevel_dirs lists the checkout top level only where git is missing, where the reader declares nothing (a git-tracked listing, planted row test_a_git_tracked_listing_never_lists_a_declared_tree); derived_waivers globs the files of scripts/check_*.py and opens each as a file; the last is a fixture tree",
     ),
     "tests/integration/test_doc_index.py": (
-        1,
+        (("source_paths", "root.rglob('*')"),),
         "not-source",
         "source_paths lists a fixture root the test built",
     ),
     "tests/integration/test_doc_restamp.py": (
-        1,
+        (
+            (
+                "test_the_date_defaults_to_source_date_epoch_in_utc",
+                "os.listdir(str(tmp_path))",
+            ),
+        ),
         "not-source",
         "lists a temporary directory for a left-over file",
     ),
     "tests/integration/test_e2e_coverage.py": (
-        6,
+        (
+            ("_mcp_servers", "Path(mcp_dir).glob('*.py')"),
+            ("_py_files", "Path(directory).rglob('*.py')"),
+            ("_rpc_names", "Path(proto_dir).rglob('*.proto')"),
+            ("_shadow_root", "real.iterdir()"),
+            ("derive_proto", "Path(proto_dir).rglob('*.proto')"),
+            (
+                "test_an_unreadable_file_below_a_skipped_directory_is_explained",
+                "skipped.glob('*.py')",
+            ),
+        ),
         "reader",
         "_py_files, derive_proto and _rpc_names filter through source_tree.outside_left_out; _mcp_servers globs the *.py files of one named directory and opens them as files; _shadow_root lists the real top level to symlink it into a temporary root; one listing is a test fixture",
     ),
     "tests/integration/test_edited_retired_files.py": (
-        1,
+        (("_state", "os.walk(str(root))"),),
         "not-source",
         "snapshots a temporary project",
     ),
     "tests/integration/test_evals_gate.py": (
-        3,
+        (
+            ("_agents", "(root / 'agents').iterdir()"),
+            ("_dataset_files", "(repo / _CONFIG.dataset_dir).iterdir()"),
+            ("_tree", "path.rglob('*')"),
+        ),
         "reader",
         "_agents filters through source_tree.outside_left_out; _dataset_files lists the evals dataset folder and _tree snapshots a temporary tree",
     ),
     "tests/integration/test_evals_live_stub.py": (
-        2,
+        (
+            ("_candidates", "(_report_dir(repo) / 'live-candidates').glob('*.jsonl')"),
+            ("_datasets", "(repo / cfg['dataset_dir']).iterdir()"),
+        ),
         "not-source",
         "lists the evals dataset folder and a report folder, which hold cases and results",
     ),
     "tests/integration/test_evals_schema.py": (
-        1,
+        (
+            (
+                "test_every_shipped_case_passes_the_schema",
+                "(_ROOT / _CONFIG.dataset_dir).iterdir()",
+            ),
+        ),
         "not-source",
         "lists the evals dataset folder, which holds cases",
     ),
+    "tests/integration/test_fast_selection.py": (
+        (
+            ("_run", "(root / 'tests').rglob('*.py')"),
+            ("test_empty_complement_refuses", "(project / 'tests').rglob('*.py')"),
+        ),
+        "not-source",
+        "lists the test modules of a temporary project",
+    ),
     "tests/integration/test_exit_codes_cli.py": (
-        1,
+        (
+            (
+                "_point_at_a_port_nothing_listens_on",
+                "(repo / manifest['evals']['dataset_dir']).iterdir()",
+            ),
+        ),
         "not-source",
         "lists the evals dataset folder of a temporary project",
     ),
-    "tests/integration/test_exit_gate.py": (1, "reader", "cs.walk, the shared walk"),
+    "tests/integration/test_exit_gate.py": (
+        (("_walked_shell_scripts", "cs.walk(str(root))"),),
+        "reader",
+        "cs.walk, the shared walk",
+    ),
     "tests/integration/test_finish_update.py": (
-        1,
+        (("_state", "os.walk(str(root))"),),
         "not-source",
         "snapshots a temporary project",
     ),
     "tests/integration/test_gate_evidence_record.py": (
-        2,
+        (
+            ("_documents", "cs.walk(str(_ROOT))"),
+            ("_listing", "path.rglob('*')"),
+        ),
         "reader",
         "_documents uses cs.walk; _listing snapshots a temporary tree",
     ),
     "tests/integration/test_gate_scope.py": (
-        2,
+        (
+            ("_third_party_imports", "cs.walk(str(root))"),
+            (
+                "test_check_range_selection_respects_copier_exclusions.<lambda>",
+                "root.rglob('*')",
+            ),
+            (
+                "test_every_shipped_description_of_the_gate_names_the_real_check_range",
+                "cs.walk(str(_ROOT))",
+            ),
+            (
+                "test_no_code_root_names_a_folded_ast_node",
+                "cs.walk(str(_ROOT / root))",
+            ),
+        ),
         "reader",
-        "_fe_app_dirs, _app_test_files and _test_modules list through source_tree.glob_outside_left_out (planted rows _h_fe_apps, _h_app_tests and _h_gate_modules); one raw site is cs.walk and one lists a temporary root",
+        "_fe_app_dirs, _app_test_files and _test_modules list through source_tree.glob_outside_left_out (planted rows _h_fe_apps, _h_app_tests and _h_gate_modules); three raw sites are cs.walk and one lists a temporary root",
     ),
     "tests/integration/test_idempotence.py": (
-        6,
+        (
+            ("_modules_proved_here", "cs.walk(str(base))"),
+            ("_snapshot", "path.rglob('*')"),
+            ("test_apply_refactor_kill_matrix", "root.rglob('.refactor-tmp-*')"),
+            ("test_restamp_docs_is_a_fixed_point", "out.rglob('*.md')"),
+            ("test_stamp_docs_is_a_fixed_point", "(out / 'docs').rglob('*.md')"),
+            ("test_stamp_docs_is_a_fixed_point", "(out / 'docs').rglob('*.md')"),
+        ),
         "reader",
         "_modules_proved_here uses cs.walk; the rest list generated outputs",
     ),
     "tests/integration/test_index_enforcer_durability.py": (
-        2,
+        (
+            (
+                "test_a_commit_cut_short_leaves_the_earlier_corpus_whole",
+                "path.parent.iterdir()",
+            ),
+            (
+                "test_real_absent_corpus_report_feeds_a_write_free_dry_run",
+                "config.parent.iterdir()",
+            ),
+            (
+                "test_real_absent_corpus_report_feeds_a_write_free_dry_run",
+                "tmp_path.iterdir()",
+            ),
+        ),
         "not-source",
         "lists a temporary directory",
     ),
     "tests/integration/test_install_sources_gate.py": (
-        1,
+        (("_workflow_steps", "workflows.glob('*.yml')"),),
         "not-source",
         "lists the named workflows folder",
     ),
     "tests/integration/test_isolation_docs.py": (
-        1,
+        (("markdown_docs", "root.glob('*.md')"),),
         "reader",
         "markdown_docs lists the docs and tests Markdown through source_tree.glob_outside_left_out (planted row _h_markdown_docs); the raw site globs the *.md files of the root and opens them as files",
     ),
     "tests/integration/test_isolation_gate.py": (
-        3,
+        (
+            (
+                "test_each_further_seam_outside_fails_and_inside_passes",
+                "outside.rglob('*')",
+            ),
+            (
+                "test_each_further_seam_outside_fails_and_inside_passes",
+                "root.iterdir()",
+            ),
+            (
+                "test_each_outside_reach_fails_and_each_inside_one_passes",
+                "(tmp_path / 'outside').iterdir()",
+            ),
+        ),
         "not-source",
         "lists directories the test made",
     ),
     "tests/integration/test_launcher.py": (
-        2,
+        (
+            (
+                "test_a_symlinked_or_tracked_state_path_is_refused_before_anything_runs",
+                "outside.iterdir()",
+            ),
+            (
+                "test_long_scripts_is_read_only_and_ends_on_each_verdict.state",
+                "launched.iterdir()",
+            ),
+        ),
         "not-source",
         "lists directories the test made",
     ),
     "tests/integration/test_make_target_effects.py": (
-        2,
+        (
+            ("_home_snapshot", "os.walk(home, onerror=_raise)"),
+            (
+                "test_a_fifo_or_socket_left_in_home_fails_the_target_and_never_hangs",
+                "base.glob('home-*/pipe')",
+            ),
+        ),
         "not-source",
         "snapshots a temporary home",
     ),
     "tests/integration/test_makefile_copy.py": (
-        3,
+        (
+            ("_snapshot", "os.walk(str(base))"),
+            ("test_an_absent_optional_include_is_silent", "os.listdir(str(dest))"),
+            (
+                "test_an_optional_wildcard_that_matches_a_file_raises",
+                "os.listdir(str(dest))",
+            ),
+        ),
         "not-source",
         "snapshots a temporary directory",
     ),
-    "tests/integration/test_playbook_copies_rung.py": (
-        1,
-        "not-source",
-        "snapshots a temporary tree",
-    ),
-    "tests/integration/test_playbook_lock_gate.py": (
-        1,
-        "not-source",
-        "snapshots a temporary tree",
-    ),
     "tests/integration/test_preflight.py": (
-        3,
+        (
+            ("test_incomplete_install_refuses_before_later_work", "modules.iterdir()"),
+            (
+                "test_preflight_passes_when_every_required_install_exists",
+                "root.rglob('*')",
+            ),
+            (
+                "test_preflight_passes_when_every_required_install_exists",
+                "root.rglob('*')",
+            ),
+        ),
         "not-source",
         "lists a temporary install tree",
     ),
+    "tests/integration/test_showcase_live_levels.py": (
+        (
+            (
+                "test_a_corpus_that_does_not_record_what_its_build_left_out_serves_nothing",
+                "root.rglob('*')",
+            ),
+            (
+                "test_a_corpus_that_does_not_record_what_its_build_left_out_serves_nothing",
+                "root.rglob('*')",
+            ),
+        ),
+        "not-source",
+        "snapshots a scratch project before and after a refused static or llms export",
+    ),
     "tests/integration/test_reference_drift.py": (
-        5,
+        (
+            ("_py_files", "cs.walk(str(base))"),
+            ("copier_jobs", "jobs_dir.glob('*.py')"),
+            ("derived_features", "mcp.glob('*.py')"),
+            ("env_readers", "cs.walk(str(Path(root) / 'src'))"),
+            ("env_readers", "workflows.iterdir()"),
+        ),
         "reader",
         "listed_homes lists the agent, skill and workflow homes through source_tree.glob_outside_left_out (planted row _h_listed_homes); _py_files and env_readers are cs.walk; the jobs and mcp listings glob the *.py files of one named directory and open them as files; the workflow listing at the validity check reads one named directory of workflow files",
     ),
     "tests/integration/test_reference_fragments.py": (
-        3,
+        (
+            ("_tree", "root.rglob('*')"),
+            ("test_two_independent_entries_survive_assembly", "folder.rglob('*.part')"),
+            ("test_two_independent_entries_survive_assembly", "folder.rglob('*.part')"),
+        ),
         "not-source",
         "snapshots a temporary tree and its fragment files",
     ),
     "tests/integration/test_requirement_traceability.py": (
-        5,
+        (
+            (
+                "_criteria_named_only_by_the_bare_id",
+                "(repo / _policy(repo).tests_root).rglob('*.py')",
+            ),
+            ("_empty_specs_root", "(repo / _policy(repo).tests_root).rglob('*.py')"),
+            (
+                "_marked_files_below_a_directory_pytest_skips",
+                "(repo / policy.tests_root).rglob('*.py')",
+            ),
+            ("_test_file", "(repo / policy.tests_root).rglob('*.py')"),
+            ("_tree", "path.rglob('*')"),
+        ),
         "reader",
         "build_scratch lists the tests directory through source_tree.glob_outside_left_out (planted row _h_trace_tests); the other sites list a temporary repository the test built",
     ),
     "tests/integration/test_scratch_root_gate.py": (
-        4,
+        (
+            ("_numbered", "glob.glob(str(scratch / 'pytest-of-*' / 'pytest-[0-9]*'))"),
+            (
+                "test_a_passing_nested_session_leaves_no_test_dir_and_a_failing_one_keeps_its_named_dir",
+                "glob.glob(str(scratch / 'pytest-of-*'))",
+            ),
+            (
+                "test_a_session_given_no_variable_takes_the_memory_root_when_the_host_has_one",
+                "glob.glob(os.path.join(real_disk, 'pytest-of-*'))",
+            ),
+            (
+                "test_a_session_given_no_variable_takes_the_memory_root_when_the_host_has_one",
+                "glob.glob(str(mine / 'pytest-of-*'))",
+            ),
+        ),
         "not-source",
         "globs a scratch directory the test made",
     ),
     "tests/integration/test_script_copy.py": (
-        1,
+        (("_bytes", "root.rglob('*')"),),
         "reader",
         "_consumer_modules lists the tests directory through source_tree.glob_outside_left_out (planted row _h_consumer_seeds); the raw site snapshots a tree the test built",
     ),
+    "tests/integration/test_setup_and_doctor.py": (
+        (("_Project.files", "self.base.rglob('*')"),),
+        "not-source",
+        "snapshots a temporary project before and after a second setup run",
+    ),
     "tests/integration/test_stamp_conflicts.py": (
-        1,
+        (("_state", "os.walk(str(root))"),),
         "not-source",
         "snapshots a temporary project",
     ),
     "tests/integration/test_tool_card_drift.py": (
-        1,
+        (("cards", "(Path(root) / _AGENTS_DIR).rglob('*' + _CARD_SUFFIX)"),),
         "reader",
         "cards filters through source_tree.outside_left_out",
     ),
     "tests/integration/test_toolchain_gate.py": (
-        1,
+        (("_workflows", "folder.iterdir()"),),
         "not-source",
         "lists the named workflows folder",
     ),
     "tests/makefile_copy.py": (
-        1,
+        (("_opaque_include_problems", "glob.glob(os.path.join(root, name))"),),
         "not-source",
         "expands an include pattern the Makefile names",
     ),
     "tests/render_cache.py": (
-        3,
+        (
+            ("RenderCache._render", "dest.iterdir()"),
+            ("_frozen_modes", "os.walk(root)"),
+            ("_thaw", "os.walk(root)"),
+        ),
         "not-source",
         "freezes and thaws a render cache directory",
     ),
+    "tests/requirement_fixture.py": (
+        (("unnamed_requirement", "(project / block['specs_root']).rglob('*.md')"),),
+        "not-source",
+        "lists the specs of a scratch project to append one requirement",
+    ),
     "tests/source_tree.py": (
-        3,
+        (
+            ("_is_project_head", "os.walk(base, onerror=unreadable)"),
+            ("glob_outside_left_out", "Path(base).glob(pattern)"),
+            ("python_files", "cs.walk(str(root))"),
+        ),
         "reader",
         "python_files is the shared test-side walk, glob_outside_left_out is the shared lister and _is_project_head probes one base",
     ),
@@ -1022,9 +1374,21 @@ def _is_listing_call(node):
 
 
 def _source_listing_sites(text, name="<source>"):
-    """(listing calls, import forms that hide one) in one Python source."""
+    """(sorted scope/call sites, hiding imports) without source line numbers."""
     tree = ast.parse(text, filename=name)
-    found = sum(1 for node in ast.walk(tree) if _is_listing_call(node))
+    found = []
+
+    def visit(node, scope):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            scope = scope + (node.name,)
+        elif isinstance(node, ast.Lambda):
+            scope = scope + ("<lambda>",)
+        if _is_listing_call(node):
+            found.append((".".join(scope) or "<module>", ast.unparse(node)))
+        for child in ast.iter_child_nodes(node):
+            visit(child, scope)
+
+    visit(tree, ())
     hidden = []
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module in _LISTING_MODULES:
@@ -1044,16 +1408,16 @@ def _source_listing_sites(text, name="<source>"):
                 for alias in node.names
                 if alias.name in _LISTING_MODULES and alias.asname
             )
-    return found, hidden
+    return tuple(sorted(found)), hidden
 
 
 def _listing_sites(path):
-    """The number of listing calls in one Python file."""
+    """The enclosing scope and call syntax of every listing in one file."""
     return _source_listing_sites(path.read_text(encoding="utf-8"), str(path))[0]
 
 
 def _hidden_listing_imports(path):
-    """Import forms in one file that would hide a listing call from the count."""
+    """Import forms in one file that would hide a listing call from the sites."""
     return _source_listing_sites(path.read_text(encoding="utf-8"), str(path))[1]
 
 
@@ -1070,12 +1434,12 @@ def _inventory_files(root=_ROOT):
 
 
 def _inventory_scan():
-    counts = {}
+    by_file = {}
     for path in _inventory_files():
         sites = _listing_sites(path)
         if sites:
-            counts[path.relative_to(_ROOT).as_posix()] = sites
-    return counts
+            by_file[path.relative_to(_ROOT).as_posix()] = sites
+    return by_file
 
 
 @pytest.mark.parametrize(
@@ -1097,8 +1461,32 @@ def test_the_listing_scan_counts_any_walk_and_refuses_hidden_imports(
     text, calls, hidden
 ):
     found, forms = _source_listing_sites(text)
-    assert (found, len(forms)) == (calls, hidden)
+    assert (len(found), len(forms)) == (calls, hidden)
     assert all(form.startswith("<source>:") for form in forms), "a form names no line"
+
+
+@pytest.mark.parametrize(
+    "replacement",
+    [
+        "def other():\n    return root.glob('*.py')\n",
+        "def scan():\n    return root.glob('*.md')\n",
+        "def scan():\n    return other.glob('*.py')\n",
+        "def scan():\n    return root.rglob('*.py')\n",
+    ],
+)
+def test_listing_inventory_detects_replacement_without_a_count_change(replacement):
+    original = "def scan():\n    return root.glob('*.py')\n"
+    assert _source_listing_sites(original)[0] != _source_listing_sites(replacement)[0]
+
+
+def test_listing_inventory_ignores_line_shifts_but_keeps_duplicate_calls():
+    call = "root.glob('*.py')"
+    source = "def scan():\n    %s\n" % call
+    assert _source_listing_sites(source)[0] == _source_listing_sites("\n" + source)[0]
+    assert (
+        _source_listing_sites(source)[0]
+        != _source_listing_sites(source + "    %s\n" % call)[0]
+    )
 
 
 _LISTER_PROBE = "tests/vendored/lister_probe.py"
@@ -1153,7 +1541,7 @@ def test_every_listing_call_is_a_reader_or_named_not_a_source_walk():
     }
     bad = sorted(
         rel
-        for rel, (_n, kind, why) in _INVENTORY.items()
+        for rel, (_sites, kind, why) in _INVENTORY.items()
         if kind not in _KINDS or not why.strip()
     )
     assert not unlisted, "a file lists directories and has no row: %s" % unlisted

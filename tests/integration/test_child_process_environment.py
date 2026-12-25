@@ -182,11 +182,12 @@ def test_the_model_adapter_child_gets_only_its_declared_credentials(
     fake = tmp_path / "fake-cli"
     fake.write_text("#!/bin/sh\nenv\n", encoding="utf-8")
     fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "key-for-the-child")
     for key, value in _PLANTED.items():
         monkeypatch.setenv(key, value)
     out = get_model("claude-code-headless", binary=str(fake)).run("q")
-    assert "ANTHROPIC_API_KEY=k" in out.splitlines(), out
+    # The child holds the value; the adapter's reply shows it as hidden.
+    assert "ANTHROPIC_API_KEY=<hidden>" in out.splitlines(), out
     assert not set(_PLANTED) & _names(out), out
 
 

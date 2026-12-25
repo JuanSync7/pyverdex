@@ -40,7 +40,7 @@ def test_reading_the_live_store_after_a_copy_is_refused(store_copy):
 def test_reading_the_live_store_after_a_failed_copy_is_refused(store_copy, tmp_path):
     # A directory where the copy goes makes the copy fail inside its read
     # allowance, which must end with it.
-    (tmp_path / "stores" / "live.db" / "live.db").mkdir(parents=True)
+    (tmp_path / "stores" / "store-0" / "live.db" / "live.db").mkdir(parents=True)
     with pytest.raises(IsADirectoryError):
         store_copy(str(OUTSIDE / "live.db"))
     with open(str(OUTSIDE / "live.db"), "rb") as fh:

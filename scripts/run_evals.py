@@ -3,7 +3,7 @@
 title: Run evals — replay the eval suites, or run them live under the spend cap, and write the report
 kind: script
 layer: n/a
-summary: The command line `make eval` (--mode replay) and `make eval-live` (--mode live) run; it calls the evals package and holds no judging logic. It reads config/project.json `evals`, refuses, before writing or deleting anything, a report_dir that reaches its report, its temporary file or the live candidates through a symlink (git's ignore rule and the config's path check both judge the text of the path, not where it leads) and a report_dir git does not ignore, and refuses a git that ran and failed when asked (scripts/git_tree.py GitFailedError, naming git's exit status and stderr: only a git that is not installed, or no repository, means there is no tracked tree to dirty), writes a red placeholder report first so a crash never leaves an earlier green one standing, and removes the earlier report (and, live, the earlier candidates) when the `evals` block is refused, since a refused block cannot say how to write one, then judges every suite and replaces `<evals.report_dir>/<mode>.json` whole with the canonical report. A live run first deletes `<evals.report_dir>/live-candidates/`, then writes one candidate file per suite there, one canonical case line per answered case; it never edits the tracked dataset. Exit 0 when every suite passed, 1 on any fail, CONFIG (scripts/exit_codes.py) when config/project.json or its `evals` block cannot be used (read through scripts/config_loader.py, every key at fault named in one run) or, live, when a setting the model reads (models.timeout_seconds, models.max_reply_bytes) is refused, with a refused report naming the key, 2 when the run was refused for anything else (a schema the block names, the dataset, the call cap, a null or unknown model, an unignored report_dir, a git that failed), and BACKEND_ABSENT (scripts/exit_codes.py) when the live backend is absent. Every refusal and notice built from `evals.report_dir`, a path under it or git's text about one shows it through scripts/config_loader.py `quoted`, `joined` and `shown`, hidden when it holds an `@`. It starts no process itself; a model adapter does, through scripts/child_env.py.
+summary: The command line `make eval` (--mode replay) and `make eval-live` (--mode live) run; it calls the evals package and holds no judging logic. It reads config/project.json `evals`, refuses, before writing or deleting anything, a report_dir that reaches its report or the live candidates through a symlink (git's ignore rule and the config's path check both judge the text of the path, not where it leads) and a report_dir git does not ignore, and refuses a git that ran and failed when asked (scripts/git_tree.py GitFailedError, naming git's exit status and stderr: only a git that is not installed, or no repository, means there is no tracked tree to dirty), writes a red placeholder report first so a crash never leaves an earlier green one standing, and removes the earlier report (and, live, the earlier candidates) when the `evals` block is refused, since a refused block cannot say how to write one, then judges every suite and replaces `<evals.report_dir>/<mode>.json` whole with the canonical report. A live run first deletes `<evals.report_dir>/live-candidates/`, then writes one candidate file per suite there, one canonical case line per judged case; it never edits the tracked dataset. Exit 0 when every suite passed, 1 on any fail, CONFIG (scripts/exit_codes.py) when config/project.json or its `evals` block cannot be used (read through scripts/config_loader.py, every key at fault named in one run) or, live, when a setting the model reads (models.timeout_seconds, models.max_reply_bytes) is refused, with a refused report naming the key, 2 when the run was refused for anything else (a schema the block names, the dataset, the call cap, a null or unknown model, an unignored report_dir, a git that failed, or a report or candidate file that cannot be published, naming that file), and BACKEND_ABSENT (scripts/exit_codes.py) when the live backend is absent. Every refusal and notice built from `evals.report_dir`, a path under it or git's text about one shows it through scripts/config_loader.py `quoted`, `joined` and `shown`, hidden when it holds an `@`. It starts no process itself; a model adapter does, through scripts/child_env.py. Publication uses scripts/atomic_write.py with a unique, exclusively created sibling temporary file and leaves identical bytes untouched.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_evals_gate.py
@@ -12,6 +12,7 @@ rerun_proof: test:tests/integration/test_evals_gate.py
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import shutil
@@ -26,6 +27,7 @@ sys.path.insert(0, _REPO)
 import config_loader  # noqa: E402
 import exit_codes  # noqa: E402 -- The module, not its names: `report` here is the eval report.
 import git_tree  # noqa: E402 — the one definition of what git ignores
+from atomic_write import write_if_changed  # noqa: E402
 from child_env_entry import child_env_errors  # noqa: E402
 from evals import (  # noqa: E402
     ConfigError,
@@ -48,13 +50,7 @@ _CANDIDATES = "live-candidates"
 
 
 def _write(root: str, rel: str, text: str) -> None:
-    # Written beside it, then renamed, so a reader never sees half a report.
-    path = os.path.join(root, rel)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(text)
-    os.replace(tmp, path)
+    write_if_changed(os.path.join(root, rel), text)
 
 
 def _report(
@@ -74,6 +70,7 @@ def _report(
         model=cfg.live_model if mode == "live" else None,
         threshold=cfg.threshold,
         calls=calls,
+        spend_basis=cfg.live_spend_basis if mode == "live" else "unknown",
         result=result,
         reasons=sorted(set(reasons)),
         detail=detail,
@@ -128,6 +125,16 @@ def _summary(rel: str, report: Report) -> None:
     print("eval %s: %s -> %s" % (report.mode, report.result, rel))
 
 
+def _name_kept(root: str, stale: Sequence[str]) -> None:
+    for rel in stale:
+        if os.path.lexists(os.path.join(root, rel)):
+            print(
+                "run_evals: %s is from an earlier run and was kept; it is not "
+                "this run's result" % config_loader.quoted(rel),
+                file=sys.stderr,
+            )
+
+
 def _remove_stale(root: str, report_dir: str | None, mode: str) -> None:
     # A refused evals block cannot say how to write a report (the schema and
     # its version are part of what was refused), so the earlier report goes
@@ -146,6 +153,7 @@ def _remove_stale(root: str, report_dir: str | None, mode: str) -> None:
     linked = git_tree.through_symlink(root, stale)
     if linked:
         _refuse_symlinks(report_dir, linked)
+        _name_kept(root, stale)
         return
     probes = [p if p.endswith(".json") else p + "/x.jsonl" for p in stale]
     try:
@@ -158,8 +166,12 @@ def _remove_stale(root: str, report_dir: str | None, mode: str) -> None:
             % (config_loader.quoted(report_dir), _shown(str(exc))),
             file=sys.stderr,
         )
+        _name_kept(root, stale)
         return
     if loose:
+        # git tracks or lists it, so it is the project's file and not ours to
+        # delete; it still must not pass for this run's result.
+        _name_kept(root, stale)
         return
     for rel in stale:
         path = os.path.join(root, rel)
@@ -175,7 +187,9 @@ def _remove_stale(root: str, report_dir: str | None, mode: str) -> None:
 @child_env_errors
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the eval suites in the requested mode; the exit code is the verdict."""
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[2])
+    parser = argparse.ArgumentParser(
+        description="Replay the eval suites or run them live under the spend cap, and write the report."
+    )
     parser.add_argument("--mode", choices=("replay", "live"), default="replay")
     parser.add_argument(
         "--root", default=None, help="project root (default: this file's repo)"
@@ -218,9 +232,35 @@ def main(argv: Sequence[str] | None = None) -> int:
             "correct the schema file it names and run it again",
         )
 
+    try:
+        return _run(root, cfg, mode)
+    except BrokenPipeError:
+        # The reader of stdout went away: no report file is at fault.
+        raise
+    except OSError as exc:
+        path = exc.filename2 or exc.filename
+        return exit_codes.report(
+            exit_codes.ExitCode.USAGE,
+            "run_evals: a report or candidate file could not be accessed",
+            "%s (%s: %s)"
+            % (
+                _shown(os.path.relpath(path, root) if path else cfg.report_dir),
+                type(exc).__name__,
+                _shown(exc.strerror or "no reason given"),
+            ),
+            "make the file and its directory readable and writable, then run it again",
+        )
+
+
+def _run(root: str, cfg: EvalConfig, mode: str) -> int:
+    """Guard the output paths, judge suites and publish this run's artifacts."""
     rel = "%s/%s.json" % (cfg.report_dir, mode)
     candidates_dir = "%s/%s" % (cfg.report_dir, _CANDIDATES)
-    guarded = [rel, rel + ".tmp"]
+    earlier = (
+        "; any earlier report at %s is from an earlier run, not this run's result"
+        % config_loader.quoted(rel)
+    )
+    guarded = [rel]
     linked = git_tree.through_symlink(
         root, guarded + ([candidates_dir] if mode == "live" else [])
     )
@@ -230,8 +270,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             "run_evals: config/project.json `evals.report_dir` reaches its files "
             "through a symlink; a report or a delete there could land outside "
             "the project, so nothing was written or removed",
-            "%s reaches %s"
-            % (config_loader.quoted(cfg.report_dir), config_loader.joined(linked)),
+            "%s reaches %s%s"
+            % (
+                config_loader.quoted(cfg.report_dir),
+                config_loader.joined(linked),
+                earlier,
+            ),
             "point config/project.json `evals.report_dir` at a real directory "
             "inside the project",
         )
@@ -245,7 +289,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             "run_evals: git could not say whether config/project.json "
             "`evals.report_dir` is ignored, and a failure is not an answer, so "
             "nothing was written",
-            "%s (%s)" % (config_loader.quoted(cfg.report_dir), _shown(str(exc))),
+            "%s (%s)%s"
+            % (config_loader.quoted(cfg.report_dir), _shown(str(exc)), earlier),
             "repair the repository git reads here and run it again",
         )
     if loose:
@@ -253,15 +298,25 @@ def main(argv: Sequence[str] | None = None) -> int:
             exit_codes.ExitCode.USAGE,
             "run_evals: config/project.json `evals.report_dir` is not git-ignored, "
             "and a report there would dirty the tree, so nothing was written",
-            "%s (%s)"
-            % (config_loader.quoted(cfg.report_dir), config_loader.joined(loose)),
+            "%s (%s)%s"
+            % (
+                config_loader.quoted(cfg.report_dir),
+                config_loader.joined(loose),
+                earlier,
+            ),
             "add the directory to .gitignore, or name an ignored one",
         )
 
     placeholder = _report(
         cfg, mode, "incomplete", ["incomplete"], detail="the run did not finish"
     )
-    _write(root, rel, render(placeholder))
+    try:
+        _write(root, rel, render(placeholder))
+    except OSError:
+        # A failed atomic replacement must not leave the previous run green.
+        with contextlib.suppress(FileNotFoundError):  # noqa: DROP002 -- no previous report remains to invalidate
+            os.unlink(os.path.join(root, rel))
+        raise
     if mode == "live" and os.path.isdir(os.path.join(root, candidates_dir)):
         # Candidates are one run's output: an earlier run's must not sit beside
         # this one's, or a refused run would leave old lines looking current.
@@ -336,11 +391,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     _write(root, rel, render(report))
     _summary(rel, report)
     if result == "pass":
-        return exit_codes.ExitCode.SUCCESS
+        return exit_codes.ExitCode.OK
     reasons_text = ", ".join(report.reasons) or result
     if result == "fail":
         return exit_codes.report(
-            exit_codes.ExitCode.FAILURE,
+            exit_codes.ExitCode.FAILED,
             "run_evals: a suite scored below the threshold",
             "%s (%s)" % (rel, reasons_text),
             "read the suite lines above and the report, then fix the capability "

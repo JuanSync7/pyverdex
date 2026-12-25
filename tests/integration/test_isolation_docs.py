@@ -29,7 +29,7 @@ _GUARD = Path(isolation_guard.__file__).resolve()
 _CONFTEST = _GUARD.parent / "conftest.py"
 # The guard directory's own documents, by the names check_B requires of a
 # labelled directory.
-_DIR_DOCS = ("AGENT.md", "README.md")
+_DIR_DOCS = ("AGENTS.md", "README.md")
 _SYMPTOM_HEADER = "| Symptom |"
 # A markdown link's target: the deep-doc cell of a catalogue row is one link.
 _LINK = re.compile(r"\]\(([^)#\s]+)")

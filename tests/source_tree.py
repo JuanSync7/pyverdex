@@ -2,13 +2,11 @@
 title: Test helper — the one reader of the Python tree the gate tests judge
 kind: tests
 layer: n/a
-summary: The walk, the parse and the token readers every tree-wide gate test shares, so no two gates own a different idea of which files are the project's or of what an import points at. `glob_outside_left_out` lists the paths under a base that match a glob, less the trees the checkout declares left out, so a test-side listing of tests/, docs/ or a code home never reads the key itself; `python_files` lists every `*.py` that scripts/check_structure.py `walk` reaches (its IGNORE_DIRS keep vendored and installed code out); `recorded_copies` lists the ones the playbook lock records and `judged_python_files` is `python_files` less those, which the exit-code and import-layer gates walk (a copy is the vault's authoring pattern, skipped by the lock's record and never by a folder name); `record_copies` writes a lock for a test tree; `parse` reads one into a syntax tree and raises SourceTreeError naming the file it cannot; `import_edges` resolves every `import` and `from ... import` to the project file it loads, through an ordered list of search roots, skipping a name the standard library owns; `unresolved_imports` lists each import of the project (an absolute name whose first segment a search root holds as a module, regular package or directory containing project Python files, or any relative name) that loads no file, so a caller can fail loudly instead of reading it as external; `scope_nodes` walks one lexical scope without entering nested definitions, `shadowed_calls` names the calls in it through a name a comprehension binds, and `bindings` resolves that scope's imported names and dotted modules to project files; `comment_starts` lists the comments that open a thought, read through tokenize so a `#` inside a string is never one; `noqa_reasons` reads each `# noqa: CODE <sep> reason` suppression, taking the codes separated by commas or spaces as ruff does. It cannot see an import made through importlib, `__import__` or a `sys.path` entry no search root names: such a name does not resolve and is treated as external.
+summary: The walk, the parse and the token readers every tree-wide gate test shares, so no two gates own a different idea of which files are the project's or of what an import points at. `glob_outside_left_out` lists the paths under a base that match a glob, less the trees the checkout declares left out, so a test-side listing of tests/, docs/ or a code home never reads the key itself; `python_files` lists every `*.py` that scripts/check_structure.py `walk` reaches (its IGNORE_DIRS keep vendored and installed code out); `parse` reads one into a syntax tree and raises SourceTreeError naming the file it cannot; `import_edges` resolves every `import` and `from ... import` to the project file it loads, through an ordered list of search roots, skipping a name the standard library owns; `unresolved_imports` lists each import of the project (an absolute name whose first segment a search root holds as a module, regular package or directory containing project Python files, or any relative name) that loads no file, so a caller can fail loudly instead of reading it as external; `scope_nodes` walks one lexical scope without entering nested definitions, `shadowed_calls` names the calls in it through a name a comprehension binds, and `bindings` resolves that scope's imported names and dotted modules to project files; `comment_starts` lists the comments that open a thought, read through tokenize so a `#` inside a string is never one; `noqa_reasons` reads each `# noqa: CODE <sep> reason` suppression, taking the codes separated by commas or spaces as ruff does. It cannot see an import made through importlib, `__import__` or a `sys.path` entry no search root names: such a name does not resolve and is treated as external.
 """
 
 import ast
-import hashlib
 import io
-import json
 import os
 import sys
 import tokenize
@@ -23,7 +21,6 @@ if _SCRIPTS not in sys.path:
 import changed_cache  # noqa: E402
 import check_structure as cs  # noqa: E402
 import config_loader  # noqa: E402
-import playbook_lock  # noqa: E402
 
 _PY = ".py"
 _INIT = "__init__.py"
@@ -88,56 +85,6 @@ def glob_outside_left_out(root, base, pattern, left_out=None):
     return sorted(outside_left_out(root, Path(base).glob(pattern), left_out))
 
 
-def recorded_copies(root):
-    """The Python files under *root* the playbook lock records, as sorted
-    relative posix paths. A gate that judges the project's own authoring
-    pattern skips exactly these: the key is the lock's record, never a folder
-    name, so the same file left out of the lock is judged. Raises
-    config_loader.ConfigError or playbook_lock.LockUnreadable for a manifest or
-    lock it cannot trust, rather than judging a tree it cannot place."""
-    return sorted(
-        path for path in playbook_lock.recorded_paths(str(root)) if path.endswith(_PY)
-    )
-
-
-def judged_python_files(root):
-    """`python_files` less `recorded_copies`: the files the authoring-pattern
-    gates judge. An empty walk is returned empty, before the lock is read, so a
-    caller can still refuse a tree with no Python file."""
-    files = python_files(root)
-    if not files:
-        return files
-    skipped = set(recorded_copies(root))
-    return [path for path in files if path not in skipped]
-
-
-def record_copies(root, relpaths, playbook="demo"):
-    """Write the playbook lock at its default path under *root* recording
-    *relpaths* (root-relative, inside the default copies directory), each at the
-    sha256 of the file when it exists. A fixture for the tests of what a lock
-    makes a gate skip; the real lock is written only by
-    scripts/playbook_copies.py."""
-    files = {}
-    for relpath in relpaths:
-        path = os.path.join(str(root), relpath)
-        data = b""
-        if os.path.isfile(path):
-            with open(path, "rb") as fh:
-                data = fh.read()
-        files[relpath] = hashlib.sha256(data).hexdigest()
-    lock = os.path.join(str(root), "playbooks", "playbooks.lock.json")
-    os.makedirs(os.path.dirname(lock), exist_ok=True)
-    text = json.dumps(
-        {
-            "schema": "keel-playbook-copies/1",
-            "playbooks": {playbook: {"digest": "a" * 64, "files": files}},
-        },
-        sort_keys=True,
-    )
-    with open(lock, "w", encoding="utf-8") as fh:
-        fh.write(text)
-
-
 def read(root, relpath):
     """The UTF-8 text of *relpath* under *root*, or SourceTreeError naming it."""
     try:
@@ -151,9 +98,23 @@ def parse(root, relpath):
     """The syntax tree of *relpath* under *root*, or SourceTreeError naming it."""
     text = read(root, relpath)
     try:
-        return ast.parse(text, filename=relpath)
+        tree = ast.parse(text, filename=relpath)
     except cs.UNPARSEABLE as exc:
         raise SourceTreeError("%s: cannot be parsed (%s)" % (relpath, exc)) from exc
+    # A traversal can start at any nested scope; keep its file for refusals.
+    for node in ast.walk(tree):
+        if isinstance(
+            node,
+            (
+                ast.Module,
+                ast.ClassDef,
+                ast.FunctionDef,
+                ast.AsyncFunctionDef,
+                ast.Lambda,
+            ),
+        ):
+            setattr(node, "_source_tree_path", relpath)  # noqa: B010 -- AST metadata is not declared by typeshed
+    return tree
 
 
 # --- the import policy ------------------------------------------------------------
@@ -405,8 +366,14 @@ def _scoped(
         else:
             yield from walk(target, local)
 
-    for statement in tree.body:
-        yield from walk(statement, frozenset())
+    try:
+        for statement in tree.body:
+            yield from walk(statement, frozenset())
+    except RecursionError as exc:
+        raise SourceTreeError(
+            "%s: syntax tree traversal exceeds recursion depth"
+            % getattr(tree, "_source_tree_path", "<syntax tree>")
+        ) from exc
 
 
 def _target_names(target: ast.expr) -> FrozenSet[str]:
@@ -642,10 +609,26 @@ def blank(reason):
 
 # --- environment reads -------------------------------------------------------------
 
-_ENVIRON = "environ"
-# The environ methods that read a variable by name.
+# Only these text forms have judged literal-key syntax. Bytes and mutators
+# still enter the inventory, so unsupported references cannot disappear.
+_ENV_MEMBERS = ("environ", "environb", "getenv", "getenvb", "putenv", "unsetenv")
 _ENV_CALLS = ("get", "pop", "setdefault")
-_GETENV = "getenv"
+DYNAMIC_KEY = "dynamic-key"
+WHOLE_ENVIRONMENT = "whole-environment"
+HANDOFF = "handoff"
+UNJUDGED_KINDS = (DYNAMIC_KEY, WHOLE_ENVIRONMENT, HANDOFF)
+_WHOLE_CALLS = (
+    "dict",
+    "list",
+    "set",
+    "frozenset",
+    "tuple",
+    "sorted",
+    "iter",
+    "reversed",
+    "enumerate",
+    "len",
+)
 
 
 def module_strings(tree):
@@ -663,61 +646,243 @@ def module_strings(tree):
     return out
 
 
-def is_environ(node):
-    """True for `environ` or `<anything>.environ`."""
-    return (isinstance(node, ast.Attribute) and node.attr == _ENVIRON) or (
-        isinstance(node, ast.Name) and node.id == _ENVIRON
+def _constant(node):
+    """The text of a string or bytes literal *node* as a variable name; None for
+    anything else, and for bytes that are not UTF-8: no string stands for them,
+    and one decoded with replacement characters would name another variable."""
+    if isinstance(node, ast.Constant):
+        if isinstance(node.value, str):
+            return node.value
+        if isinstance(node.value, bytes):
+            try:
+                return node.value.decode("utf-8")
+            except UnicodeDecodeError:  # noqa: DROP001 -- string_of cannot name non-UTF-8 bytes; reference-drift cli_flags reports an unreadable argument name
+                return None
+    return None
+
+
+def _env_imports(tree):
+    """Imported spellings, eligible imports and whether hasattr is unbound.
+
+    This inventory counts bindings; it never follows an assigned value.
+    A conflicting binding anywhere makes the spelling unjudged.
+    """
+    imported = {}
+    counts = {}
+    top = set(tree.body)
+    eligible = set()
+    for node in ast.walk(tree):
+        names = []
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            names = [node.id]
+        elif isinstance(node, ast.arg):
+            names = [node.arg]
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names = [node.name]
+        elif isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)):
+            names = [node.name] if node.name else []
+        elif isinstance(node, ast.MatchMapping):
+            names = [node.rest] if node.rest else []
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                name = alias.asname or alias.name.split(".")[0]
+                names.append(name)
+                kind = None
+                if isinstance(node, ast.Import) and (
+                    alias.name == "os"
+                    or (alias.name.startswith("os.") and alias.asname is None)
+                ):
+                    kind = "os"
+                elif (
+                    isinstance(node, ast.ImportFrom)
+                    and node.level == 0
+                    and node.module == "os"
+                    and alias.name in _ENV_MEMBERS
+                ):
+                    kind = alias.name
+                if kind is not None:
+                    imported[name] = kind
+                    if node in top and kind in ("os", "environ", "getenv"):
+                        eligible.add(name)
+        for name in names:
+            counts[name] = counts.get(name, 0) + 1
+    return (
+        imported,
+        {name for name in eligible if counts[name] == 1},
+        "hasattr" not in counts and "*" not in counts,
     )
 
 
+def _literal_key(node):
+    """A text literal only; a bound constant or bytes is outside the grammar."""
+    return (
+        node.value
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+        else None
+    )
+
+
+def _env_use(node, kind, parents):
+    """The literal key and site kind of one direct environment reference."""
+    parent = parents.get(node)
+    if kind == "environ" and isinstance(parent, ast.Subscript) and parent.value is node:
+        outer = parents.get(parent)
+        key = None if isinstance(outer, ast.AugAssign) else _literal_key(parent.slice)
+        return key, DYNAMIC_KEY
+    if kind == "environ" and isinstance(parent, ast.Compare):
+        key = None
+        if (
+            len(parent.ops) == 1
+            and isinstance(parent.ops[0], ast.In)
+            and parent.comparators[0] is node
+        ):
+            key = _literal_key(parent.left)
+        return key, DYNAMIC_KEY if any(
+            isinstance(op, (ast.In, ast.NotIn)) for op in parent.ops
+        ) else WHOLE_ENVIRONMENT
+    call = parent
+    if kind == "environ" and isinstance(parent, ast.Attribute):
+        if parent.attr not in _ENV_CALLS:
+            return None, WHOLE_ENVIRONMENT
+        call = parents.get(parent)
+        if not isinstance(call, ast.Call) or call.func is not parent:
+            return None, HANDOFF
+    elif kind != "getenv" or not isinstance(call, ast.Call) or call.func is not node:
+        if (
+            isinstance(parent, (ast.For, ast.AsyncFor, ast.comprehension))
+            and parent.iter is node
+        ):
+            return None, WHOLE_ENVIRONMENT
+        if isinstance(parent, (ast.BinOp, ast.Starred)):
+            return None, WHOLE_ENVIRONMENT
+        if isinstance(parent, ast.Dict) and any(
+            k is None and v is node
+            for k, v in zip(parent.keys, parent.values, strict=True)
+        ):
+            return None, WHOLE_ENVIRONMENT
+        if (
+            isinstance(parent, ast.Call)
+            and isinstance(parent.func, ast.Name)
+            and parent.func.id in _WHOLE_CALLS
+        ):
+            return None, WHOLE_ENVIRONMENT
+        return None, HANDOFF
+    key = None
+    if (
+        not call.keywords
+        and 1 <= len(call.args) <= 2
+        and not any(isinstance(arg, ast.Starred) for arg in call.args)
+    ):
+        key = _literal_key(call.args[0])
+    return key, DYNAMIC_KEY
+
+
 def string_of(node, constants):
-    """The string *node* spells: a literal, or a name in *constants*; else None."""
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return node.value
+    """The string *node* spells: a literal (bytes read as UTF-8, as `environb`
+    names are), or a name in *constants*; else None."""
+    text = _constant(node)
+    if text is not None:
+        return text
     if isinstance(node, ast.Name):
         return constants.get(node.id)
     return None
 
 
-def env_reads(tree):
-    """`(lineno, name)` for every environment variable *tree* reads by a name
-    it spells, sorted: through `environ[...]`, `environ.get/pop/setdefault(...)`,
-    `... in environ` or `getenv(...)`, the name a literal or a module-level
-    string constant. A name held in any other variable is not seen."""
-    constants = module_strings(tree)
-    found = set()
+def env_scan(tree):
+    """Sorted `(reads, unjudged)` sites under a closed literal syntax grammar.
+
+    Judged shapes are text-key subscripts (load, assignment, delete), get,
+    pop, setdefault, getenv and `"key" in environ`. Only module-top imports
+    of os/environ/getenv, under their own names or one alias bound once,
+    qualify. No assignment, constant, attribute or parameter is followed.
+    Every other environment reference, including getattr(os, anything), is
+    an unjudged site. Passing the os module itself to another expression is
+    an unjudged handoff, except a literal attribute-existence probe through
+    the unshadowed builtin hasattr. Repeated sites on one line remain separate.
+    Dotted os imports without an alias bind os too. Indirect access through
+    os.__dict__["environ"], os.path.os or sys.modules["os"] is not seen.
+    """
+    imported, eligible, builtin_hasattr = _env_imports(tree)
+    parents = {
+        child: parent
+        for parent in ast.walk(tree)
+        for child in ast.iter_child_nodes(parent)
+    }
+    reads, unjudged = [], []
     for node in ast.walk(tree):
-        name = None
-        if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load):
-            if is_environ(node.value):
-                name = string_of(node.slice, constants)
+        kind, allowed = None, False
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and imported.get(node.value.id) == "os"
+            and node.attr in _ENV_MEMBERS
+        ):
+            kind = node.attr
+            allowed = node.value.id in eligible
+        elif (
+            isinstance(node, ast.Name)
+            and isinstance(node.ctx, ast.Load)
+            and imported.get(node.id) in _ENV_MEMBERS
+        ):
+            kind = imported[node.id]
+            allowed = node.id in eligible
         elif (
             isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "getattr"
             and node.args
+            and isinstance(node.args[0], ast.Name)
+            and imported.get(node.args[0].id) == "os"
         ):
-            func = node.func
-            if (
-                func.attr in _ENV_CALLS and is_environ(func.value)
-            ) or func.attr == _GETENV:
-                name = string_of(node.args[0], constants)
+            kind = "getattr"
         elif (
-            isinstance(node, ast.Compare)
-            and len(node.ops) == 1
-            and isinstance(node.ops[0], ast.In)
-            and is_environ(node.comparators[0])
+            isinstance(node, ast.Name)
+            and isinstance(node.ctx, ast.Load)
+            and imported.get(node.id) == "os"
         ):
-            name = string_of(node.left, constants)
-        if name:
-            found.add((node.lineno, name))
-    return sorted(found)
+            parent = parents.get(node)
+            if isinstance(parent, ast.Attribute) and parent.value is node:
+                continue
+            if (
+                isinstance(parent, ast.Call)
+                and isinstance(parent.func, ast.Name)
+                and parent.func.id == "getattr"
+                and parent.args
+                and parent.args[0] is node
+            ):
+                continue
+            if (
+                builtin_hasattr
+                and isinstance(parent, ast.Call)
+                and isinstance(parent.func, ast.Name)
+                and parent.func.id == "hasattr"
+                and len(parent.args) == 2
+                and parent.args[0] is node
+                and not parent.keywords
+                and _literal_key(parent.args[1]) is not None
+            ):
+                continue
+            kind = "module"
+        if kind is None:
+            continue
+        key, site_kind = (
+            _env_use(node, kind, parents)
+            if allowed and kind in ("environ", "getenv")
+            else (None, HANDOFF)
+        )
+        if key is not None:
+            reads.append((node.lineno, key))
+        else:
+            unjudged.append((node.lineno, site_kind))
+    return sorted(reads), sorted(unjudged)
 
 
 def python_env_reads(path):
-    """The names of every environment variable the file at *path* reads by a
-    name it spells (env_reads)."""
+    """`(names, unjudged)` for the file at *path*: the set of variable names
+    it reads by a name it spells, and the sorted unjudged sites (env_scan)."""
     tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
-    return {name for _lineno, name in env_reads(tree)}
+    reads, unjudged = env_scan(tree)
+    return {name for _lineno, name in reads}, unjudged
 
 
 # --- config-file reads -------------------------------------------------------------
@@ -731,6 +896,8 @@ _OPEN = "open"
 _SPLIT = "split"
 # Methods of a path object that read the file it names.
 _PATH_READERS = ("read_text", "read_bytes", "open")
+# Refuse uncertain analysis instead of letting path combinations exhaust the gate.
+_PATH_ANALYSIS_LIMIT = 4096
 
 
 def _split(text):
@@ -842,13 +1009,13 @@ def _bind(scope, target, value):
     if not isinstance(target, ast.Name):
         return
     name = target.id
+    parts = _parts(value, scope)
+    seg = _segments(value, scope)
     scope["paths"].pop(name, None)
     scope["parts"].pop(name, None)
-    parts = _parts(value, scope)
     if parts is not None and not isinstance(value, ast.Name):
         scope["parts"][name] = parts
         return
-    seg = _segments(value, scope)
     if seg is not None:
         scope["paths"][name] = seg
 
@@ -868,15 +1035,6 @@ def _assigns(body):
             out.append((node.lineno, node.target, node.value))
         stack.extend(ast.iter_child_nodes(node))
     return sorted(out, key=lambda item: item[0])
-
-
-def _scope_at(base, assigns, lineno):
-    """*base* updated by the *assigns* made before *lineno*."""
-    scope = dict(base, paths=dict(base["paths"]), parts=dict(base["parts"]))
-    for line, target, value in assigns:
-        if line < lineno:
-            _bind(scope, target, value)
-    return scope
 
 
 def _mentions(node, names):
@@ -936,32 +1094,20 @@ def _handed(call, func, indexes):
     return out
 
 
-def _calls_by_scope(tree):
-    """`(call, function or None)` for every call, with the innermost
-    function that holds it."""
-    out = []
-
-    def visit(node, func):
-        for child in ast.iter_child_nodes(node):
-            inner = func
-            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                inner = child
-            if isinstance(child, ast.Call):
-                out.append((child, inner))
-            visit(child, inner)
-
-    visit(tree, None)
-    return out
-
-
 def module_paths(tree):
     """{NAME: segments} for every module-level name *tree* binds to a path
     expression (a string constant, or a join or pathlib construction of
     constants and of names bound so before it), None standing for a segment
     it cannot read, as _segments spells it."""
     scope = {"paths": {}, "parts": {}, "modules": {}}
-    for _line, target, value in _assigns(tree.body):
-        _bind(scope, target, value)
+    try:
+        for _line, target, value in _assigns(tree.body):
+            _bind(scope, target, value)
+    except RecursionError as exc:
+        raise SourceTreeError(
+            "%s: syntax tree traversal exceeds recursion depth"
+            % getattr(tree, "_source_tree_path", "<syntax tree>")
+        ) from exc
     return scope["paths"]
 
 
@@ -1017,52 +1163,325 @@ def imported_paths(root, tree, search_roots):
     return {"modules": modules, "names": names}
 
 
+def _with_definition_parts(owner, *, annotations):
+    """The nodes of *owner*'s scope, with the parts of a nested definition that
+    run in it: decorators, defaults, evaluated annotations, bases and class keywords. A lambda's body
+    is its own scope, so it is an owner here and never a part."""
+    statements = [ast.Expr(owner.body)] if isinstance(owner, ast.Lambda) else owner.body
+    pending = [ast.Module(body=list(statements), type_ignores=[])]
+    nodes = []
+    while pending:
+        part = pending.pop()
+        # Synthetic scopes must retain the source name if their walk refuses.
+        setattr(  # noqa: B010 -- AST metadata is not declared by typeshed
+            part,
+            "_source_tree_path",
+            getattr(owner, "_source_tree_path", "<syntax tree>"),
+        )
+        for node in scope_nodes(part):
+            nodes.append(node)
+            parts = list(getattr(node, "decorator_list", ()))
+            if isinstance(node, ast.ClassDef):
+                parts += node.bases + [keyword.value for keyword in node.keywords]
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                parts += node.args.defaults
+                parts += [part for part in node.args.kw_defaults if part is not None]
+                if annotations and not isinstance(node, ast.Lambda):
+                    args = node.args
+                    parameters = args.posonlyargs + args.args + args.kwonlyargs
+                    parameters += [
+                        arg for arg in (args.vararg, args.kwarg) if arg is not None
+                    ]
+                    parts += [
+                        arg.annotation
+                        for arg in parameters
+                        if arg.annotation is not None
+                    ]
+                    if node.returns is not None:
+                        parts.append(node.returns)
+            if parts:
+                pending.append(
+                    ast.Module(body=[ast.Expr(part) for part in parts], type_ignores=[])
+                )
+    return nodes
+
+
 def config_path_reads(tree, declared, imported=None):
+    """Sorted `(line, declared path)` reads, or a named analysis refusal."""
+    try:
+        return _config_path_reads(tree, declared, imported)
+    except RecursionError as exc:
+        raise SourceTreeError(
+            "%s: syntax tree traversal exceeds recursion depth"
+            % getattr(tree, "_source_tree_path", "<syntax tree>")
+        ) from exc
+
+
+def _config_path_reads(tree, declared, imported):
     """`(lineno, path)` for every read in *tree* of a file in *declared*
     (repo-relative posix paths), sorted. A read is an `open`/`io.open`/`.open`
     call, or `.read_text`/`.read_bytes`/`.open` on a path object, whose path
     is a string constant naming the file, a join or pathlib construction of
     constants whose last segments are its parts (a `*NAME` of a tuple of
     constants, or `*TEXT.split(...)` of such a string, included), a name bound
-    to one at module level or earlier in the same function, a path constant
+    to one anywhere in its binding scope, a path constant
     of another project module bound by name (`from mod import NAME`), or
     `mod.NAME` of such a constant (*imported* is imported_paths); or a call
     to a module-level function of *tree* that opens the parameter the path is
     handed to. A path handed in from outside, opened by a function of
     another module, or built from a value that is not a constant is not seen;
-    neither is a probe such as getmtime or exists, which reads no content."""
+    neither is a probe such as getmtime or exists, which reads no content.
+    Class bindings are invisible to methods. A lambda's body is read as a
+    function's; a decorator, default or base in the scope around it. Only a straight sequence ending
+    in a known safe path before the read refines the assignment union. Other
+    bindings or deletes and delayed reads prevent that refinement. Complete path
+    alternatives preserve suffix correlation; a work ceiling bounds expansion.
+    Function annotations are read unless future annotations defers them.
+    """
     wanted = [(p, _split(p)) for p in sorted(declared)]
     if not wanted:
         raise SourceTreeError("no declared config file to look for -- zero items")
     imported = imported or {}
     module = {
-        "paths": dict(imported.get("names", {})),
+        "paths": {
+            name: {tuple(parts)} for name, parts in imported.get("names", {}).items()
+        },
         "parts": {},
         "modules": dict(imported.get("modules", {})),
     }
-    for _line, target, value in _assigns(tree.body):
-        _bind(module, target, value)
     functions = {
         node.name: node
-        for node in tree.body
+        for node in scope_nodes(tree)
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
     }
     opens = _opening_params(functions)
-    assigns = {}
     found = set()
-    for call, func in _calls_by_scope(tree):
-        if func is None:
-            scope = module
-        else:
-            if func not in assigns:
-                assigns[func] = _assigns(func.body)
-            scope = _scope_at(module, assigns[func], call.lineno)
-        exprs = list(_read_paths(call))
-        callee = _callee(call.func)
-        if isinstance(call.func, ast.Name) and opens.get(callee):
-            exprs += _handed(call, functions[callee], opens[callee])
-        for expr in exprs:
-            path = _declared(_segments(expr, scope), wanted)
-            if path is not None:
-                found.add((call.lineno, path))
+    suffix_size = max(len(parts) for _, parts in wanted)
+    remaining = _PATH_ANALYSIS_LIMIT
+
+    def charge(amount):
+        nonlocal remaining
+        remaining -= amount
+        if remaining < 0:
+            raise SourceTreeError(
+                "%s: config-path analysis exceeds work ceiling"
+                % getattr(tree, "_source_tree_path", "<syntax tree>")
+            )
+
+    def variants(expression, scope):
+        # A complete alternative keeps segments from different paths apart.
+        # Charge before allocating combinations and before evaluating expressions.
+        # Only multiplied alternatives cost: a long literal, or a file of many
+        # constants, has one state per expression and grows linearly.
+        states = [{"paths": {}, "parts": {}, "modules": scope["modules"]}]
+        if isinstance(expression, ast.Call):
+            if _callee(expression.func) not in _JOINERS + (_JOINPATH, _SPLIT):
+                return states
+        elif not isinstance(
+            expression, (ast.Name, ast.Constant, ast.Attribute, ast.Tuple, ast.List)
+        ) and not (
+            isinstance(expression, ast.BinOp) and isinstance(expression.op, ast.Div)
+        ):
+            return states
+        nodes = list(ast.walk(expression))
+        names = {node.id for node in nodes if isinstance(node, ast.Name)}
+        for name in sorted(names):
+            for kind in ("paths", "parts"):
+                values = scope[kind].get(name, ())
+                if not values:
+                    continue
+                if len(states) * len(values) > 1:
+                    charge(len(states) * len(values))
+                states = [
+                    dict(state, **{kind: dict(state[kind], **{name: list(value)})})
+                    for state in states
+                    for value in values
+                ]
+        if len(states) > 1:
+            charge(len(states) * len(nodes))
+        return states
+
+    annotations = not any(
+        isinstance(node, ast.ImportFrom)
+        and node.module == "__future__"
+        and any(alias.name == "annotations" for alias in node.names)
+        for node in tree.body
+    )
+
+    def visit(owner, enclosing, lexical):
+        nonlocal remaining
+        # Independent scopes need not spend each other's analysis allowance.
+        remaining = _PATH_ANALYSIS_LIMIT
+        nodes = _with_definition_parts(owner, annotations=annotations)
+        body = [] if isinstance(owner, ast.Lambda) else owner.body
+        assignments = _assigns(body)
+        scope = {
+            "paths": dict(enclosing["paths"]),
+            "parts": dict(enclosing["parts"]),
+            "modules": enclosing["modules"],
+        }
+        local = {
+            node.id
+            for node in nodes
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
+        }
+        local.update(
+            node.name
+            for node in nodes
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        )
+        if isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            args = owner.args
+            local.update(
+                arg.arg for arg in args.posonlyargs + args.args + args.kwonlyargs
+            )
+            local.update(
+                arg.arg for arg in (args.vararg, args.kwarg) if arg is not None
+            )
+        for name in local:
+            scope["paths"].pop(name, None)
+            scope["parts"].pop(name, None)
+        # Each name holds the union of assignments in its binding scope.
+        # Keeping only a declared path's suffix makes loop propagation finite.
+        changed = True
+        while changed:
+            changed = False
+            for _, target, value in assignments:
+                if not isinstance(target, ast.Name):
+                    continue
+                for state in variants(value, scope):
+                    _bind(state, target, value)
+                    for kind in ("paths", "parts"):
+                        if target.id not in state[kind]:
+                            continue
+                        option = tuple(state[kind][target.id][-suffix_size:])
+                        values = scope[kind].setdefault(target.id, set())
+                        if option not in values:
+                            scope[kind][target.id] = values | {option}
+                            changed = True
+
+        direct = {id(stmt) for stmt in body}
+        straight = {}
+        straight_targets = set()
+        for stmt in nodes:
+            if isinstance(stmt, ast.Assign):
+                pairs = [(target, stmt.value) for target in stmt.targets]
+            elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
+                pairs = [(stmt.target, stmt.value)]
+            else:
+                continue
+            for target, value in pairs:
+                if isinstance(target, ast.Name):
+                    straight.setdefault(target.id, []).append((stmt, value))
+                    straight_targets.add(target)
+
+        # A store outside a plain assignment can change the path after the
+        # apparent safe assignment. Keep the union when sequence is unproven.
+        nonstraight = {
+            node.id
+            for node in nodes
+            if isinstance(node, ast.Name)
+            and isinstance(node.ctx, (ast.Store, ast.Del))
+            and node not in straight_targets
+        }
+
+        for node in nodes:
+            if isinstance(
+                node,
+                (
+                    ast.FunctionDef,
+                    ast.AsyncFunctionDef,
+                    ast.ClassDef,
+                    ast.ExceptHandler,
+                ),
+            ):
+                if node.name is not None:
+                    nonstraight.add(node.name)
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                nonstraight.update(
+                    alias.asname or alias.name.split(".")[0] for alias in node.names
+                )
+                if any(alias.name == "*" for alias in node.names):
+                    nonstraight.update(straight)
+            elif (
+                isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name is not None
+            ):
+                nonstraight.add(node.name)
+            elif isinstance(node, ast.MatchMapping) and node.rest is not None:
+                nonstraight.add(node.rest)
+        delayed = {
+            call
+            for node in nodes
+            if isinstance(node, ast.GeneratorExp)
+            for call in ast.walk(node)
+            if isinstance(call, ast.Call)
+        }
+
+        def overwritten(expr, call):
+            if (
+                not isinstance(expr, ast.Name)
+                or expr.id in nonstraight
+                or call in delayed
+            ):
+                return False
+            pairs = straight.get(expr.id, [])
+            # Refine only a straight sequence with a known safe final path. Aliases,
+            # branches, loops and reads in nested scopes keep the full union.
+            if not pairs or any(id(stmt) not in direct for stmt, _ in pairs):
+                return False
+            earlier = [
+                (stmt, value)
+                for stmt, value in pairs
+                if (stmt.lineno, stmt.col_offset) < (call.lineno, call.col_offset)
+            ]
+            if not earlier:
+                return False
+            last = max(earlier, key=lambda pair: (pair[0].lineno, pair[0].col_offset))[
+                1
+            ]
+            if any(
+                isinstance(node, ast.Name) and node.id in straight
+                for node in ast.walk(last)
+            ):
+                return False
+            segments = [_segments(last, state) for state in variants(last, scope)]
+            return bool(segments) and all(
+                seg
+                and _declared(seg, wanted) is None
+                and (
+                    None not in seg
+                    or (
+                        seg[-1] is not None
+                        and all(seg[-1] != parts[-1] for _, parts in wanted)
+                    )
+                )
+                for seg in segments
+            )
+
+        for node in nodes:
+            if not isinstance(node, ast.Call):
+                continue
+            exprs = list(_read_paths(node))
+            callee = _callee(node.func)
+            if isinstance(node.func, ast.Name) and opens.get(callee):
+                exprs += _handed(node, functions[callee], opens[callee])
+            for expr in exprs:
+                if overwritten(expr, node):
+                    continue
+                for state in variants(expr, scope):
+                    segments = _segments(expr, state)
+                    for candidate in wanted:
+                        path = _declared(segments, [candidate])
+                        if path is not None:
+                            found.add((node.lineno, path))
+        child_lexical = lexical if isinstance(owner, ast.ClassDef) else scope
+        for node in nodes:
+            if isinstance(
+                node,
+                (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda),
+            ):
+                parent = scope if isinstance(node, ast.ClassDef) else child_lexical
+                visit(node, parent, child_lexical)
+
+    visit(tree, module, module)
     return sorted(found)

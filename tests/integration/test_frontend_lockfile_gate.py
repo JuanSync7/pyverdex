@@ -39,7 +39,9 @@ _MIN_LOCKFILE_VERSION = 2
 # each app's manifest, whose `*` matches inside one path segment, as git's
 # `:(glob)` pathspec magic does.
 _FE_APPS = re.compile(
-    r"^FE_APPS\s*:?=\s*\$\(dir \$\(wildcard ([^)\s]+)\)\)\s*$", re.MULTILINE
+    r"^FE_APPS\s*:?=\s*(?P<sorted>\$\(sort )?\$\(dir \$\(wildcard "
+    r"(?P<glob>[^)\s]+)\)\)(?(sorted)\))\s*$",
+    re.MULTILINE,
 )
 
 
@@ -135,7 +137,7 @@ def _app_glob(root=_ROOT):
     """The manifest glob of the Makefile's FE_APPS line."""
     found = _FE_APPS.search((Path(root) / "Makefile").read_text(encoding="utf-8"))
     assert found, "the Makefile no longer names FE_APPS by a package.json glob"
-    return found.group(1)
+    return found.group("glob")
 
 
 def _declared_app(root=_ROOT):

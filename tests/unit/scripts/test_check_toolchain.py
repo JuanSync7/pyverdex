@@ -2,7 +2,7 @@
 title: Unit — check_toolchain (the configured Node major, and the versions CI installs)
 kind: tests
 layer: n/a
-summary: scripts/check_toolchain.py driven with an injected config object and an injected runner, so no case reads config/project.json or spawns node. Mode `node` compares the major of `node --version` with config/project.json `toolchain.node_major`: the configured major passes, a pre-release suffix included, another major is FAILURE naming both majors and the key, and a node that is absent, exits non-zero or prints something that is not a version is FAILURE with a message and never a traceback. Mode `versions` prints `node=<toolchain.node_major>` and `python=<toolchain.python>` one per line, for a workflow step's `$GITHUB_OUTPUT`, read from config and checked with non-default values so a literal cannot pass. A value the loader refuses is CONFIG naming the key, and an unknown mode is USAGE.
+summary: scripts/check_toolchain.py driven with an injected config object and an injected runner, so no case reads config/project.json or spawns node. Mode `node` compares the major of `node --version` with config/project.json `toolchain.node_major`: the configured major passes, a pre-release suffix included, another major is FAILED naming both majors and the key, and a node that is absent, exits non-zero or prints something that is not a version is FAILED with a message and never a traceback. Mode `versions` prints `node=<toolchain.node_major>` and `python=<toolchain.python>` one per line, for a workflow step's `$GITHUB_OUTPUT`, read from config and checked with non-default values so a literal cannot pass. A value the loader refuses is CONFIG naming the key, and an unknown mode is USAGE.
 @covers scripts/check_toolchain.py
 """
 
@@ -48,29 +48,28 @@ def _absent(argv):
 
 def test_node_major_is_compared_to_config(capsys):
     runner = _prints("v24.15.0\n")
-    assert check_toolchain.main(["node"], runner, _config(24)) is ExitCode.SUCCESS
+    assert check_toolchain.main(["node"], runner, _config(24)) is ExitCode.OK
     assert runner.calls == [["node", "--version"]]
 
     # A pre-release build still carries its major.
     nightly = _prints("v24.0.0-nightly20260101\n")
-    assert check_toolchain.main(["node"], nightly, _config(24)) is ExitCode.SUCCESS
+    assert check_toolchain.main(["node"], nightly, _config(24)) is ExitCode.OK
 
     capsys.readouterr()
     wrong = check_toolchain.main(["node"], _prints("v22.1.0\n"), _config(24))
-    assert wrong is ExitCode.FAILURE
+    assert wrong is ExitCode.FAILED
     err = capsys.readouterr().err
     for contract in ("22", "24", "toolchain.node_major"):
         assert contract in err, err
 
     # The comparison follows the config, not a literal: 22 passes when 22 is set.
     assert (
-        check_toolchain.main(["node"], _prints("v22.1.0\n"), _config(22))
-        is ExitCode.SUCCESS
+        check_toolchain.main(["node"], _prints("v22.1.0\n"), _config(22)) is ExitCode.OK
     )
 
     for runner in (_absent, _prints("garbage\n"), _prints("", status=1)):
         capsys.readouterr()
-        assert check_toolchain.main(["node"], runner, _config(24)) is ExitCode.FAILURE
+        assert check_toolchain.main(["node"], runner, _config(24)) is ExitCode.FAILED
         err = capsys.readouterr().err
         assert err.strip(), "a refusal with no message"
         assert "Traceback" not in err
@@ -81,7 +80,7 @@ def test_versions_mode_prints_the_configured_node_and_python(capsys):
         raise AssertionError("versions mode ran %r" % (argv,))
 
     status = check_toolchain.main(["versions"], never, _config(20, "3.12"))
-    assert status is ExitCode.SUCCESS
+    assert status is ExitCode.OK
     assert capsys.readouterr().out == "node=20\npython=3.12\n"
 
 
@@ -104,9 +103,7 @@ def test_a_refused_value_is_a_config_fault_naming_the_key(capsys):
 def test_an_unknown_mode_is_a_usage_error(capsys):
     status = check_toolchain.main(["nod"], _prints("v24.0.0\n"), _config())
     assert status is ExitCode.USAGE
-    assert check_toolchain.main(["--help"], _prints(""), _config()) is (
-        ExitCode.SUCCESS
-    )
+    assert check_toolchain.main(["--help"], _prints(""), _config()) is (ExitCode.OK)
     assert "node" in capsys.readouterr().out
 
 

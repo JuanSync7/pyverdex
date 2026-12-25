@@ -9,7 +9,7 @@ tags: [adr, environment, external-dependency, versioning, reproducibility, modul
 summary: Externals (binaries, env vars, licence servers, mounts, sibling repos, modules) become typed records in config/environment.json; a deterministic check proves the declaration is complete, a prober measures the live host, and a lock plus fingerprint make a result attributable to the environment that produced it.
 id: docs-adr-0005-external-environment-manifest
 created: 2026-08-04
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -194,7 +194,7 @@ comparator gets right, so `opaque` supports only `==` and `in [...]`. A record
 wanting `>=` must declare `pep440` or `semver` and own the consequence. This is
 §18 ("solve the class of inputs") applied rather than quoted.
 
-**6. Providers are a thin-adapter seam, per AGENT.md's first rule.**
+**6. Providers are a thin-adapter seam, per AGENTS.md's first rule.**
 *Environment provider* is the neutral concept; `modules`, `conda`, `spack`,
 `nix`, `container` and plain `path` are interchangeable adapters behind an
 `available()` / `probe()` / `activation()` contract, with the vocabulary in data.

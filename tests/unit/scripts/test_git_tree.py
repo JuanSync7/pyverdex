@@ -2,9 +2,10 @@
 title: Unit — git_tree (what git lists, shared by the gate runner and the evidence writer)
 kind: tests
 layer: n/a
-summary: tree_snapshot lists every path git status reports under a work tree (modified and untracked) and never an ignored one, each joined to its index entries, working content and mode, and nested repository identity; HEAD's commit and branch distinguish clean tree identities, and changed_paths excludes identity keys; tracked answers which of the given paths git tracks, matching each name literally; in_head says whether HEAD's commit holds a path, still true after `rm` and `git rm --cached`, false with no commit, NoGitError with no repository; snapshot_digest is a stable sha256 over that snapshot and changes when one byte of a listed file changes; candidate_files lists the files a commit could carry (tracked, staged, and untracked but not ignored, a force-added ignored file included), sorted, staged_paths lists what the next commit adds or changes, sorted, a staged deletion left out, and reads the index GIT_INDEX_FILE names only when asked for git's repository context; and staged_blob gives the index copy of a path or None; outside a work tree each raises NoGitError, and scripts/run_make_target.py re-exports the same class rather than defining a second one. Runs real git in a tmp_path repository under the hermetic git environment.
+summary: tree_snapshot lists every path git status reports under a work tree (modified and untracked) and never an ignored one, each joined to its index entries, working content and mode, and nested repository identity; HEAD's commit and branch distinguish clean tree identities, and changed_paths excludes identity keys; tracked answers which of the given paths git tracks, matching each name literally; in_head says whether HEAD's commit holds a path, still true after `rm` and `git rm --cached`, false with no commit, NoGitError with no repository; snapshot_digest is a stable sha256 over that snapshot and changes when one byte of a listed file changes; candidate_files lists the files a commit could carry (tracked, staged, and untracked but not ignored, a force-added ignored file included), sorted, staged_paths lists what the next commit adds or changes, sorted, a staged deletion left out, and reads the index GIT_INDEX_FILE names only when asked for git's repository context; and staged_blob gives the index copy of a path or None; outside a work tree each raises NoGitError, whose NoRepositoryError subclass distinguishes confirmed repository absence from a missing git program, and scripts/run_make_target.py re-exports the same class rather than defining a second one. The repository-failure contract is checked in the module header and the scripts roster; a template requires the twin too, while a generated project checks its own roster without the consumed twin. Runs real git in a tmp_path repository under the hermetic git environment. Every tracked path's lstat mode is recorded whatever its status: a clean file going 0644 to 0600, an executable bit under core.filemode=false and a mode change inside a clean gitlink each change the snapshot, snapshot_changes names the path once, changed_paths still lists only what git status lists, and a clean gitlink holds its nested repository's snapshot digest.
 """
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -21,6 +22,183 @@ import run_make_target as rmt  # noqa: E402
 import hermetic_git  # noqa: E402
 
 pytestmark = pytest.mark.unit
+
+
+def test_read_only_argv_preserves_the_compatibility_prefix():
+    assert git_tree.read_only_argv("unused", "status", filter_drivers=["probe"]) == [
+        "git",
+        "--no-optional-locks",
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "log.showSignature=false",
+        "-c",
+        "filter.probe.clean=",
+        "-c",
+        "filter.probe.smudge=",
+        "-c",
+        "filter.probe.process=",
+        "-c",
+        "filter.probe.required=false",
+        "status",
+    ]
+
+
+def test_read_only_git_honours_global_excludes(repo, tmp_path, monkeypatch):
+    excludes = tmp_path / "global-ignore"
+    excludes.write_text("secret.local\n", encoding="utf-8")
+    config = tmp_path / "global-config"
+    config.write_text('[core]\n\texcludesFile = "%s"\n' % excludes, encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    (repo / "secret.local").write_text("private\n", encoding="utf-8")
+    assert (
+        git_tree.read_only_git(
+            str(repo), "ls-files", "--others", "--exclude-standard", "-z"
+        )
+        == ""
+    )
+
+
+def test_read_only_git_preserves_path_bytes_and_carriage_returns(repo, monkeypatch):
+    raw = b"path-\xff\r\n"
+
+    def run(argv, **kwargs):
+        assert not kwargs.get("universal_newlines"), "git paths must be read as bytes"
+        return subprocess.CompletedProcess(argv, 0, raw, b"")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert git_tree.read_only_git(
+        str(repo), "ls-files", filter_drivers=[]
+    ) == os.fsdecode(raw)
+
+
+def test_filter_discovery_accepts_non_utf8_command_bytes(repo):
+    with (repo / ".git" / "config").open("ab") as config:
+        config.write(b'[filter "probe"]\n\tclean = command-\xff\n')
+    assert git_tree.configured_filter_drivers(str(repo)) == ["probe"]
+
+
+def test_repository_directory_returns_the_nearest_entry(repo):
+    nested = repo / "nested"
+    nested.mkdir()
+    assert git_tree.repository_directory(str(nested)) == str(repo)
+    (nested / ".git").write_text("gitdir: absent\n", encoding="utf-8")
+    assert git_tree.repository_directory(str(nested)) == str(nested)
+
+
+def test_public_read_only_git_returns_empty_log_for_a_new_file(repo):
+    assert "read_only_git" in git_tree.__all__
+    assert (
+        git_tree.read_only_git(
+            str(repo), "log", "-1", "--format=%as", "--", "never-committed.md"
+        )
+        == ""
+    )
+
+
+def test_public_read_only_git_refuses_a_failed_log(repo, monkeypatch):
+    run = subprocess.run
+
+    def failed_log(argv, **kwargs):
+        if "log" in argv:
+            return subprocess.CompletedProcess(argv, 128, "", "unreadable history")
+        return run(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", failed_log)
+    with pytest.raises(git_tree.GitFailedError, match="git exited 128"):
+        git_tree.read_only_git(str(repo), "log", "-1", "--format=%as")
+
+
+def test_public_read_only_git_accepts_no_filter_keys(repo):
+    assert git_tree.configured_filter_drivers(str(repo)) == []
+    assert git_tree.read_only_git(
+        str(repo), "rev-parse", "--show-toplevel"
+    ).strip() == str(repo)
+
+
+def test_public_read_only_git_distinguishes_absence_from_failure(tmp_path, monkeypatch):
+    for key, value in hermetic_git.git_env(tmp_path).items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    assert git_tree.repository_directory(str(tmp_path)) is None
+    with pytest.raises(git_tree.NoRepositoryError):
+        git_tree.read_only_git(str(tmp_path), "ls-files")
+    tools = tmp_path / "no-tools"
+    tools.mkdir()
+    monkeypatch.setenv("PATH", str(tools))
+    with pytest.raises(git_tree.NoGitError):
+        git_tree.read_only_git(str(tmp_path), "ls-files")
+
+
+def _repository_contract_rows(root):
+    """The module and roster rows this checkout must judge."""
+    rows = [
+        ("scripts/git_tree.py", "summary: "),
+        ("scripts/README.md", "| `git_tree.py` |"),
+    ]
+    # Copier consumes the twin, but its absence in the template is a fault.
+    if (root / "copier.yml").is_file() or (root / "scripts/README.md.jinja").is_file():
+        rows.append(("scripts/README.md.jinja", "| `git_tree.py` |"))
+    return rows
+
+
+@pytest.mark.parametrize(
+    ("path", "prefix"),
+    _repository_contract_rows(_ROOT),
+)
+def test_git_tree_documents_one_complete_repository_failure_contract(path, prefix):
+    descriptions = [
+        line
+        for line in (_ROOT / path).read_text(encoding="utf-8").splitlines()
+        if line.startswith(prefix)
+    ]
+    assert len(descriptions) == 1, (path, descriptions)
+    for name in (
+        "NoGitError",
+        "NoRepositoryError",
+        "GitFailedError",
+        "BareRepositoryError",
+        "repository_kind",
+        "confined_entry",
+        "refuse_link",
+        "tree_snapshot",
+        "snapshot_digest",
+        "working mode of every tracked path",
+        "clean gitlink",
+    ):
+        assert name in descriptions[0], (path, name)
+
+
+@pytest.mark.parametrize("template", [False, True])
+@pytest.mark.parametrize("twin", [False, True])
+def test_repository_contract_rows_cover_generated_and_template_trees(
+    tmp_path, monkeypatch, template, twin
+):
+    (tmp_path / "scripts").mkdir()
+    for path in ("scripts/git_tree.py", "scripts/README.md"):
+        (tmp_path / path).write_text((_ROOT / path).read_text(encoding="utf-8"))
+    if template:
+        (tmp_path / "copier.yml").touch()
+    if twin:
+        (tmp_path / "scripts/README.md.jinja").write_text(
+            (_ROOT / "scripts/README.md").read_text(encoding="utf-8")
+        )
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    rows = _repository_contract_rows(tmp_path)
+    assert rows == [
+        ("scripts/git_tree.py", "summary: "),
+        ("scripts/README.md", "| `git_tree.py` |"),
+    ] + ([("scripts/README.md.jinja", "| `git_tree.py` |")] if template or twin else [])
+    for path, prefix in rows:
+        if template and not twin and path.endswith(".jinja"):
+            with pytest.raises(FileNotFoundError):
+                test_git_tree_documents_one_complete_repository_failure_contract(
+                    path, prefix
+                )
+        else:
+            test_git_tree_documents_one_complete_repository_failure_contract(
+                path, prefix
+            )
 
 
 @pytest.mark.parametrize(
@@ -91,7 +269,56 @@ def test_confined_path_refuses_unreadable_parent(tmp_path, monkeypatch):
     assert sentinel.read_bytes() == b"external sentinel\n"
 
 
-def _git(repo, env, *argv):
+def test_confined_entry_keeps_the_leaf_lexical_and_resolves_its_parent(tmp_path):
+    root = tmp_path / "project"
+    (root / "actual").mkdir(parents=True)
+    (root / "actual/file").write_bytes(b"inside\n")
+    (root / "dirlink").symlink_to("actual", target_is_directory=True)
+    (root / "alias").symlink_to("actual/file")
+    got = git_tree.confined_entry(str(root), "dirlink/alias")
+    assert got == str(root / "actual" / "alias")
+    assert git_tree.confined_entry(str(root), "alias") == str(root / "alias")
+    assert git_tree.confined_entry(str(root), str(root / "alias")) == str(
+        root / "alias"
+    )
+    assert git_tree.confined_entry(str(root), "missing/new") == str(
+        root / "missing/new"
+    )
+
+
+@pytest.mark.parametrize("spelling", [".", "..", "", "actual/.", "actual/..", "root"])
+def test_confined_entry_refuses_the_boundary_and_a_leaf_that_names_no_entry(
+    tmp_path, spelling
+):
+    root = tmp_path / "project"
+    (root / "actual").mkdir(parents=True)
+    path = str(root) if spelling == "root" else spelling
+    with pytest.raises(git_tree.PathEscape):
+        git_tree.confined_entry(str(root), path)
+
+
+def test_confined_entry_refuses_a_parent_that_leaves_the_root(tmp_path):
+    root = tmp_path / "project"
+    root.mkdir()
+    (tmp_path / "outside").mkdir()
+    (root / "link").symlink_to(tmp_path / "outside", target_is_directory=True)
+    with pytest.raises(git_tree.PathEscape):
+        git_tree.confined_entry(str(root), "link/file")
+
+
+@pytest.mark.parametrize("target", [".", "actual", "actual/file", "missing"])
+def test_confined_entry_can_refuse_a_leaf_that_is_a_link(tmp_path, target):
+    root = tmp_path / "project"
+    (root / "actual").mkdir(parents=True)
+    (root / "actual/file").write_bytes(b"inside\n")
+    (root / "alias").symlink_to(target)
+    with pytest.raises(git_tree.PathEscape, match="link"):
+        git_tree.confined_entry(str(root), "alias", refuse_link=True)
+    assert git_tree.confined_entry(str(root), "alias") == str(root / "alias")
+    assert (root / "actual/file").read_bytes() == b"inside\n"
+
+
+def _git(repo: Path, env: dict[str, str], *argv: str) -> None:
     subprocess.run(
         ["git", *argv], cwd=str(repo), env=env, check=True, capture_output=True
     )
@@ -325,6 +552,21 @@ def test_is_ignored_tells_an_ignored_path_from_a_listed_one(repo):
     assert git_tree.is_ignored(str(repo), "tracked.txt") is False
 
 
+def test_hook_path_is_where_git_would_run_the_hook_from(repo, tmp_path):
+    """A linked worktree runs the main checkout's hooks, and core.hooksPath
+    moves both; a relative one is read from the work tree."""
+    env = hermetic_git.git_env(tmp_path / "work")
+    linked = tmp_path / "linked"
+    _git(repo, env, "worktree", "add", "-q", str(linked))
+    main = str((repo / ".git/hooks/pre-commit").resolve())
+    assert git_tree.hook_path(str(repo), "pre-commit") == main
+    assert git_tree.hook_path(str(linked), "pre-commit") == main
+    _git(repo, env, "config", "core.hooksPath", "shared")
+    for tree in (repo, linked):
+        moved = str(tree.resolve() / "shared/pre-commit")
+        assert git_tree.hook_path(str(tree), "pre-commit") == moved
+
+
 def test_is_ignored_outside_a_work_tree_raises_NoGitError(tmp_path, monkeypatch):
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
     lone = tmp_path / "lone"
@@ -431,6 +673,48 @@ def test_head_commit_is_the_sha_or_none(repo, tmp_path):
     assert git_tree.head_commit(str(empty)) is None
 
 
+def _forget_head_commit(repo):
+    """Delete the loose object HEAD's commit lives in: the ref stays and its
+    commit is unreadable, the state in which `rev-parse --verify -q` exits 1,
+    silently, as it does for no commit at all. Built in the test's own tmp tree."""
+    sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=str(repo),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    os.remove(str(repo / ".git" / "objects" / sha[:2] / sha[2:]))
+
+
+def test_head_commit_of_an_unreadable_object_store_is_GitFailedError(repo, tmp_path):
+    """`rev-parse --verify -q` exits 1, silently, for a HEAD that names no
+    commit and for an object store git cannot read alike, so only a HEAD that
+    provably names a ref which does not exist is unborn. Here the ref exists and
+    its objects are gone: the commit is unknown, not absent."""
+    _forget_head_commit(repo)
+    with pytest.raises(git_tree.GitFailedError) as caught:
+        git_tree.head_commit(str(repo))
+    assert not isinstance(caught.value, git_tree.NoGitError)
+
+
+def test_head_commit_of_a_detached_head_it_cannot_read_is_GitFailedError(
+    repo, tmp_path
+):
+    """A detached HEAD names no ref, so it cannot be an unborn branch."""
+    (repo / ".git" / "HEAD").write_text("%s\n" % ("0" * 40), encoding="utf-8")
+    with pytest.raises(git_tree.GitFailedError):
+        git_tree.head_commit(str(repo))
+
+
+def test_head_commit_of_an_unborn_branch_with_other_branches_is_none(repo, tmp_path):
+    """Unborn is a HEAD that names a ref that does not exist, whatever other
+    refs hold."""
+    env = hermetic_git.git_env(tmp_path / "work")
+    _git(repo, env, "symbolic-ref", "HEAD", "refs/heads/not-yet")
+    assert git_tree.head_commit(str(repo)) is None
+
+
 def test_in_head_names_what_the_head_commit_holds(repo, tmp_path):
     """A committed path is in HEAD after `rm` and after `git rm --cached`; a
     staged new path, an absent one and a `*` pattern are not; a repository
@@ -520,6 +804,25 @@ def test_run_evals_reads_the_one_symlink_check():
 
 
 # --- three answers: git is not installed, no repository, git failed -----------
+
+
+def test_confirmed_repository_absence_is_distinct_from_missing_git(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    root = tmp_path / "no-repository"
+    root.mkdir()
+    with pytest.raises(git_tree.NoGitError) as absent:
+        git_tree.tracked_at_or_under(str(root), ["src"])
+    assert isinstance(absent.value, git_tree.NoRepositoryError)
+    assert "NoRepositoryError" in git_tree.__all__
+
+    no_tools = tmp_path / "no-tools"
+    no_tools.mkdir()
+    monkeypatch.setenv("PATH", str(no_tools))
+    with pytest.raises(git_tree.NoGitError) as missing:
+        git_tree.tracked_at_or_under(str(root), ["src"])
+    assert not isinstance(missing.value, git_tree.NoRepositoryError)
 
 
 def _empty_head(repo):
@@ -665,6 +968,69 @@ def test_inside_a_repository_does_not_cross_a_filesystem(repo, monkeypatch):
     assert git_tree.inside_a_repository(str(deep), crossing) is True
 
 
+def _bare(tmp_path):
+    bare = tmp_path / "bare.git"
+    bare.mkdir()
+    (tmp_path / "work").mkdir(exist_ok=True)
+    _git(bare, hermetic_git.git_env(tmp_path / "work"), "init", "-q", "--bare")
+    return bare
+
+
+def test_repository_kind_tells_a_work_tree_a_bare_repository_and_none(
+    repo, tmp_path, monkeypatch
+):
+    """A bare repository has no `.git` entry (HEAD, objects and refs sit at its
+    root), so the walk for one reads it as no repository; git is asked, and
+    answers three ways."""
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    bare = _bare(tmp_path)
+    lone = tmp_path / "lone"
+    lone.mkdir()
+    assert git_tree.repository_kind(str(repo)) == git_tree.WORK_TREE
+    assert git_tree.repository_kind(str(bare)) == git_tree.BARE
+    assert git_tree.repository_kind(str(lone)) == git_tree.NO_REPOSITORY
+    # A bare repository is a repository: a failure inside it is git failing.
+    assert git_tree.inside_a_repository(str(bare)) is True
+    assert git_tree.inside_a_repository(str(lone)) is False
+
+
+def test_a_bare_repository_is_GitFailedError_never_NoGitError(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    bare = _bare(tmp_path)
+    with pytest.raises(git_tree.GitFailedError) as caught:
+        git_tree.candidate_files(str(bare))
+    assert not isinstance(caught.value, git_tree.NoGitError)
+
+
+@pytest.mark.parametrize("status", [0, 128])
+def test_repository_kind_checks_a_nested_bare_root_before_its_ancestor(
+    tmp_path, monkeypatch, status
+):
+    (tmp_path / ".git").mkdir()
+    bare = tmp_path / "nested.git"
+    bare.mkdir()
+    (bare / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (bare / "objects").mkdir()
+    (bare / "refs").mkdir()
+    monkeypatch.setattr(
+        git_tree,
+        "_run",
+        lambda *a, **k: subprocess.CompletedProcess(
+            [],
+            status,
+            b"true\n" if status == 0 else b"",
+            b"bad config" if status else b"",
+        ),
+    )
+    if status:
+        with pytest.raises(git_tree.GitFailedError):
+            git_tree.repository_kind(str(bare), {})
+    else:
+        assert git_tree.repository_kind(str(bare), {}) == git_tree.BARE
+    (bare / ".git").mkdir()
+    assert git_tree.repository_kind(str(bare), {}) == git_tree.WORK_TREE
+
+
 def test_the_gate_runner_re_exports_both_git_errors():
     assert rmt.GitFailedError is git_tree.GitFailedError
     for name in ("GitFailedError", "NoGitError", "inside_a_repository"):
@@ -726,3 +1092,110 @@ def test_ignored_among_asks_once_and_reads_a_name_with_a_slash_as_a_directory(
     lone.mkdir()
     with pytest.raises(git_tree.NoGitError):
         git_tree.ignored_among(str(lone), ["x/"])
+
+
+# --- KEEL-TREEMODE-1: a mode change of a path git calls clean -------------------
+
+
+def test_a_clean_tracked_file_losing_its_group_bits_is_a_changed_snapshot(repo):
+    """0644 -> 0600 is no change git status can name, so the gate runner's
+    unchanged-tree check read it as none."""
+    path = repo / "tracked.txt"
+    path.chmod(0o644)
+    before = git_tree.tree_snapshot(str(repo))
+    path.chmod(0o600)
+    after = git_tree.tree_snapshot(str(repo))
+    assert git_tree.changed_paths(after) == [], "git lists nothing here"
+    assert after != before
+    assert git_tree.snapshot_changes(before, after) == ["tracked.txt"]
+    assert git_tree.snapshot_digest(after) != git_tree.snapshot_digest(before)
+
+
+def test_the_executable_bit_is_seen_when_git_is_told_to_ignore_it(repo, tmp_path):
+    env = hermetic_git.git_env(tmp_path / "work")
+    _git(repo, env, "config", "core.filemode", "false")
+    path = repo / "tracked.txt"
+    path.chmod(0o644)
+    before = git_tree.tree_snapshot(str(repo))
+    path.chmod(0o755)
+    after = git_tree.tree_snapshot(str(repo))
+    assert git_tree.changed_paths(after) == []
+    assert git_tree.snapshot_changes(before, after) == ["tracked.txt"]
+
+
+def test_every_tracked_path_carries_its_mode_whatever_its_status(repo):
+    """Clean, modified and deleted tracked paths are all recorded; a listed
+    path's name is not repeated in the changed list."""
+    (repo / "other.txt").write_text("x\n", encoding="utf-8")
+    env = hermetic_git.git_env(repo.parent / "work")
+    _git(repo, env, "add", "other.txt")
+    _git(repo, env, "commit", "-q", "-m", "two")
+    before = git_tree.tree_snapshot(str(repo))
+    (repo / "tracked.txt").write_text("edited\n", encoding="utf-8")
+    (repo / "tracked.txt").chmod(0o600)
+    (repo / "other.txt").unlink()
+    after = git_tree.tree_snapshot(str(repo))
+    assert git_tree.snapshot_changes(before, after) == ["other.txt", "tracked.txt"]
+    assert git_tree.changed_paths(after) == ["other.txt", "tracked.txt"]
+
+
+def test_a_clean_tree_has_the_same_snapshot_twice_with_modes_recorded(repo):
+    first = git_tree.tree_snapshot(str(repo))
+    assert git_tree.tree_snapshot(str(repo)) == first
+    assert git_tree.snapshot_changes(first, first) == []
+    assert any("tracked.txt" in key for key in first if key.startswith("\0")), first
+
+
+def _with_clean_submodule(repo, tmp_path):
+    """A gitlink at sub/ whose own repository is clean and committed."""
+    env = hermetic_git.git_env(tmp_path / "work")
+    sub = repo / "sub"
+    sub.mkdir()
+    _git(sub, env, "init", "-q")
+    (sub / "inner.txt").write_text("inner\n", encoding="utf-8")
+    _git(sub, env, "add", "-A")
+    _git(sub, env, "commit", "-q", "-m", "inner")
+    _git(repo, env, "add", "sub")
+    _git(repo, env, "commit", "-q", "-m", "link")
+    return sub, env
+
+
+def test_a_clean_submodule_contributes_its_own_head_and_tree(repo, tmp_path):
+    sub, _env = _with_clean_submodule(repo, tmp_path)
+    snap = git_tree.tree_snapshot(str(repo))
+    assert git_tree.changed_paths(snap) == [], snap
+    assert any(
+        key.startswith("\0") and key.endswith("sub") and "repo:sha256:" in value
+        for key, value in snap.items()
+    ), snap
+
+
+def test_a_mode_change_inside_a_clean_submodule_is_a_changed_snapshot(repo, tmp_path):
+    sub, _env = _with_clean_submodule(repo, tmp_path)
+    (sub / "inner.txt").chmod(0o644)
+    before = git_tree.tree_snapshot(str(repo))
+    (sub / "inner.txt").chmod(0o600)
+    after = git_tree.tree_snapshot(str(repo))
+    assert git_tree.changed_paths(after) == []
+    assert git_tree.snapshot_changes(before, after) == ["sub"]
+
+
+def test_a_new_commit_inside_a_clean_submodule_is_a_changed_snapshot(repo, tmp_path):
+    sub, env = _with_clean_submodule(repo, tmp_path)
+    before = git_tree.tree_snapshot(str(repo))
+    _git(sub, env, "commit", "--allow-empty", "-q", "-m", "move")
+    after = git_tree.tree_snapshot(str(repo))
+    assert after != before
+    assert "sub" in git_tree.snapshot_changes(before, after)
+
+
+@pytest.mark.parametrize("suffix", [b" ", b"\t", b"\n", b"\xff"])
+def test_snapshot_preserves_repository_root_bytes(repo: Path, suffix: bytes) -> None:
+    renamed = Path(os.fsdecode(os.fsencode(repo) + suffix))
+    repo.rename(renamed)
+    repo.mkdir()
+    _git(repo, git_tree.child_env.build_child_env(), "init", "-q")
+    (renamed / "only-in-target").write_text("target")
+    (repo / "only-in-sibling").write_text("sibling")
+    snapshot = git_tree.tree_snapshot(str(renamed))
+    assert git_tree.changed_paths(snapshot) == ["only-in-target"]

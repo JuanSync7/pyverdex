@@ -291,7 +291,13 @@ def _gate_repo(root, makefile, *, git=True):
     (unless `git` is False) one commit, so a run can be proven read-only."""
     (root / "config").mkdir()
     (root / "config" / "project.json").write_text(
-        json.dumps({"make_targets": _GATE_POLICY}), encoding="utf-8"
+        json.dumps(
+            {
+                "make_targets": _GATE_POLICY,
+                "child_env": _template_manifest()["child_env"],
+            }
+        ),
+        encoding="utf-8",
     )
     (root / "Makefile").write_text(makefile, encoding="utf-8")
     if git:
@@ -377,7 +383,7 @@ def test_a_variable_cannot_smuggle_a_write_target_into_a_gate_run(tmp_path):
     marker = tmp_path.parent / (tmp_path.name + "-deployed.marker")
     _gate_repo(
         tmp_path,
-        "WRITE_GUARD = $(if $(findstring i,$(firstword -$(MAKEFLAGS))),"
+        "override WRITE_GUARD = $(if $(findstring i,$(firstword -$(MAKEFLAGS))),"
         "$(error refusing $@: make ignores recipe errors))"
         '@if [ -n "$(CI)$(RALPH)" ]; then exit 1; fi\n'
         'show: ## [local] runs py\n\t$(PY) -c "print(1)"\n'

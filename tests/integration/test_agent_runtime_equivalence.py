@@ -13,19 +13,21 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT))
 
+import optional_deps  # noqa: E402
+
 pytestmark = pytest.mark.integration
 
 # The LangGraph engine is an optional extra; without it there is nothing to
 # compare against, so skip (the inprocess path is covered by the agents' own use).
-pytest.importorskip("langgraph")
+optional_deps.importorskip("langgraph", extra="langgraph")
 
 from agents.index_enforcer import enforce  # noqa: E402
 from agents.wiki_navigator import answer  # noqa: E402
 
 
-def test_index_enforcer_dry_run_identical_across_engines():
-    # Dry-run: gate + report run (read-only, no corpus needed); build/link/fill
-    # are skipped. The report is the same whichever engine walks the plan.
+def test_index_enforcer_dry_run_identical_across_engines(real_corpus):
+    # Dry-run: gate + report run, read-only; build/link/fill are skipped, and the
+    # report refuses an absent corpus. It is the same whichever engine walks the plan.
     a = enforce(execute=False, fix_gaps=True, runtime="inprocess")
     b = enforce(execute=False, fix_gaps=True, runtime="langgraph")
     assert a == b

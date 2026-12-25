@@ -6,6 +6,7 @@ summary: Exercises query_corpus scoring with stems and body excerpts. Visibility
 """
 
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -26,6 +27,58 @@ pytestmark = pytest.mark.unit
 _SERVED = frozenset({"public", "internal"})
 
 
+def test_retrieval_uses_every_alias_chain(tmp_path):
+    source = tmp_path / "guide.md"
+    source.write_text("---\nvisibility: public\n---\n", "utf-8")
+    alias = tmp_path / "private"
+    alias.mkdir()
+    (alias / "README.md").write_text("---\nvisibility: confidential\n---\n", "utf-8")
+    (alias / "guide.md").symlink_to(source)
+    corpus = {
+        "leave_out": [],
+        "nodes": [
+            {
+                "node_id": "guide",
+                "path": "guide.md",
+                "visibility": "public",
+                "summary": "zebra",
+            }
+        ],
+    }
+    assert qc.query(corpus, "zebra", served=_SERVED, root=str(tmp_path)) == []
+    corpus["leave_out"] = ["private"]
+    assert [
+        n["node_id"]
+        for n in qc.query(corpus, "zebra", served=_SERVED, root=str(tmp_path))
+    ] == ["guide"]
+
+
+@pytest.mark.parametrize("fault", ["listing", "record"])
+def test_unjudgeable_visibility_prints_no_nodes(tmp_path, monkeypatch, capsys, fault):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text("{}", "utf-8")
+    corpus = _on_disk(tmp_path, {"nodes": [_node("guide", summary="zebra")]})
+    blocked = tmp_path / "aliases"
+    blocked.mkdir()
+    if fault == "record":
+        del corpus["leave_out"]
+    else:
+        scandir = os.scandir
+
+        def listing(path):
+            if os.fspath(path) == str(blocked):
+                raise PermissionError(13, "listing refused", str(blocked))
+            return scandir(path)
+
+        monkeypatch.setattr(os, "scandir", listing)
+    _corpus_file(tmp_path).write_text(json.dumps(corpus), "utf-8")
+    assert qc.main(["zebra", "--root", str(tmp_path)]) == qc.ExitCode.CONFIG
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "aliases" in captured.err if fault == "listing" else "record" in captured.err
+    assert str(tmp_path) not in captured.err
+
+
 def _node(nid, title="", summary="", excerpt="", tags=(), visibility="internal"):
     return {
         "node_id": nid,
@@ -43,6 +96,7 @@ def _on_disk(root, corpus):
     """*corpus* with each node's file written under *root* at `docs/<id>.md`,
     stating the level its node states (none when the node states none), so
     the level each file states now is the corpus's."""
+    corpus["leave_out"] = []
     (root / "docs").mkdir(exist_ok=True)
     for n in corpus["nodes"]:
         n["path"] = "docs/%s.md" % n["node_id"]
@@ -145,7 +199,7 @@ def test_main_prints_only_the_configured_levels(tmp_path, monkeypatch, capsys):
     path = _corpus_file(tmp_path)
     path.write_text(json.dumps(_on_disk(tmp_path, corpus)), encoding="utf-8")
     monkeypatch.setattr(qc, "ROOT", str(tmp_path))
-    assert qc.main(["zebra", "--corpus", str(path)]) is qc.ExitCode.SUCCESS
+    assert qc.main(["zebra", "--corpus", str(path)]) is qc.ExitCode.OK
     captured = capsys.readouterr()
     assert [n["node_id"] for n in json.loads(captured.out)] == ["open"]
     # Each file states its node's level, so nothing the corpus serves is
@@ -185,7 +239,7 @@ def test_another_checkouts_served_levels_apply(tmp_path, capsys, selector):
     path = _corpus_file(tmp_path)
     path.write_text(json.dumps(_on_disk(tmp_path, corpus)), "utf-8")
     selected = tmp_path if selector == "--root" else path
-    assert qc.main(["zebra", selector, str(selected)]) is qc.ExitCode.SUCCESS
+    assert qc.main(["zebra", selector, str(selected)]) is qc.ExitCode.OK
     captured = capsys.readouterr()
     assert [n["node_id"] for n in json.loads(captured.out)] == ["open"]
 
@@ -258,7 +312,7 @@ def test_a_served_node_names_no_hidden_node_it_links_to(tmp_path, monkeypatch, c
     path = _corpus_file(tmp_path)
     path.write_text(json.dumps(corpus), encoding="utf-8")
     monkeypatch.setattr(qc, "ROOT", str(tmp_path))
-    assert qc.main(["zebra", "--corpus", str(path)]) is qc.ExitCode.SUCCESS
+    assert qc.main(["zebra", "--corpus", str(path)]) is qc.ExitCode.OK
     out = capsys.readouterr().out
     printed = json.loads(out)
     assert printed and all(n["visibility"] == "public" for n in printed)
@@ -306,7 +360,7 @@ def test_a_node_whose_file_now_states_a_stricter_level_is_not_printed(
 
     def printed():
         argv = ["zebra", "--root", str(tmp_path)]
-        assert qc.main(argv) is qc.ExitCode.SUCCESS
+        assert qc.main(argv) is qc.ExitCode.OK
         captured = capsys.readouterr()
         nodes = json.loads(captured.out)
         guide = {n["node_id"] for n in nodes if n["path"] == reclassify.GUIDE}
@@ -376,13 +430,13 @@ def test_a_corpus_is_answered_against_its_own_checkouts_files(
     code, ids, err = _main(
         ["zebra", "--corpus", str(a / "wiki" / "corpus.json")], capsys
     )
-    assert code is qc.ExitCode.SUCCESS and not ids & _GUIDE_IDS
+    assert code is qc.ExitCode.OK and not ids & _GUIDE_IDS
     assert "withheld 2 node(s)" in err and "under a " in err
     assert str(tmp_path) not in err
     code, ids, _ = _main(["zebra", "--corpus", "wiki/corpus.json"], capsys)
-    assert code is qc.ExitCode.SUCCESS and ids == _GUIDE_IDS
+    assert code is qc.ExitCode.OK and ids == _GUIDE_IDS
     code, ids, _ = _main(["zebra", "--root", str(a)], capsys)
-    assert code is qc.ExitCode.SUCCESS and not ids & _GUIDE_IDS
+    assert code is qc.ExitCode.OK and not ids & _GUIDE_IDS
 
 
 def test_a_wiki_linked_into_another_checkout_is_read_with_its_own_files(
@@ -397,7 +451,7 @@ def test_a_wiki_linked_into_another_checkout_is_read_with_its_own_files(
     (b / "wiki").symlink_to(a / "wiki")
     corpus = b / "wiki" / "corpus.json"
     code, ids, _ = _main(["zebra", "--corpus", str(corpus)], capsys)
-    assert code is qc.ExitCode.SUCCESS and ids == _GUIDE_IDS
+    assert code is qc.ExitCode.OK and ids == _GUIDE_IDS
 
 
 @pytest.mark.parametrize("folder", ["c", "readme"])
@@ -411,7 +465,7 @@ def test_a_folder_with_no_corpus_of_its_own_prints_nothing_of_anothers(
     monkeypatch.setattr(qc, "ROOT", str(a))
     root = tmp_path / folder
     code, ids, err = _main(["zebra", "--root", str(root)], capsys)
-    assert code is qc.ExitCode.SUCCESS and ids == set()
+    assert code is qc.ExitCode.OK and ids == set()
     assert f"{root.name}/wiki/corpus.json" in err and "make site-data" in err
     assert str(tmp_path) not in err
 
@@ -457,11 +511,19 @@ def _zebra(**fields):
 @pytest.mark.parametrize(
     "text, fault",
     [
+        (b"{}", "`nodes` is not a list"),
         (b'{"nodes": 5}', "`nodes` is not a list"),
         (b'{"nodes": [1, 2]}', "node 0 is not an object"),
         (_zebra(node_id=3), "node 0 `node_id` is not a string"),
         (_zebra(path=5), "node 0 `path` is not a string or null"),
         (_zebra(title=5), "node 0 `title` is not a string"),
+        (_zebra(kind=5), "node 0 `kind` is not a string"),
+        (_zebra(summary_source=[]), "node 0 `summary_source` is not a string"),
+        (_zebra(owner=5), "node 0 `owner` is not a string or null"),
+        (_zebra(owner_source={}), "node 0 `owner_source` is not a string or null"),
+        (_zebra(anchor=5), "node 0 `anchor` is not a string or null"),
+        (_zebra(lineno="7"), "node 0 `lineno` is not an integer or null"),
+        (_zebra(lineno=True), "node 0 `lineno` is not an integer or null"),
         (_zebra(tags=[1]), "node 0 `tags` is not a list of strings"),
         (_zebra(parent=[]), "node 0 `parent` is not a string or null"),
         (_zebra(links=[5]), "node 0 `links` is not a list of objects"),
@@ -469,11 +531,19 @@ def _zebra(**fields):
         (b"[" * 100000, "nested too deeply to parse"),
     ],
     ids=[
+        "nodes-missing",
         "nodes-not-list",
         "node-not-object",
         "node-id",
         "path",
         "title",
+        "kind",
+        "summary-source",
+        "owner",
+        "owner-source",
+        "anchor",
+        "lineno",
+        "lineno-bool",
         "tags",
         "parent",
         "links",
@@ -584,3 +654,28 @@ def test_corpus_oserror_does_not_repeat_the_host_path(tmp_path, capsys):
     assert "Is a directory" in captured.err
     assert str(tmp_path) not in captured.err
     assert tempfile.gettempdir() not in captured.err
+
+
+@pytest.mark.parametrize("extra", [0, 1], ids=["at-limit", "past-limit"])
+def test_corpus_depth_boundary(tmp_path, monkeypatch, capsys, extra):
+    depth = qc.config_loader.JSON_MAX_DEPTH + extra
+    monkeypatch.setattr(qc.config_loader, "served_visibilities", lambda root: _SERVED)
+    path = _corpus_file(tmp_path)
+    path.write_text(
+        '{"nodes": [], "extra":' + "[" * (depth - 1) + "0" + "]" * (depth - 1) + "}",
+        encoding="utf-8",
+    )
+    result = qc.main(["query", "--root", str(tmp_path)])
+    captured = capsys.readouterr()
+    if extra:
+        assert result is qc.ExitCode.USAGE
+        assert captured.out == ""
+        assert captured.err == (
+            "query_corpus: the corpus cannot be read: "
+            f"{tmp_path.name}/wiki/corpus.json (it is nested too deeply to parse); "
+            "run `make site-data` in its checkout to rebuild it, then rerun\n"
+        )
+    else:
+        assert result is qc.ExitCode.OK
+        assert captured.out == "[]\n"
+        assert captured.err == ""

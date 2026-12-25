@@ -386,15 +386,15 @@ def test_a_nested_include_is_read(repo):
     )
 
 
-def test_an_include_this_check_cannot_resolve_is_unverified(repo):
+def test_an_include_this_check_cannot_resolve_is_an_error_naming_its_line(repo):
     (repo / "Makefile").write_text(
         _HELP_WIDE + "include $(EXTRA)\ninclude *.mk\n", encoding="utf-8"
     )
     cs.check_P()
-    assert cs.errors == []
-    assert len(cs.warnings) == 2 and all("unverified" in w for w in cs.warnings), (
-        cs.warnings
-    )
+    assert cs.warnings == []
+    assert len(cs.errors) == 2 and all("unverified" in e for e in cs.errors), cs.errors
+    assert cs.errors[0].startswith("Makefile:4:") and "$(EXTRA)" in cs.errors[0]
+    assert cs.errors[1].startswith("Makefile:5:") and "*.mk" in cs.errors[1]
 
 
 def test_an_optional_include_that_is_absent_is_silent(repo):

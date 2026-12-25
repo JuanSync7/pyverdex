@@ -3,7 +3,7 @@
 title: scan_secrets — the secret scanner's adapter, over what a commit would carry and over every commit
 kind: script
 layer: n/a
-summary: The gitleaks adapter: runs the scanner config/project.json `secrets.scanner` pins and prints each finding as `file:line rule`, a history finding with its commit's first 12 hex digits after it, never the value. A `secrets.scanner.name` other than gitleaks is CONFIG before anything runs, because the flags, rules file and report fields here are gitleaks's own; another scanner is a second adapter. `other_adapter` and `OTHER_ADAPTER_NEXT` are that rule, which scripts/install_scanner.py applies too. Every mode runs only the program recorded in `secrets.scanner.record_file`, never one found on PATH: no record, one naming another program or rev, a recorded path that is gone or a program whose digest changed is BACKEND_ABSENT naming `make secrets-install`, never a skip. `write_record`, which scripts/install_scanner.py calls, records an absolute path, `secrets.scanner.rev` and the program's sha256, rewriting the file only when its bytes would change. `--staged` scans the staged diff and passes git's repository context, so the index a hook commits is the one judged; a stage that adds or changes no file (nothing staged, or deletions only) is NOTHING_JUDGED, because a scan over zero files proves nothing. `--staged-or-history`, the pre-commit hook's mode, scans the staged diff, or every commit when nothing is staged, as under `pre-commit run --all-files`. `--history` scans every commit `secrets.scanner.history_log_opts` reaches, and options that reach no commit are NOTHING_JUDGED. The scanner is handed redaction, the inline allow comments ignored, an empty ignore directory, a config that only extends its default rules, the finding status `secrets.scanner.leak_exit_code` and a JSON report in a temporary directory, under the allowlisted environment (scripts/child_env.py). Its status and its report must agree: 0 with an empty list, the finding status with findings; anything else, a report that is not a JSON list of findings included, is BACKEND_ABSENT with the scanner's stderr excerpt, because the scanner gave no verdict, so FAILURE always means a finding. A git command that ran and failed is USAGE. `secrets.scanner.exclusions` removes the findings of one rule in one exact file; one the history scan did not use is CONFIG. A scan beside the scanner's own config or ignore file (`secrets.scanner.refused_files`, anywhere git would commit it or at the root) is CONFIG before the scanner runs, because such a file decides what is judged. No repository, or a history with no commit, is NOTHING_JUDGED. Stdlib-only and 3.6-safe, because the pre-commit hook runs it under the host's python3. Every message names configured text (the scanner name, rev, record file, a log option, an exclusion), the recorded program's path and an error's text that may quote one through scripts/config_loader.py `shown`, hidden when it holds an `@`; a refused file the tree holds is named as written. write_record raises PathEscape before mutation for a record outside the project, including an escaping parent symlink; the CLI refuses that configured path with CONFIG before making scan temporaries. Internal links and missing destinations remain allowed. These are call-time checks, not protection against a link swapped before writing.
+summary: The gitleaks adapter: runs the scanner config/project.json `secrets.scanner` pins and prints each finding as `file:line rule`, a history finding with its commit's first 12 hex digits after it, never the value. A `secrets.scanner.name` other than gitleaks is CONFIG before anything runs, because the flags, rules file and report fields here are gitleaks's own; another scanner is a second adapter. `other_adapter` and `OTHER_ADAPTER_NEXT` are that rule, which scripts/install_scanner.py applies too. Every mode runs only the program recorded in `secrets.scanner.record_file`, never one found on PATH: no record, one naming another program or rev, a recorded path that is gone or a program whose digest changed is BACKEND_ABSENT naming `make secrets-install`, never a skip. `write_record`, which scripts/install_scanner.py calls, records an absolute path, `secrets.scanner.rev` and the program's sha256, rewriting the file only when its bytes would change. `--staged` scans the staged diff and passes git's repository context, so the index a hook commits is the one judged; a stage that adds or changes no file (nothing staged, or deletions only) is NOTHING_JUDGED, because a scan over zero files proves nothing. `--staged-or-history`, the pre-commit hook's mode, scans the staged diff, or every commit when nothing is staged, as under `pre-commit run --all-files`. `--history` scans every commit `secrets.scanner.history_log_opts` reaches, and options that reach no commit are NOTHING_JUDGED. The scanner is handed redaction, the inline allow comments ignored, an empty ignore directory, a config that only extends its default rules, the finding status `secrets.scanner.leak_exit_code` and a JSON report in a temporary directory, under the allowlisted environment (scripts/child_env.py). Its status and its report must agree: 0 with an empty list, the finding status with findings; anything else, a report that is not a JSON list of findings included, is BACKEND_ABSENT with the scanner's stderr excerpt, because the scanner gave no verdict, so FAILED always means a finding. A git command that ran and failed is USAGE. `secrets.scanner.exclusions` removes the findings of one rule in one exact file; one the history scan did not use is CONFIG. A scan beside the scanner's own config or ignore file (`secrets.scanner.refused_files`, anywhere git would commit it or at the root) is CONFIG before the scanner runs, because such a file decides what is judged. No repository, or a history with no commit, is NOTHING_JUDGED. Stdlib-only and 3.6-safe, because the pre-commit hook runs it under the host's python3. Every message names configured text (the scanner name, rev, record file, a log option, an exclusion), the recorded program's path and an error's text that may quote one through scripts/config_loader.py `shown`, hidden when it holds an `@`; a refused file the tree holds is named as written. write_record raises PathEscape before mutation for a record outside the project, including an escaping parent symlink; the CLI refuses that configured path with CONFIG before making scan temporaries. Internal parent links and missing destinations remain allowed; a link as the record itself is refused. These are call-time checks, not protection against a link swapped before writing.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/unit/scripts/test_scan_secrets.py
@@ -23,6 +23,7 @@ _SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
+import atomic_write  # noqa: E402
 import config_loader  # noqa: E402
 import git_tree  # noqa: E402
 from child_env import ChildEnvError, build_child_env  # noqa: E402
@@ -130,16 +131,8 @@ def write_if_changed(path, data):
                 return False
     except FileNotFoundError:  # noqa: DROP001 -- no file yet, so nothing to compare: the write below creates it
         pass
-    folder = os.path.dirname(path)
-    os.makedirs(folder, exist_ok=True)
-    handle, scratch = tempfile.mkstemp(dir=folder, prefix=".scanner-")
-    try:
-        with os.fdopen(handle, "wb") as fh:
-            fh.write(data)
-        os.replace(scratch, path)
-    except BaseException:
-        os.unlink(scratch)
-        raise
+    # It names the program every scan runs, so only its user may write it.
+    atomic_write.write_atomic(path, data, mode=0o600)
     return True
 
 
@@ -160,7 +153,7 @@ def write_record(root, cfg, path):
     changed. The caller has checked record_is_ignored. Raises PathEscape before
     writing when the configured record resolves outside the project."""
     destination = os.path.join(root, cfg["record_file"])
-    destination = git_tree.confined_path(root, destination)
+    destination = git_tree.confined_entry(root, destination, refuse_link=True)
     record = {
         "name": cfg["name"],
         "path": path,
@@ -178,9 +171,10 @@ def _recorded(root, cfg):
     try:
         with open(os.path.join(root, rel), encoding="utf-8") as fh:
             record = json.load(fh)
+            config_loader.check_json_depth(record)
     except FileNotFoundError:
         return None, "there is no scanner record at %s" % said
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         return None, "the scanner record %s cannot be read (%s)" % (
             said,
             _shown(str(exc)),
@@ -198,7 +192,14 @@ def _recorded(root, cfg):
         return None, "the scanner record %s holds no absolute path" % said
     if not (os.path.isfile(path) and os.access(path, os.X_OK)):
         return None, "the recorded scanner %s is gone" % _shown(path)
-    if sha256(path) != record.get("sha256"):
+    try:
+        digest = sha256(path)
+    except OSError as exc:
+        return None, "the recorded scanner %s cannot be read (%s)" % (
+            _shown(path),
+            _shown(str(exc)),
+        )
+    if digest != record.get("sha256"):
         return None, "the recorded scanner %s changed after it was recorded" % _shown(
             path
         )
@@ -223,7 +224,7 @@ def check_install(root, cfg):
     program, why = _recorded(root, cfg)
     if program is None:
         return _missing_install(why, cfg)
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 def _refused(root, cfg):
@@ -244,7 +245,8 @@ def _findings(text):
     """The findings in a report, or None when it is not a JSON list of them."""
     try:
         loaded = json.loads(text)
-    except ValueError:  # noqa: DROP001 -- None when the report is not a JSON list, as documented
+        config_loader.check_json_depth(loaded)
+    except (ValueError, RecursionError):  # noqa: DROP001 -- None when the report is not a JSON list, as documented
         return None
     if not isinstance(loaded, list):
         return None
@@ -429,7 +431,7 @@ def _scan(root, cfg, mode):
             "scan_secrets: %s stderr (last %d characters):\n%s\n"
             % (name, git_tree.STDERR_MAX, stderr[-git_tree.STDERR_MAX :].rstrip())
         )
-        # Not FAILURE, which is a finding: the scanner gave no verdict, so the
+        # Not FAILED, which is a finding: the scanner gave no verdict, so the
         # fix is to the scanner, never to a credential.
         return report(
             ExitCode.BACKEND_ABSENT,
@@ -445,7 +447,7 @@ def _scan(root, cfg, mode):
                 % "; ".join(_shown(u) for u in unused)
             )
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "%d candidate secret%s found" % (len(left), "" if len(left) == 1 else "s"),
             on,
             "rotate each credential at its provider before removing it, because "
@@ -464,7 +466,7 @@ def _scan(root, cfg, mode):
         "scan_secrets: %s scan clean (%s %s, %d excused)\n"
         % (_STAGED if staged else _HISTORY, name, _shown(cfg["rev"]), len(findings))
     )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 def main(argv=None, root=None):
@@ -474,7 +476,7 @@ def main(argv=None, root=None):
         # argparse ends the process itself: status 0 after --help, and a usage
         # error it has already written to stderr otherwise.
         if not exc.code:
-            return ExitCode.SUCCESS
+            return ExitCode.OK
         return report(
             ExitCode.USAGE,
             "argparse refused the arguments above",
@@ -515,7 +517,7 @@ def main(argv=None, root=None):
             "fix the child_env block, then rerun",
         )
     except git_tree.GitFailedError as exc:
-        # Not FAILURE, which is a finding: git could not read the input.
+        # Not FAILED, which is a finding: git could not read the input.
         return report(
             ExitCode.USAGE,
             "git failed (%s)" % exc,

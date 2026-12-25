@@ -3,20 +3,25 @@ schema: keel-doc/1
 title: "ADR-K-0029: a vault playbook copy is skipped by four jobs, keyed to the lock that records it and never to its folder"
 kind: adr
 layer: n/a
-status: proposed
+status: superseded
+superseded_by: docs-adr-0032-playbooks-come-from-agent-kit-not-the-vault
 owner: TBD
 tags: [adr, gate, template, vault, playbooks]
 summary: "keel holds byte-exact copies of vault playbooks under playbooks/, recorded in playbooks/playbooks.lock.json. Four jobs skip a path only when that lock records it: the exit-code gate, the import-layer gate, restamp_docs and stamp_docs. The gates whose file selection was read still judge a copy their walk reaches, and the code-root gates never read playbooks/, so the copy inventory is what finds an unrecorded file there. An unreadable lock stops the two rewriters. The CONVENTIONS section 9 question, and whether a copied check script may ship to a generated project, are left to the owner."
 id: docs-adr-0029-playbook-copies-are-skipped-by-lock-record-not-by-path
 created: 2026-11-25
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
 
 # ADR-K-0029: a vault playbook copy is skipped by four jobs, keyed to the lock that records it and never to its folder
 
-**Status:** proposed. It edits no other ADR. It reads its block through the one
+**Status:** superseded 2026-12-25 by [ADR-K-0032](K-0032-playbooks-come-from-agent-kit-not-the-vault.md),
+which removes the copies, the lock and the four skips this ADR describes.
+Accepted 2026-12-08 by the maintainer. The two questions under "Open
+question for the owner" stay open, and a later ADR records their answers.
+It edits no other ADR. It reads its block through the one
 loader of [ADR-K-0022](K-0022-one-config-loader.md) and labels its make targets
 under [ADR-K-0011](K-0011-make-target-effect-labels.md).
 
@@ -55,23 +60,21 @@ by hand escape every gate.
     (above). Three others still judge a copy that their selection reaches, and a
     finding is for the vault: the sync does not hide it.
     - The child-environment gate (check_X) reads a file only when it ends in
-      `.py` (`scripts/check_structure.py` lines 8009 and 8014) and its top-level
-      folder is one `_spawn_roots` lists and `walk()` (lines 416 to 431) enters.
-      `spawn_left_out_folder` (lines 7953 to 7969) is the one pure predicate of
+      `.py` (`scripts/check_structure.py` `check_X`) and its top-level
+      folder is one `_spawn_roots` lists and `walk()` enters.
+      `spawn_left_out_folder` is the one pure predicate of
       that folder rule: a top-level folder that starts with `.` or is named
       `tests`, or any folder on the path named in `IGNORE_DIRS` (for example
       `build` or `.venv`). The sync refuses a recorded path under such a
       folder, and the inventory and the check report it. The predicate does not
       model the loop cache a manifest declares, which `walk()` also leaves out.
     - The swallowed-error gate reads `st.python_files`
-      (`tests/integration/test_swallowed_error_gate.py` line 384), which is the
-      `walk()` rule and the `.py` suffix (`tests/source_tree.py` lines 40 to
-      49). It enters a hidden or `tests` top-level folder, which check_X does
+      (`tests/integration/test_swallowed_error_gate.py` `swallow_findings`), which is the
+      `walk()` rule and the `.py` suffix (`tests/source_tree.py` `python_files`). It enters a hidden or `tests` top-level folder, which check_X does
       not, so there it judges a copy that check_X does not.
     - The committed-secret gate reads what git says a commit could carry,
       tracked, staged or untracked and not ignored, or the `walk()` rule with no
-      repository (`tests/integration/test_committed_secrets_gate.py` lines 166
-      to 178). It judges a file by its base name, so a copy is judged only when
+      repository (`tests/integration/test_committed_secrets_gate.py` `candidates`). It judges a file by its base name, so a copy is judged only when
       its name matches a secret pattern, and a copy git ignores is not judged.
   - A file with another suffix, or none, is read by no Python gate: a copied
     `run.pyw` or `runner` is judged by none of the three. The sync does not

@@ -10,7 +10,7 @@ tags: [generic, overfitting, evals, golden-set, hardcoding, advisory, agents, gu
 summary: How to solve the class behind an eval, golden set or bug report, with tests, review and an advisory answer-key scan.
 id: docs-guides-generic-solution
 created: 2026-06-24
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -24,7 +24,7 @@ green; the code learned nothing. This repo is a **template**: everything built
 from it should solve the **broader problem the example only points at**, not the
 example itself.
 
-The imperative form of this rule lives in the root [`AGENT.md`](../../AGENT.md) and
+The imperative form of this rule lives in the root [`AGENTS.md`](../../AGENTS.md) and
 [`CONVENTIONS.md`](../../CONVENTIONS.md) §18; this is the playbook with worked
 examples. It is the discipline **sibling** of the development loops
 ([dev-loops.md](dev-loops.md); §17): there a test is the pressure that keeps you
@@ -40,7 +40,7 @@ the whole input space, not of the source text. So the real pressure is
 
 - **behavior-asserting tests** that sample more than one case (edge, empty,
   boundary), so a hardcoded answer can't satisfy them — see
-  [`tests/AGENT.md`](../../tests/AGENT.md);
+  [`tests/AGENTS.md`](../../tests/AGENTS.md);
 - **review** that asks "would a sibling input of the same class still work?";
 - an **advisory backstop**, `make advise`, that points at the one smell a static
   scan *can* catch (below).
@@ -281,7 +281,7 @@ wording is a deliberate contract, `# generic-ok: <reason>` says so.
 
 ## See also
 
-- Root [`AGENT.md`](../../AGENT.md) and [`CONVENTIONS.md`](../../CONVENTIONS.md) §18 — the rules in imperative form.
+- Root [`AGENTS.md`](../../AGENTS.md) and [`CONVENTIONS.md`](../../CONVENTIONS.md) §18 — the rules in imperative form.
 - [dev-loops.md](dev-loops.md) — the sibling discipline (§17): test-first, bounded convergence, e2e coverage.
 - [deterministic-checks.md](deterministic-checks.md) — the check catalogue; `make advise` is the `report`-gate advisor.
-- [`tests/AGENT.md`](../../tests/AGENT.md) — assert behavior across a class, keep golden values out of `src/`.
+- [`tests/AGENTS.md`](../../tests/AGENTS.md) — assert behavior across a class, keep golden values out of `src/`.

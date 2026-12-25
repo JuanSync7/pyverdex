@@ -3,7 +3,7 @@
 title: Generic-solution advisor
 kind: script
 layer: n/a
-summary: Read-only advisory. Flags "answer keys" - a distinctive literal a test asserts as its expected value AND hardcoded in src/ logic (the overfit-to-the-eval smell). Advisory only; never fails the build. Stdlib only; runs on Python 3.6+.
+summary: Read-only advisory. Flags "answer keys" - a distinctive literal a test asserts as its expected value AND hardcoded in src/ logic (the overfit-to-the-eval smell). Advisory only; never fails the build. Stdlib only; runs on Python 3.10+.
 """
 
 import argparse
@@ -90,17 +90,13 @@ _STR_THRESHOLD_STRICT = 8
 
 
 def _literal(node):
-    """str/int/float value of a literal node, else None. 3.6 (Str/Num) + 3.8 (Constant)."""
-    if isinstance(node, ast.Constant):  # 3.8+
+    """str/int/float value of a literal node, else None."""
+    if isinstance(node, ast.Constant):
         v = node.value
         if isinstance(v, bool):  # bools are not answer keys
             return None
         return v if isinstance(v, (str, int, float)) else None
-    if isinstance(node, ast.Str):  # 3.6
-        return node.s
-    if isinstance(node, ast.Num):  # 3.6
-        return node.n
-    return None  # NameConstant (bool/None) -> not tracked
+    return None
 
 
 def is_distinctive(value, strict):
@@ -176,7 +172,7 @@ def _is_data_module(path):
         return True
     if base == "fixtures.py" or base.endswith("_fixtures.py"):
         return True
-    parts = path.replace(os.sep, "/").split("/")
+    parts = os.path.relpath(path, ROOT).replace(os.sep, "/").split("/")
     return "data" in parts or "fixtures" in parts
 
 
@@ -398,14 +394,14 @@ def main(argv=None):
     if args.json:
         json.dump(findings, sys.stdout, indent=2, sort_keys=True)
         sys.stdout.write("\n")
-        return ExitCode.SUCCESS
+        return ExitCode.OK
 
     for loc in empty_pragmas:
         print("generic-solution: suppression with no reason at %s" % loc)
 
     if not findings:
         print("generic-solution: no hardcoded answer keys found.  (advisory)")
-        return ExitCode.SUCCESS
+        return ExitCode.OK
 
     print(
         "generic-solution: scanning for hardcoded answer keys "
@@ -429,7 +425,7 @@ def main(argv=None):
         "%d suppressed.  (advisory - a static check cannot prove code is generic; "
         "review, don't obey)" % (len(findings), len(files), suppressed)
     )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

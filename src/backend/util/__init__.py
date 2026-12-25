@@ -5,4 +5,6 @@ public_api: yes
 summary: Generic, domain-agnostic helpers (no domain knowledge here).
 """
 
-__all__: list[str] = []
+from ._json import JSON_MAX_DEPTH, JsonTooDeep, check_json_depth
+
+__all__ = ["JSON_MAX_DEPTH", "JsonTooDeep", "check_json_depth"]

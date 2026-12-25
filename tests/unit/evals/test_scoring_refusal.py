@@ -2,7 +2,7 @@
 title: Unit — scorer refusals stay within their eval case
 kind: tests
 layer: n/a
-summary: ScoringRefused becomes a case error while a plain scorer ValueError stops replay and run_live; a live regex child failure preserves every paid reply's candidate and lets later cases score.
+summary: ScoringRefused becomes a case error while a plain scorer ValueError stops replay and run_live; a live regex child failure omits the unjudged candidate and lets later cases score.
 """
 
 import json
@@ -131,7 +131,7 @@ def test_replay_records_regex_timeout_and_continues(
         SCORERS["regex"].score("response", {"pattern": "pattern"})
 
 
-def test_live_records_regex_child_failure_and_keeps_every_candidate(
+def test_live_records_regex_child_failure_and_keeps_only_judged_candidates(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     replies = ["ACK\n", "a" * 28 + "b\n", "ACK"]
@@ -205,6 +205,7 @@ def test_live_records_regex_child_failure_and_keeps_every_candidate(
                     },
                 }
                 for case, reply in zip(suite.cases, replies, strict=True)
+                if case.id != "refused"
             ],
         )
     ]

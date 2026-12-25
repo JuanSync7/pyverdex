@@ -606,7 +606,7 @@
       "tier": "gate",
       "status": "on",
       "title": "A practice enforced by a document names that document where an agent reads it",
-      "mechanism": "check_structure.py check_U -- every `doc:` mechanism within one hop of the root AGENT.md",
+      "mechanism": "check_structure.py check_U -- every `doc:` mechanism within one hop of the root AGENTS.md",
       "subject": "docs",
       "enforced_by": [
         "check:CHECK-U"

@@ -3,7 +3,7 @@
 title: Query corpus
 kind: script
 layer: n/a
-summary: Read-only retrieval over one checkout's wiki/corpus.json — the wiki_navigator's, practice_refactor's and doc_reviewer's tool. `--root` or `--corpus` names the checkout, never both: scripts/corpus_level.py checkout derives the corpus from the root, or the root from a corpus at some directory's wiki/corpus.json, so a corpus is read only with the files of the checkout that keeps it, and both given, an empty `--root`, a corpus anywhere else, or a `--corpus` that does not exist, is refused with exit USAGE and nothing printed. Every diagnostic names a checkout by its folder and a relative file, never its absolute host path; an OS read fault gives its reason without the exception filename. It reads corpus.served_visibilities from that checkout's config/project.json, and a refused value names that checkout's folder and config/project.json without its absolute host path. It prints only nodes whose file in that checkout may be served at a level in config/project.json corpus.served_visibilities as it stands on disk now (config_loader.is_served_now over corpus_level.stated_now, read once per file), so a file reclassified after the corpus was built, or one whose level cannot be read, is not printed, each printed node with every other node's id cut from its links, children and parent (config_loader.cut_hidden). A root that does not exist, or a corpus that cannot be read (not UTF-8, not JSON, nested too deeply to parse, not a JSON object, or not the shape it reads: `nodes` not a list of objects each with a string `node_id`, or a field it reads of another type, checked once where the corpus is loaded, shape_fault), is refused with exit USAGE and nothing printed; a checkout with no corpus, named by `--root` or the default, prints `[]`, naming on stderr where its corpus would be; and the count of nodes withheld because their file now states a stricter level, or none that can be read, goes to stderr.
+summary: Read-only retrieval over one checkout's wiki/corpus.json — the wiki_navigator's, practice_refactor's and doc_reviewer's tool. `--root` or `--corpus` names the checkout, never both: scripts/corpus_level.py checkout derives the corpus from the root, or the root from a corpus at some directory's wiki/corpus.json, so a corpus is read only with the files of the checkout that keeps it, and both given, an empty `--root`, a corpus anywhere else, or a `--corpus` that does not exist, is refused with exit USAGE and nothing printed. Every diagnostic names a checkout by its folder and a relative file, never its absolute host path; an OS read fault gives its reason without the exception filename. It reads corpus.served_visibilities from that checkout's config/project.json, and a refused value names that checkout's folder and config/project.json without its absolute host path. It prints only nodes whose file in that checkout may be served at a level in config/project.json corpus.served_visibilities as it stands on disk now (config_loader.is_served_now over corpus_level.stated_now, read once per file over the full walked chain, including alias paths and build exclusions), so a file reclassified after the corpus was built, or one whose level cannot be read, is not printed, each printed node with every other node's id cut from its links, children and parent (config_loader.cut_hidden). A root that does not exist, or a corpus that cannot be read (not UTF-8, not JSON, nested too deeply to parse, not a JSON object, or not the shape it reads: `nodes` not a list of objects each with a string `node_id`, or a field it reads of another type, checked once where the corpus is loaded, corpus_level.shape_fault), is refused with exit USAGE and nothing printed; a checkout with no corpus, named by `--root` or the default, prints `[]`, naming on stderr where its corpus would be; a nonempty corpus with a missing or unusable `leave_out` record or an unlistable visibility-chain directory exits CONFIG (14), names the fault and prints no nodes; and the count of nodes withheld because their file now states a stricter level, or none that can be read, goes to stderr.
 """
 
 from __future__ import annotations
@@ -63,58 +63,17 @@ def _tokens(text: str) -> set:
     return out
 
 
-# The node fields query_corpus reads, by the shape it reads them in.
-_TEXT_FIELDS = ("title", "summary", "text_excerpt")
-_TEXT_OR_NULL_FIELDS = ("path", "parent")
-_STRING_LIST_FIELDS = ("tags", "children")
-
-
-def shape_fault(corpus: dict) -> str:
-    """The first way *corpus* is not the shape query_corpus reads, or "" when
-    it is: `nodes`, when present, a list of objects, each with a string
-    `node_id`, and every other field it reads, when present, of the type it
-    reads (served_now, rank, config_loader.cut_hidden)."""
-    nodes = corpus.get("nodes", [])
-    if not isinstance(nodes, list):
-        return "`nodes` is not a list"
-    for index, node in enumerate(nodes):
-        fault = _node_fault(node)
-        if fault:
-            return "node %d %s" % (index, fault)
-    return ""
-
-
-def _node_fault(node: object) -> str:
-    """The first way one corpus *node* is not the shape query_corpus reads,
-    or ""."""
-    if not isinstance(node, dict):
-        return "is not an object"
-    if not isinstance(node.get("node_id"), str):
-        return "`node_id` is not a string"
-    for field in _TEXT_FIELDS:
-        if field in node and not isinstance(node[field], str):
-            return "`%s` is not a string" % field
-    for field in _TEXT_OR_NULL_FIELDS:
-        if node.get(field) is not None and not isinstance(node[field], str):
-            return "`%s` is not a string or null" % field
-    for field in _STRING_LIST_FIELDS:
-        value = node.get(field, [])
-        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-            return "`%s` is not a list of strings" % field
-    links = node.get("links", [])
-    if not isinstance(links, list) or not all(
-        isinstance(link, dict) and isinstance(link.get("to"), str) for link in links
-    ):
-        return "`links` is not a list of objects each with a string `to`"
-    return ""
-
-
 def served_now(corpus: dict, served: Collection[str], root: str) -> tuple[dict, int]:
     """(the nodes of *corpus* whose file under *root* may be served at a level
     in *served* as it stands on disk now, keyed by node id; the count of nodes
     the corpus itself serves that are withheld because their file now states
     a stricter level, or none that can be read). config_loader.is_served_now
     decides; a node the corpus does not serve is not counted."""
+    if not corpus.get("nodes"):
+        return {}, 0
+    # Guessing the exclusions could omit an alias the build ranked by.
+    leave_out = corpus_level.leave_out_from_record(root, corpus.get("leave_out"))
+    walked = corpus_level.chain_walk(root, leave_out)
     # A file's sections share its path, so its level is read once.
     stated: dict = {}
     nodes = {}
@@ -122,7 +81,7 @@ def served_now(corpus: dict, served: Collection[str], root: str) -> tuple[dict, 
     for n in corpus.get("nodes", []):
         path = n.get("path")
         if path not in stated:
-            stated[path] = corpus_level.stated_now(root, path)
+            stated[path] = corpus_level.stated_now(root, path, walked)
         if config_loader.is_served_now(n, served, stated[path]):
             nodes[n["node_id"]] = n
         elif config_loader.is_served(n, served):
@@ -261,10 +220,11 @@ def main(argv=None) -> int:
             file=sys.stderr,
         )
         print("[]")
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     try:
         with open(path, encoding="utf-8") as fh:
             corpus = json.load(fh)
+        config_loader.check_json_depth(corpus)
     except OSError as exc:
         # str(exc) repeats the absolute filename; keep only the OS reason.
         corpus, fault = None, exc.strerror or "OS read error"
@@ -274,11 +234,7 @@ def main(argv=None) -> int:
     except RecursionError:  # noqa: DROP001 -- the fault is reported below through the exit helper
         corpus, fault = None, "it is nested too deeply to parse"
     else:
-        fault = (
-            shape_fault(corpus)
-            if isinstance(corpus, dict)
-            else "it is not a JSON object"
-        )
+        fault = corpus_level.shape_fault(corpus)
     if fault:
         return report(
             ExitCode.USAGE,
@@ -287,7 +243,15 @@ def main(argv=None) -> int:
             % (config_loader.checkout_name(root, corpus_level.CORPUS_PATH), fault),
             "run `make site-data` in its checkout to rebuild it, then rerun",
         )
-    nodes, withheld = served_now(corpus, served, root)
+    try:
+        nodes, withheld = served_now(corpus, served, root)
+    except (corpus_level.ChainWalkRefused, ValueError) as exc:
+        return report(
+            ExitCode.CONFIG,
+            "query_corpus: the visibility chain cannot be judged",
+            "%s: %s" % (corpus_level.CORPUS_PATH, exc),
+            "repair the directory access or rebuild the corpus, then rerun",
+        )
     if withheld:
         print(
             "query_corpus: withheld %d node(s) the corpus serves, whose file "
@@ -299,7 +263,7 @@ def main(argv=None) -> int:
     hits = rank(nodes, args.question, max_nodes=args.max_nodes)
     json.dump(hits, sys.stdout, indent=2, sort_keys=True)
     sys.stdout.write("\n")
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

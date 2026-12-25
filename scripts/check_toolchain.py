@@ -3,7 +3,7 @@
 title: check_toolchain — the configured Node major, and the versions CI installs
 kind: script
 layer: n/a
-summary: One home for the toolchain versions config/project.json `toolchain` declares. Mode `node` runs `node --version` and compares its major with `toolchain.node_major`; another major, a node that is not on PATH, one that exits non-zero, or output that is not `v<major>.<minor>.<patch>` is FAILURE with a three-part message, so `make fe-install` refuses before npm resolves a tree under the wrong runtime. Mode `versions` prints `node=<toolchain.node_major>` and `python=<toolchain.python>`, one per line, for a CI step that appends them to `$GITHUB_OUTPUT` (the step id is `toolchain`), so setup-node and setup-python read the config and never a literal. A value the loader refuses is CONFIG naming the key; an unknown mode is USAGE. It writes nothing. Stdlib-only and 3.6-safe, because `make fe-install` may run it under an interpreter older than requires-python.
+summary: One home for the toolchain versions config/project.json `toolchain` declares. Mode `node` runs `node --version` and compares its major with `toolchain.node_major`; another major, a node that is not on PATH, one that exits non-zero, or output that is not `v<major>.<minor>.<patch>` is FAILED with a three-part message, so `make fe-install` refuses before npm resolves a tree under the wrong runtime. Mode `versions` prints `node=<toolchain.node_major>` and `python=<toolchain.python>`, one per line, for a CI step that appends them to `$GITHUB_OUTPUT` (the step id is `toolchain`), so setup-node and setup-python read the config and never a literal. A value the loader refuses is CONFIG naming the key; an unknown mode is USAGE. It writes nothing. Stdlib-only and 3.6-safe, because `make fe-install` may run it under an interpreter older than requires-python.
 """
 
 import argparse
@@ -62,13 +62,13 @@ def _node(major, runner):
     try:
         status, text = runner(list(_NODE))
     except OSError as exc:
-        return report(ExitCode.FAILURE, "node cannot be run (%s)" % exc, where, fix)
+        return report(ExitCode.FAILED, "node cannot be run (%s)" % exc, where, fix)
     if status != 0:
-        return report(ExitCode.FAILURE, "node --version exited %d" % status, where, fix)
+        return report(ExitCode.FAILED, "node --version exited %d" % status, where, fix)
     found = _NODE_VERSION.match(text.strip())
     if found is None:
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "node --version printed %r, which is not v<major>.<minor>.<patch>"
             % text.strip(),
             where,
@@ -77,14 +77,14 @@ def _node(major, runner):
     have = int(found.group(1))
     if have != major:
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "node major is %d, and config/project.json toolchain.node_major is %d"
             % (have, major),
             where,
             fix,
         )
     sys.stdout.write("check_toolchain: node %s is major %d\n" % (text.strip(), major))
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 @child_env_errors
@@ -95,7 +95,7 @@ def main(argv=None, runner=None, loaded=None):
         # argparse ends the process itself: status 0 after --help, and a usage
         # error it has already written to stderr otherwise.
         if not exc.code:
-            return ExitCode.SUCCESS
+            return ExitCode.OK
         return report(
             ExitCode.USAGE,
             "argparse refused the arguments above",
@@ -118,7 +118,7 @@ def main(argv=None, runner=None, loaded=None):
     major, python = values[_KEYS[0]], values[_KEYS[1]]
     if args.mode == "versions":
         sys.stdout.write("node=%d\npython=%s\n" % (major, python))
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     return _node(major, _run if runner is None else runner)
 
 

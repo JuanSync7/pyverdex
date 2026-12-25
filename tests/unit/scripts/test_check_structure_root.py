@@ -2,7 +2,7 @@
 title: Unit — check_structure judges a root it is given
 kind: tests
 layer: n/a
-summary: The gate's root override, pinned. `run_checks(root)` judges the tree at *root*, never keel's own; it resets every piece of module state a run accumulates (the unreadable-file memo included), so a second run in one process sees nothing of the first; and it attributes each message to the check letter that emitted it. A valid cache declaration also passes before git init. `CHECKS` lists every `check_<LETTER>` the module defines, in order, so a check that is defined but not registered fails here. `main(['--root', path])` prints today's report shape and exit code for that root, refuses a root that is not a directory with exit 2, and `main()` with no argv still judges the template whatever `sys.argv` holds.
+summary: The gate's root override, pinned. `run_checks(root)` judges the tree at *root*, never keel's own; it resets every piece of module state a run accumulates (the unreadable-file memo included), so a second run in one process sees nothing of the first; and it attributes each message to the check letter that emitted it. A valid cache declaration also passes before git init. A refused child environment warns that cache/excluded-tree git state is unverified and errors on unverified tracked Ruff sources, prints no credential, preserves path-shape errors and leaves unverified trees visible. `CHECKS` lists every `check_<LETTER>` the module defines, in order, so a check that is defined but not registered fails here. `main(['--root', path])` prints today's report shape and exit code for that root, refuses a root that is not a directory with exit 2, and `main()` with no argv still judges the template whatever `sys.argv` holds.
 """
 
 import json
@@ -38,7 +38,7 @@ _POLICY = {
     "gate_vars": ["PY"],
 }
 _GUARD = (
-    "WRITE_GUARD = $(if $(findstring i,$(firstword -$(MAKEFLAGS))),"
+    "override WRITE_GUARD = $(if $(findstring i,$(firstword -$(MAKEFLAGS))),"
     "$(error refusing $@: make ignores recipe errors))"
     '@if [ -n "$(CI)$(RALPH)" ]; then echo "refusing $@" >&2; '
     "exit 1; fi\n"
@@ -46,16 +46,15 @@ _GUARD = (
 
 
 def _label(root, name):
-    """A directory with the README.md / AGENT.md / CLAUDE.md -> AGENT.md trio,
+    """A directory with the README.md / AGENTS.md / CLAUDE.md (the one-line import) trio,
     each with the full frontmatter check_A requires."""
     d = root / name
     d.mkdir(parents=True, exist_ok=True)
     slug = name.replace("/", "-")
     kind = "doc\nform: index" if name == "docs" else "readme"
     (d / "README.md").write_text(_FM % (name, kind, slug + "-readme"))
-    (d / "AGENT.md").write_text(_FM % (name, "rules", slug + "-rules"))
-    if not (d / "CLAUDE.md").is_symlink():
-        os.symlink("AGENT.md", str(d / "CLAUDE.md"))
+    (d / "AGENTS.md").write_text(_FM % (name, "rules", slug + "-rules"))
+    (d / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
     return d
 
 
@@ -97,6 +96,69 @@ def test_a_tree_without_git_accepts_a_valid_cache_path(tmp_path):
     root = _tree(tmp_path, {"tests": {"cache_dir": ".cache/loop"}})
     assert not (root / ".git").exists()
     assert cs.run_checks(str(root)) == []
+
+
+def test_child_environment_refusal_errors_without_omitting_trees(tmp_path, monkeypatch):
+    root = _tree(
+        tmp_path,
+        {
+            "tests": {"cache_dir": "src/cache"},
+            "structure": {"excluded_trees": {"src/vendor": "imported sources"}},
+        },
+    )
+    (root / "config/practices.json").write_text(json.dumps({"rulesets": {}}))
+    (root / "pyproject.toml").write_text("")
+    for name in ("src/cache", "src/vendor"):
+        (root / name).mkdir()
+        (root / name / "visible.txt").write_text("visible\n")
+    proxy = "http://user:sentinel-password@proxy.invalid:9"
+    monkeypatch.setenv("HTTPS_PROXY", proxy)
+    findings = cs.run_checks(str(root))
+    assert [letter for letter, tier, _message in findings if tier == "error"] == ["M"]
+    for check, level, label in (
+        ("H", "warning", "tests.cache_dir"),
+        ("M", "error", "Ruff"),
+    ):
+        messages = [
+            m for letter, tier, m in findings if letter == check and tier == level
+        ]
+        assert len(messages) == 1, messages
+        assert label in messages[0]
+        assert "unverified" in messages[0]
+        assert "HTTPS_PROXY" in messages[0]
+    assert "structure.excluded_trees" in next(
+        message for letter, _tier, message in findings if letter == "H"
+    )
+    assert "sentinel-password" not in str(findings)
+    left = cs.changed_cache.left_out_trees(str(root))
+    assert left.dirs == ()
+    assert {name for name, _why in left.refused} == {"src/vendor", "tests.cache_dir"}
+    walked = {
+        (Path(directory) / name).relative_to(root).as_posix()
+        for directory, _dirs, names in cs.sorted_walk(str(root))
+        for name in names
+    }
+    assert {"src/cache/visible.txt", "src/vendor/visible.txt"} <= walked
+
+
+def test_child_environment_refusal_preserves_path_shape_errors(tmp_path, monkeypatch):
+    root = _tree(
+        tmp_path,
+        {
+            "structure": {
+                "excluded_trees": {
+                    "src/vendor": "imported sources",
+                    "../outside": "invalid path",
+                }
+            }
+        },
+    )
+    monkeypatch.setenv("HTTPS_PROXY", "http://user:sentinel-password@proxy.invalid:9")
+    findings = cs.run_checks(str(root))
+    errors = [m for letter, tier, m in findings if letter == "H" and tier == "error"]
+    assert len(errors) == 1, findings
+    assert "../outside" in errors[0]
+    assert "sentinel-password" not in str(findings)
 
 
 def test_bad_numbered_heading_is_reported_once_across_checks(tmp_path):
@@ -204,7 +266,7 @@ def test_practice_section_whitespace_uses_the_mechanism_rule(
 ):
     root = _tree(tmp_path)
     (root / "docs/target.md").write_text("## 3. Target\n", encoding="utf-8")
-    (root / "AGENT.md").write_text("Read `docs/target.md`.\n", encoding="utf-8")
+    (root / "AGENTS.md").write_text("Read `docs/target.md`.\n", encoding="utf-8")
     (root / "config/practices.json").write_text(
         json.dumps(
             {
@@ -229,7 +291,7 @@ def test_practice_section_whitespace_uses_the_mechanism_rule(
 @pytest.mark.parametrize("pid", [5, True, None, [], {}])
 def test_loaded_nonstring_practice_ids_fail_once(tmp_path, monkeypatch, capsys, pid):
     root = _tree(tmp_path)
-    (root / "AGENT.md").write_text("Read `docs/target.md`.\n", encoding="utf-8")
+    (root / "AGENTS.md").write_text("Read `docs/target.md`.\n", encoding="utf-8")
     (root / "docs/target.md").write_text("# Target\n", encoding="utf-8")
     (root / "config/practices.json").write_text(
         json.dumps({"practices": [{"id": pid, "enforced_by": ["doc:docs/target.md"]}]}),

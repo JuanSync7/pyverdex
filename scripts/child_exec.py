@@ -5,6 +5,8 @@ kind: script
 layer: n/a
 effect: read-only
 summary: The shell side of scripts/child_env.py. A shell script's first command is `REEXEC_LINE`, which hands the script and its arguments to this module unless `MARKER` already holds the script's own pid; this module then replaces itself with the script, under the environment `build_child_env` builds (the same allowlist and credential refusals a Python spawn gets) plus `MARKER` set to its own pid, which exec keeps. It starts the file the shell ran, by its path and never by a PATH search (a name with no slash is the file in the current directory), under the interpreter its `#!` line names, read as Linux reads it (the interpreter and at most one argument), or /bin/sh when it has none, so the execute bit does not matter; a script handed to a different shell than its `#!` line names (`bash x.sh` of a `#!/bin/sh` file) re-runs under the one the line names. So the script's body runs once, under the allowlist, and every command it starts inherits that environment; a marker a parent exported matches no new pid, so it skips the re-run only when that parent exec'd in place, and a nested script re-runs itself too. No program is USAGE; an allowlist that cannot be built is CONFIG naming the program, never a run under the parent's environment; a file that cannot be read (absent, a directory) or whose interpreter cannot be started is USAGE naming it. It runs under the host `python3` the line names, so it is stdlib-only and 3.6-safe. scripts/check_structure.py check_X holds every shell script to the line. Defence-in-depth, not a sandbox (docs/adr/keel/K-0012-child-process-environment-allowlist.md).
+A relative script path starting with a dash receives a `./` prefix even when
+it contains a slash, so the interpreter reads it as a file operand.
 """
 
 # NB: stdlib only, no f-strings, no annotations: REEXEC_LINE runs it with the
@@ -38,9 +40,10 @@ def start_argv(path):
     """The argv that starts the file at `path` as the kernel would, without
     the execute bit: its `#!` interpreter, that line's one argument if any,
     then the path. Raises OSError when the file cannot be read."""
-    if "/" not in path:
+    if "/" not in path or path.startswith("-"):
         # The shell ran a slashless $0 from the current directory; a PATH
-        # search here could start a different file of the same name.
+        # search here could start a different file of the same name. A leading
+        # dash also needs a prefix so the interpreter reads a file operand.
         path = "./" + path
     with open(path, "rb") as handle:
         first = handle.read(_SHEBANG_BYTES).split(b"\n", 1)[0]
@@ -96,7 +99,7 @@ def main(argv=None):
             program,
             "name an interpreter that exists in the script's `#!` line",
         )
-    return ExitCode.SUCCESS  # unreachable: a successful exec never returns
+    return ExitCode.OK  # unreachable: a successful exec never returns
 
 
 if __name__ == "__main__":

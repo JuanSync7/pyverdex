@@ -11,6 +11,8 @@ import pytest
 from test_install_sources_gate import _commands, _install_kind
 from test_toolchain_gate import _jobs, _workflows
 
+import ci_adapters
+
 _ROOT = Path(__file__).resolve().parents[2]
 pytestmark = pytest.mark.integration
 
@@ -139,7 +141,9 @@ def cache_faults(root, workflows):
 
 def test_every_setup_python_caches_pip_downloads_by_install_inputs():
     judged, faults = cache_faults(_ROOT, _workflows())
-    assert judged, "no setup-python steps found: nothing was judged"
+    if not judged and ci_adapters.ships_no_github_workflow(_ROOT):
+        assert faults == ["no setup-python steps found: nothing was judged"]
+        return
     assert faults == [], "\n".join(faults)
 
 

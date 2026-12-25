@@ -2,12 +2,10 @@
 title: Unit — review_docs (the freshness rule and its advisories)
 kind: tests
 layer: n/a
-summary: The pure half of scripts/jobs/review_docs.py, pinned: `updated:` must be an ISO date, never earlier than the author date of the file's last commit, and a file modified in the working tree must carry today's date or later. Measured before the rule landed: 135 of 153 governed documents were stamped earlier than their last commit — including AGENT.md and CONVENTIONS.md — and nothing said so. The change-opener advisory, pinned too: each kind of thought opener is read, a phrase counts only as a whole word ("Nowhere" and "Nowadays" are not "now"), the period after a quoted or parenthesised step's number ends no sentence (the shapes of the three lines the real tree reported), while a heading's or a cell's own number and a sentence that ends in a number (`## 3. Removed checks`, "added in 2024.", "1,000.", a line ending "2.") hide no opener after them, a present claim at one ("2. Now run X", a `fixed-point` cell) is reported while `--strict` still exits 0, no manifest is a stated "unchecked", a refused opener list exits 14 with the loader's reason (which key, and why) on the refusal line, and the copied fence grammar equals check_structure's, down to a fence that closes only on its own character (a `~~~` line inside a backtick fence is content, and the reverse) and only when followed by spaces or tabs.
+summary: The pure half of scripts/jobs/review_docs.py, pinned: `updated:` must be an ISO date, never earlier than the author date of the file's last commit, and a file modified in the working tree must carry today's date or later. Measured before the rule landed: 135 of 153 governed documents were stamped earlier than their last commit — including AGENTS.md and CONVENTIONS.md — and nothing said so. The change-opener advisory, pinned too: each kind of thought opener is read, a phrase counts only as a whole word ("Nowhere" and "Nowadays" are not "now"), the period after a quoted or parenthesised step's number ends no sentence (the shapes of the three lines the real tree reported), while a heading's or a cell's own number and a sentence that ends in a number (`## 3. Removed checks`, "added in 2024.", "1,000.", a line ending "2.") hide no opener after them, a present claim at one ("2. Now run X", a `fixed-point` cell) is reported while `--strict` still exits 0, no manifest is a stated "unchecked", a refused opener list exits 14 with the loader's reason (which key, and why) on the refusal line, and prose is read through scripts/markdown_reader.py, the same grammar object check_structure uses, never a copy.
 """
 
-import ast
 import datetime
-import inspect
 import json
 import os
 import subprocess
@@ -20,6 +18,12 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
 import config_loader  # noqa: E402
+import corpus_level  # noqa: E402
+import declare_no_app  # noqa: E402
+import finish_update  # noqa: E402
+import git_tree  # noqa: E402
+import keep_edited_retired  # noqa: E402
+import resolve_stamp_conflicts  # noqa: E402
 import review_docs  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
@@ -28,6 +32,99 @@ import hermetic_git  # noqa: E402
 pytestmark = pytest.mark.unit
 
 TODAY = "2026-09-02"
+
+
+@pytest.mark.parametrize("name", ["repo-\udcff", "répertoire", "repo\rname"])
+def test_collect_accepts_filesystem_repository_names(repo, name):
+    renamed = repo.with_name(name)
+    repo.rename(renamed)
+    assert review_docs.collect(str(renamed))
+
+
+@pytest.mark.parametrize("name", ["note-\udcff.md", "note\rname.md"])
+def test_collect_and_status_preserve_filesystem_document_names(repo, name):
+    doc = repo / "sub" / "docs" / name
+    doc.write_text("---\nupdated: 2026-01-01\n---\n", encoding="utf-8")
+    _git(repo, "add", "--", str(doc))
+    records = review_docs.collect(str(repo))
+    assert any(row[0] == "sub/docs/" + name and row[3] for row in records)
+
+
+def test_a_stale_document_whose_name_is_not_utf8_is_named_with_an_escape(repo, capfd):
+    doc = repo / "sub" / "docs" / "note-\udcff.md"
+    doc.write_text("---\nupdated: 2026-01-01\n---\n", encoding="utf-8")
+    _git(repo, "add", "--", str(doc))
+    code = review_docs.main(["--root", str(repo), "--strict", "--today", TODAY])
+    assert code == ExitCode.FAILED
+    assert r"STALE sub/docs/note-\xff.md: " in capfd.readouterr().out
+
+
+def test_modified_paths_preserves_whitespace_in_a_subdirectory_prefix(repo):
+    sub = repo / " spaced\r "
+    sub.mkdir()
+    doc = sub / "note.md"
+    doc.write_text("changed\n", encoding="utf-8")
+    _git(repo, "add", "--", str(doc))
+    assert review_docs.modified_paths(str(sub)) == {"note.md"}
+
+
+def test_git_argv_keeps_missing_git_as_an_oserror(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(FileNotFoundError):
+        review_docs.git_argv(str(tmp_path), "status")
+
+
+def test_git_argv_reports_a_git_that_cannot_be_started_as_an_oserror(
+    tmp_path, monkeypatch
+):
+    def refuse(*_args, **_kwargs):
+        raise PermissionError(13, "Permission denied", "git")
+
+    (tmp_path / ".git").mkdir()
+    monkeypatch.setattr(subprocess, "run", refuse)
+    with pytest.raises(OSError):
+        review_docs.git_argv(str(tmp_path), "status")
+
+
+@pytest.mark.parametrize(
+    ("reader", "error"),
+    [
+        (
+            lambda root: finish_update._read_git(root, "status"),
+            finish_update.FinishError,
+        ),
+        (lambda root: keep_edited_retired._git(root, "status"), OSError),
+        (lambda root: declare_no_app._git(root, "status"), OSError),
+        (lambda root: resolve_stamp_conflicts._git(root, ["status"]), OSError),
+    ],
+    ids=[
+        "finish_update",
+        "keep_edited_retired",
+        "declare_no_app",
+        "resolve_stamp_conflicts",
+    ],
+)
+def test_git_argv_callers_keep_their_missing_git_contract(
+    tmp_path, monkeypatch, reader, error
+):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(error):
+        reader(str(tmp_path))
+
+
+def test_review_skips_the_shared_walk_directories_and_wiki(tmp_path):
+    expected = corpus_level.WALK_SKIP_DIRS | {"wiki"}
+    assert expected == review_docs._SKIP_DIRS
+    for folder in sorted(review_docs._SKIP_DIRS | {"docs"}):
+        directory = tmp_path / folder
+        directory.mkdir()
+        (directory / "a.md").write_text("content\n", encoding="utf-8")
+
+    walked = list(review_docs._walked(str(tmp_path)))
+
+    assert [
+        Path(path).relative_to(tmp_path).as_posix() for path, _dirs, _names in walked
+    ] == [".", "docs"]
 
 
 def _find(*records):
@@ -62,7 +159,17 @@ def test_a_never_committed_document_is_held_only_to_today_when_modified():
     assert len(_find(("new.md", "2026-01-01", None, True))) == 1
 
 
-@pytest.mark.parametrize("stamp", ["yesterday", "2026-09-02\n"])
+@pytest.mark.parametrize(
+    "stamp",
+    [
+        "yesterday",
+        "2026-09-02\n",
+        "2026-09-31",
+        "2026-9-2",
+        "\uff12\uff10\uff12\uff16-\uff10\uff19-\uff10\uff12",
+    ],
+    ids=["word", "newline", "impossible", "short", "fullwidth"],
+)
 def test_a_stamp_that_is_not_a_date_is_a_finding(stamp):
     out = _find(("a.md", stamp, "2026-08-18", False))
     assert len(out) == 1 and "not a date" in out[0]["reason"]
@@ -88,16 +195,14 @@ def test_a_stale_reason_names_the_remedy():
     assert "`updated: %s`" % TODAY in modified
 
 
-def test_a_bom_prefixed_doc_is_governed(tmp_path):
-    """`text.startswith('---')` is False after a U+FEFF, so a BOM document used
-    to be silently ungoverned. The span helper is the one grammar the judge and
-    the writer (restamp_docs) share."""
+def test_a_bom_prefixed_doc_has_no_writable_span(tmp_path):
+    """A BOM is a check_A finding and is never a date-writer input."""
     doc = tmp_path / "bom.md"
     text = "\ufeff---\ntitle: x\nupdated: 2026-01-01\n---\n# x\n"
     doc.write_text(text, encoding="utf-8")
-    assert review_docs._frontmatter_updated(str(doc)) == "2026-01-01"
-    start, end = review_docs.updated_span(text)
-    assert text[start:end] == "2026-01-01"
+    fault = review_docs._frontmatter_updated(str(doc))
+    assert isinstance(fault, review_docs.UpdatedFault) and "byte-order" in fault
+    assert review_docs.updated_span(text) is None
 
 
 def test_an_empty_updated_never_borrows_the_next_line():
@@ -170,75 +275,14 @@ def _openers(root, name, text):
     )
 
 
-def test_the_fence_grammar_has_the_same_syntax_tree():
-    """Conflict guards require a copy; syntax equality pins every grammar path."""
-    sys.path.insert(0, str(_ROOT / "scripts"))
+def test_prose_is_read_through_the_structure_gates_own_grammar():
+    """One reader, not two held equal. test_check_structure_fences.py pins what
+    it returns; test_copier_job_conflict_refusal.py pins what importing it adds
+    to a copier job."""
     import check_structure as cs
 
-    original = ast.parse(inspect.getsource(cs._fence_scan)).body[0]
-    wrapper = ast.parse(inspect.getsource(review_docs.unfenced_lines))
-    copied = next(
-        node
-        for node in ast.walk(wrapper)
-        if isinstance(node, ast.FunctionDef) and node.name == "scan"
-    )
-    # Only the entry name differs: tolerating any other rewrite could hide drift.
-    copied.name = "_fence_scan"
-    assert ast.dump(original) == ast.dump(copied)
-    assert review_docs.INLINE_CODE.pattern == cs._INLINE_CODE.pattern
-    assert review_docs.HTML_BLOCK_TYPE_7.pattern == cs.HTML_BLOCK_TYPE_7.pattern
-
-
-def test_the_fence_grammar_has_the_same_output():
-    """Pin the wrapper too, on tracked Markdown (every walked Markdown file
-    when git is not installed or no repository holds the tree) and every
-    regression string."""
-    sys.path.insert(0, str(_ROOT / "scripts"))
-    import check_structure as cs
-    import git_tree
-
-    paths = []
-    for directory, _dirs, names in cs.sorted_walk(str(_ROOT)):
-        for name in names:
-            if name.endswith((".md", ".md.jinja")):
-                path = Path(directory) / name
-                paths.append(path.relative_to(_ROOT).as_posix())
-    try:
-        kept = git_tree.tracked(str(_ROOT), paths)
-    except git_tree.NoGitError:
-        # A generated project runs this suite before its first `git init`
-        # (tests/integration/test_copier_generation.py); with no repository
-        # the tree is every file the structure walk reaches, as
-        # tests/integration/test_committed_secrets_gate.py reads it.
-        kept = paths
-    tree_texts = [
-        (rel, (_ROOT / rel).read_text(encoding="utf-8")) for rel in sorted(kept)
-    ]
-    assert tree_texts, "a pin over zero tree documents"
-    regression = _ROOT / "tests/unit/scripts/test_check_structure_fences.py"
-    regression_texts = [
-        ("fence regression line %s" % node.lineno, node.value)
-        for node in ast.walk(ast.parse(regression.read_text(encoding="utf-8")))
-        if isinstance(node, ast.Constant) and isinstance(node.value, str)
-    ]
-    assert regression_texts, "a pin over zero regression texts"
-    from test_check_structure_fences import blank_html_cases
-
-    generated = [(label, text) for label, text, _lines, _opened in blank_html_cases()]
-    assert generated, "a pin over zero generated tag cases"
-    markers = [
-        ("<pre>", "</pre>"),
-        ("<!--", "-->"),
-        ("<?target", "?>"),
-        ("<!DOCTYPE", ">"),
-        ("<![CDATA[", "]]>"),
-    ]
-    assert len(markers) == 5
-    generated.extend(
-        (start, start + "\n\n```\n" + end + "\nafter") for start, end in markers
-    )
-    for label, text in tree_texts + regression_texts + generated:
-        assert review_docs.unfenced_lines(text) == cs._unfenced_lines(text), label
+    assert review_docs.unfenced_lines is cs._unfenced_lines
+    assert review_docs.INLINE_CODE is cs._INLINE_CODE
 
 
 @pytest.mark.parametrize("start", ["<details>", "<x-panel>"])
@@ -709,6 +753,7 @@ def test_a_run_date_config_fault_is_answered_with_the_config_fix(
         ("2026-9-2", None),
         ("2026-09-02\n", None),
         ("2026-02-30", None),
+        ("\uff12\uff10\uff12\uff16-\uff10\uff19-\uff10\uff12", None),
     ],
 )
 def test_a_malformed_date_source_is_a_named_error_never_a_crash(argv_today, epoch):
@@ -794,6 +839,40 @@ def test_collect_leaves_the_git_index_untouched(repo):
     assert modified == {"sub/docs/a.md"}
 
 
+def test_collect_lists_filter_drivers_once_and_keeps_log_overrides(repo, monkeypatch):
+    listings = []
+    logs = []
+    run = subprocess.run
+
+    def counted_run(argv, **kwargs):
+        if "--get-regexp" in argv:
+            listings.append(argv)
+        if "log" in argv:
+            logs.append(argv)
+        return run(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", counted_run)
+    _git(repo, "config", "filter.probe.clean", "unused-filter")
+
+    records = review_docs.collect(str(repo / "sub"))
+
+    assert [record[0] for record in records] == ["docs/a.md", "docs/b.md"]
+    assert len(listings) == 1
+    assert len(logs) == 2
+    for argv in logs:
+        assert argv[1 : 1 + len(review_docs.GIT_READ_ONLY)] == list(
+            review_docs.GIT_READ_ONLY
+        )
+        for option in ("clean=", "smudge=", "process=", "required=false"):
+            assert "filter.probe." + option in argv
+
+    # A later collection must see a changed config rather than reuse old drivers.
+    _git(repo, "config", "filter.second.process", "unused-process")
+    review_docs.collect(str(repo / "sub"))
+    assert len(listings) == 2
+    assert "filter.second.process=" in logs[-1]
+
+
 def test_modified_paths_below_the_repository_top_are_root_relative(repo):
     (repo / "sub" / "docs" / "a.md").write_text(
         _DOC % ("edited", "edited"), encoding="utf-8"
@@ -807,9 +886,12 @@ def test_modified_paths_below_the_repository_top_are_root_relative(repo):
     assert {r[0] for r in records if r[3]} == {"docs/a.md"}
 
 
-def _commit_cache_docs(top, *, declare=True):
+def _commit_cache_docs(top, *, declare=True, ignore=False):
     """A tracked document in a folder named loop-cache at the top and one in
-    another folder of the same name; the manifest declares the top one."""
+    another folder of the same name; the manifest declares the top one. With
+    *ignore* git ignores the top one, so only the other is committed."""
+    if ignore:
+        (top / ".gitignore").write_text("/loop-cache/\n", encoding="utf-8")
     if declare:
         manifest = top / "config" / "project.json"
         manifest.parent.mkdir(parents=True, exist_ok=True)
@@ -825,13 +907,23 @@ def _commit_cache_docs(top, *, declare=True):
 
 
 def test_collect_leaves_out_the_declared_loop_cache_by_its_real_path(repo):
-    """check_structure's walk never enters tests.cache_dir, so the judge must not
-    hold a document in it to a stamp the gate never reads; another folder of the
-    same name is still judged."""
-    _commit_cache_docs(repo)
+    """check_structure's walk never enters a tests.cache_dir git ignores, so the
+    judge must not hold a document in it to a stamp the gate never reads;
+    another folder of the same name is still judged."""
+    _commit_cache_docs(repo, ignore=True)
+    (repo / "loop-cache").mkdir(exist_ok=True)
+    (repo / "loop-cache/README.md").write_text(_DOC % ("c", "c"), encoding="utf-8")
     paths = {r[0] for r in review_docs.collect(str(repo))}
     assert "loop-cache/README.md" not in paths
     assert "pkg/loop-cache/README.md" in paths
+
+
+def test_collect_judges_a_declared_cache_git_tracks_files_in(repo):
+    """A cache naming a directory with tracked files is refused by the one
+    judgement every walk shares, so its documents are judged."""
+    _commit_cache_docs(repo)
+    paths = {r[0] for r in review_docs.collect(str(repo))}
+    assert {"loop-cache/README.md", "pkg/loop-cache/README.md"} <= paths
 
 
 def test_collect_judges_a_cache_folder_the_manifest_does_not_declare(repo):
@@ -852,6 +944,217 @@ def test_collect_raises_the_manifests_refusal_for_its_callers_to_report(repo):
 
 def test_modified_paths_is_none_outside_a_repository(tmp_path):
     assert review_docs.modified_paths(str(tmp_path)) is None
+    assert review_docs.modified_paths(str(tmp_path / "absent")) is None
+
+
+def test_a_repository_with_no_commit_yet_is_not_a_failure(tmp_path, monkeypatch):
+    """Compatibility test, green before and after the unborn-HEAD proof: it
+    guards the one case where `rev-parse --verify` status 1 is still "no
+    commit". `git log` exits 128 before the first commit; that is "never
+    committed", not an unreadable repository."""
+    work = tmp_path / "gitwork"
+    work.mkdir()
+    for key, value in hermetic_git.git_env_vars(work).items():
+        monkeypatch.setenv(key, value)
+    top = tmp_path / "fresh"
+    top.mkdir()
+    (top / "a.md").write_text(_DOC % ("a", "a"), encoding="utf-8")
+    _git(top, "init", "-q")
+    _git(top, "add", "-A")
+    calls = []
+    run = subprocess.run
+
+    def recorded(argv, **kwargs):
+        calls.append(argv)
+        return run(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", recorded)
+    records = review_docs.collect(str(top))
+    assert [(r[0], r[2], r[3]) for r in records] == [("a.md", None, True)]
+    assert (
+        review_docs.main(["--root", str(top), "--strict", "--today", "2026-01-01"])
+        == ExitCode.OK
+    )
+    assert not any("log" in argv for argv in calls)
+
+
+def test_collect_is_none_outside_a_repository(tmp_path):
+    # Compatibility test, green before and after: no repository stays "absent".
+    assert review_docs.collect(str(tmp_path)) is None
+
+
+def test_collect_checks_head_then_repository_top_before_listing(repo, monkeypatch):
+    calls = []
+    run = subprocess.run
+
+    def recorded(argv, **kwargs):
+        calls.append(argv)
+        return run(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", recorded)
+    review_docs.collect(str(repo / "sub"))
+    head = next(i for i, argv in enumerate(calls) if "HEAD^{commit}" in argv)
+    top = next(i for i, argv in enumerate(calls) if "--show-toplevel" in argv)
+    listing = next(i for i, argv in enumerate(calls) if "ls-files" in argv)
+    assert head == 0
+    assert head < top < listing
+
+
+@pytest.mark.parametrize("call", ["collect", "modified_paths"])
+def test_collect_refuses_a_corrupt_nested_repository(repo, monkeypatch, call):
+    nested = repo / "sub"
+    (nested / ".git").mkdir()
+    (nested / ".git" / "HEAD").write_bytes(b"not a git head\n")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(repo.parent))
+    with pytest.raises(git_tree.GitFailedError) as caught:
+        getattr(review_docs, call)(str(nested))
+    assert str(repo) in str(caught.value)
+    assert str(nested) in str(caught.value)
+    assert caught.value.returncode is None
+    assert "exited 0" not in str(caught.value)
+    assert "could not be started" not in str(caught.value)
+
+
+def test_corrupt_head_stops_freshness_on_the_first_git_call(repo, monkeypatch):
+    (repo / ".git" / "HEAD").write_bytes(b"not a git head\n")
+    calls = []
+    run = subprocess.run
+
+    def recorded(argv, **kwargs):
+        calls.append(argv)
+        return run(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", recorded)
+    with pytest.raises(git_tree.GitFailedError, match="git exited 128"):
+        review_docs.collect(str(repo))
+    assert len(calls) == 1
+    assert "HEAD^{commit}" in calls[0]
+
+
+def _break_index(top):
+    (top / ".git" / "index").write_bytes(b"not an index\n")
+
+
+def _break_config(top):
+    (top / ".git" / "config").write_text("[core\n\tbroken", encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "breaker", [_break_index, _break_config], ids=["index", "config"]
+)
+@pytest.mark.parametrize("call", ["collect", "modified_paths"])
+def test_a_repository_git_cannot_read_is_a_failure_not_an_absent_one(
+    repo, breaker, call
+):
+    """Before the fix both returned None for a corrupt index or a malformed
+    config, which every caller read as "no git repository"."""
+    breaker(repo)
+    with pytest.raises(git_tree.GitFailedError):
+        getattr(review_docs, call)(str(repo))
+
+
+def test_a_failed_log_call_is_not_a_document_never_committed(repo, monkeypatch):
+    # Compatibility test for `collect`'s own handling of a failing `log`; the
+    # unreadable object store itself is the next test.
+    real = review_docs.git_output
+
+    def failing_log(root, *args, **kwargs):
+        if args[0] == "log":
+            raise git_tree.GitFailedError(128, "cannot read the object store")
+        return real(root, *args, **kwargs)
+
+    monkeypatch.setattr(review_docs, "git_output", failing_log)
+    with pytest.raises(git_tree.GitFailedError):
+        review_docs.collect(str(repo))
+
+
+def test_strict_freshness_refuses_a_log_that_exits_128(repo, monkeypatch, capsys):
+    run = subprocess.run
+
+    def failed_log(argv, **kwargs):
+        if "log" in argv:
+            return subprocess.CompletedProcess(argv, 128, "", "unreadable history")
+        return run(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", failed_log)
+    result = review_docs.main(
+        ["--root", str(repo), "--strict", "--today", "2026-01-01"]
+    )
+    seen = capsys.readouterr()
+    assert result == ExitCode.USAGE
+    assert "git exited 128" in seen.err
+    assert "freshness unverified" not in seen.out
+
+
+def test_strict_on_a_broken_repository_exits_usage_and_does_not_skip(repo, capsys):
+    _break_index(repo)
+    rc = review_docs.main(["--root", str(repo), "--strict", "--today", "2026-10-06"])
+    seen = capsys.readouterr()
+    assert rc == ExitCode.USAGE, seen
+    assert "freshness unverified" not in seen.out + seen.err
+    assert "git could not be read" in seen.err
+
+
+def _forget_head_commit(repo):
+    """Delete the loose object HEAD's commit lives in: the ref stays and its
+    commit is unreadable, the state in which `rev-parse --verify -q` exits 1,
+    silently, as it does for no commit at all. Built in the test's own tmp tree."""
+    sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=str(repo),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    os.remove(str(repo / ".git" / "objects" / sha[:2] / sha[2:]))
+
+
+def test_collect_of_an_unreadable_object_store_is_a_failure_not_all_modified(repo):
+    """`rev-parse --verify -q HEAD^{commit}` exits 1, silently, for a HEAD whose
+    commit git cannot read; read as "unborn" it marked every document modified
+    and skipped `git log`, so strict freshness passed over unread history."""
+    _forget_head_commit(repo)
+    with pytest.raises(git_tree.GitFailedError):
+        review_docs.collect(str(repo))
+
+
+def test_strict_on_an_unreadable_object_store_exits_usage(repo, capsys):
+    _forget_head_commit(repo)
+    rc = review_docs.main(["--root", str(repo), "--strict", "--today", "2026-10-06"])
+    seen = capsys.readouterr()
+    assert rc == ExitCode.USAGE, seen
+    assert "freshness unverified" not in seen.out + seen.err
+
+
+def _bare_directory(top):
+    top.mkdir()
+    (top / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (top / "objects").mkdir()
+    (top / "refs").mkdir()
+    (top / "a.md").write_text(_DOC % ("a", "a"), encoding="utf-8")
+    return top
+
+
+def test_a_bare_repository_is_refused_not_read_as_no_repository(
+    tmp_path, monkeypatch, capsys
+):
+    """A bare repository has no `.git` entry, so the walk for one found none and
+    strict freshness printed "unverified" and exited 0 over it."""
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    top = _bare_directory(tmp_path / "bare.git")
+    with pytest.raises(git_tree.BareRepositoryError):
+        review_docs.collect(str(top))
+    rc = review_docs.main(["--root", str(top), "--strict", "--today", "2026-10-06"])
+    seen = capsys.readouterr()
+    assert rc == ExitCode.USAGE, seen
+    assert "bare repository" in seen.err
+    assert "freshness unverified" not in seen.out + seen.err
+
+
+def test_strict_without_a_repository_still_skips_with_exit_zero(tmp_path, capsys):
+    rc = review_docs.main(["--root", str(tmp_path), "--strict"])
+    assert rc == 0
+    assert "freshness unverified" in capsys.readouterr().out
 
 
 def _probe(tmp_path, name):
@@ -914,7 +1217,7 @@ def test_judging_a_repository_runs_none_of_its_configured_commands(repo, tmp_pat
     assert ran == [], ran
 
 
-def test_a_root_whose_filter_drivers_cannot_be_listed_is_refused(monkeypatch):
+def test_a_root_whose_filter_drivers_cannot_be_listed_is_refused(monkeypatch, tmp_path):
     """Fail closed: when `git config` fails (anything but exit 1, "no match"),
     the call that might have run a driver is not made."""
     calls = []
@@ -926,12 +1229,15 @@ def test_a_root_whose_filter_drivers_cannot_be_listed_is_refused(monkeypatch):
         calls.append(argv)
         return _Proc()
 
-    monkeypatch.setattr(review_docs.subprocess, "run", fake_run)
+    monkeypatch.setattr(subprocess, "run", fake_run)
     with pytest.raises(review_docs.GitConfigError) as exc:
         review_docs.git_argv("/nowhere", "status")
     assert "bad config line 7" in str(exc.value)
     del calls[:]
-    assert review_docs._git("/nowhere", "status") is None
+    # A repository is there (a .git entry), so git failing is not "no git".
+    (tmp_path / ".git").mkdir()
+    with pytest.raises(git_tree.GitFailedError):
+        review_docs.git_output(str(tmp_path), "status")
     assert len(calls) == 1 and "config" in calls[0], calls
 
 
@@ -966,6 +1272,84 @@ def test_the_judge_ignores_the_repository_the_parent_was_pointed_at(
     out = capsys.readouterr().out
     assert rc == 1, out
     assert "STALE docs/x.md" in out and "1 governed document(s)" in out, out
-    found = review_docs._git(str(other), "rev-parse", "--absolute-git-dir")
+    found = review_docs.git_output(str(other), "rev-parse", "--absolute-git-dir")
     assert Path(found.strip()).resolve() == (other / ".git").resolve(), found
     assert (index.read_bytes(), index.stat().st_mtime_ns) == before
+
+
+def test_the_import_file_is_no_shipped_document_and_no_mention_source(tmp_path):
+    (tmp_path / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
+    (tmp_path / "a.md").write_text("A `gone/x.md` mention\n", encoding="utf-8")
+
+    shipped = review_docs.shipped_markdown(str(tmp_path), ())
+
+    assert [relpath for relpath, _text in shipped] == ["a.md"]
+    assert {m[0] for m in review_docs.unresolved_mentions(str(tmp_path))} == {"a.md"}
+
+
+@pytest.mark.parametrize("opener", ["----", "---x"])
+def test_prefix_opener_has_no_updated_span(opener):
+    assert review_docs.updated_span(opener + "\nupdated: 2020-01-01\n---\n") is None
+
+
+def test_prefix_closer_does_not_hide_the_updated_key():
+    text = "---\n---x\nupdated: 2020-01-01\n---\n"
+    start, end = review_docs.updated_span(text)
+    assert text[start:end] == "2020-01-01"
+
+
+@pytest.mark.parametrize("eol", ["\n", "\r\n", "\r"])
+def test_updated_span_uses_the_block_readers_line_boundaries(eol):
+    text = eol.join(["--- ", "updated: 2020-01-01", "--- ", "Body"])
+    span = review_docs.updated_span(text)
+    if eol == "\r":
+        assert span is None
+        return
+    assert span is not None
+    assert text[span[0] : span[1]] == "2020-01-01"
+
+
+@pytest.mark.parametrize("separator", ["\f", "\u2028"])
+def test_non_line_endings_do_not_create_a_frontmatter_closer(separator):
+    text = "---\n---" + separator + "content\nupdated: 2020-01-01\n---\n"
+    start, end = review_docs.updated_span(text)
+    assert text[start:end] == "2020-01-01"
+
+
+@pytest.mark.parametrize("name", ["README.md", "CONVENTIONS.md"])
+@pytest.mark.parametrize(
+    "fault,reason",
+    [("bom", "byte-order"), ("quoted", "quoted"), ("duplicate", "duplicate")],
+)
+def test_any_stamped_document_names_stamp_fault(repo, capsys, name, fault, reason):
+    text = "---\nupdated: 2026-01-01\n---\n"
+    if fault == "bom":
+        text = "\ufeff" + text
+    elif fault == "quoted":
+        text = text.replace("updated:", '"updated":')
+    else:
+        text = text.replace("updated:", "updated: 2025-01-01\nupdated:")
+    path = repo / name
+    path.write_text(text, encoding="utf-8")
+    _git(repo, "add", "--", name)
+    assert (
+        review_docs.main(["--root", str(repo), "--strict", "--today", TODAY])
+        == ExitCode.FAILED
+    )
+    output = capsys.readouterr()
+    assert name in output.err + output.out and reason in output.err + output.out
+
+
+def test_every_malformed_stamp_is_a_finding_and_none_hides_another(repo):
+    """One document with two dates used to end the whole report."""
+    for name in ("a.md", "b.md"):
+        (repo / name).write_text(
+            "---\ntitle: x\nupdated: 2026-01-01\nupdated: 2026-01-02\n---\n",
+            encoding="utf-8",
+        )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "two dates each")
+    findings = review_docs.stale_findings(review_docs.collect(str(repo)), TODAY)
+    faults = {f["path"]: f["reason"] for f in findings if f["updated"] is None}
+    assert set(faults) == {"a.md", "b.md"}
+    assert all("duplicate" in reason for reason in faults.values())

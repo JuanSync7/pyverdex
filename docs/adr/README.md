@@ -11,7 +11,7 @@ tags: [adr, decisions]
 summary: Where a decision is recorded. This directory is the project's own ADR space, NNNN-<slug>.md numbered from 0001; the ADRs the template ships live in keel/ as K-NNNN-<slug>.md.
 id: docs-adr-readme
 created: 2026-10-07
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: public
 canonical: true
 ---
@@ -64,3 +64,18 @@ A later `copier.yml` migration that deletes a named path still wins over the
 guard. Run `make audit-project` against the template before an update: its
 `retired` group names each file the update would delete that the project
 edited.
+
+## Document skeleton
+
+Start an ADR from these headings.
+`tests/integration/test_heading_contract_gate.py` holds this block to
+`scripts/document_kinds_data.py`; the last two headings may
+take either order.
+
+<!-- heading-contract: adr -->
+```markdown
+## Context
+## Decision
+## Consequences
+## Alternatives considered
+```

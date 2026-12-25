@@ -2,7 +2,7 @@
 title: Unit — exit_codes (the closed list of exit codes and the one place a process ends)
 kind: tests
 layer: n/a
-summary: ExitCode is a closed, alias-free enum whose every member carries its value, a meaning and what to do, and compares equal to its int. NOTHING_JUDGED is 13 and CONFIG, the config loader's refusal, is 14, each non-zero and outside the bands other programs use, the launcher's reserved statuses and every farm status config/project.json configures. report writes exactly one `<what>: <on>; <next>` line to the stream it is given (stderr by default, never stdout) and returns the member; it refuses a blank or non-string part by name, a bare int and SUCCESS, and writes nothing when it refuses. passthrough wraps a wrapped tool's status, spells a signal death the way the shell does and refuses anything but an int. finish exits with a member's or a passed-through value, and exits USAGE with one line naming the value when it is handed a bare int, a bool or None. fail is finish over report. The module parses on the oldest interpreter a hook runs it under, and runs there when the host has one.
+summary: ExitCode is a closed, alias-free enum whose every member carries its value, a meaning and what to do, and compares equal to its int. NOTHING_JUDGED is 13 and CONFIG, the config loader's refusal, is 14, each non-zero and outside the bands other programs use, the launcher's reserved statuses and every farm status config/project.json configures. report writes exactly one `<what>: <on>; <next>` line to the stream it is given (stderr by default, never stdout) and returns the member; it refuses a blank or non-string part by name, a bare int and OK, and writes nothing when it refuses. passthrough wraps a wrapped tool's status, spells a signal death the way the shell does and refuses anything but an int. finish exits with a member's or a passed-through value, and exits USAGE with one line naming the value when it is handed a bare int, a bool or None. fail is finish over report. The module parses on the oldest interpreter a hook runs it under, and runs there when the host has one.
 """
 
 import ast
@@ -66,8 +66,8 @@ def test_the_enum_is_closed_unique_and_every_member_says_what_it_means_and_what_
         assert isinstance(member, int) and member == member.value
         for text in (member.meaning, member.action):
             assert isinstance(text, str) and text.strip(), member
-    assert ExitCode.SUCCESS == 0
-    assert ExitCode(1) is ExitCode.FAILURE and ExitCode(2) is ExitCode.USAGE
+    assert ExitCode.OK == 0
+    assert ExitCode(1) is ExitCode.FAILED and ExitCode(2) is ExitCode.USAGE
     with pytest.raises(ValueError):
         ExitCode(4)
     assert sorted(exit_codes.__all__) == sorted(
@@ -132,7 +132,7 @@ def test_nothing_judged_is_thirteen_and_free():
     launcher-reserved or farm-reserved status already means."""
     assert "NOTHING_JUDGED" in ExitCode.__members__, sorted(ExitCode.__members__)
     member = ExitCode.NOTHING_JUDGED
-    assert member == 13 and member != ExitCode.SUCCESS
+    assert member == 13 and member != ExitCode.OK
     others = [m for m in ExitCode if m is not member]
     assert all(int(member) != int(other) for other in others), member
     taken = [band for band in _TAKEN_BANDS if band[0] <= int(member) <= band[1]]
@@ -141,8 +141,8 @@ def test_nothing_judged_is_thirteen_and_free():
     farm = _farm_statuses()
     assert farm, "no farm status configured -- zero items"
     assert int(member) not in farm, sorted(farm)
-    assert member.meaning != ExitCode.FAILURE.meaning
-    assert member.action != ExitCode.FAILURE.action
+    assert member.meaning != ExitCode.FAILED.meaning
+    assert member.action != ExitCode.FAILED.action
 
 
 def test_config_is_the_loader_refusal_code():
@@ -167,7 +167,7 @@ def test_config_is_the_loader_refusal_code():
 
 def test_report_writes_one_line_and_returns_the_member(capsys):
     buf = io.StringIO()
-    assert report(ExitCode.FAILURE, "a", "b", "c", stream=buf) is ExitCode.FAILURE
+    assert report(ExitCode.FAILED, "a", "b", "c", stream=buf) is ExitCode.FAILED
     assert buf.getvalue() == "a: b; c\n"
     assert capsys.readouterr() == ("", "")
     assert report(ExitCode.USAGE, "x", "y", "z") is ExitCode.USAGE
@@ -181,13 +181,13 @@ def test_report_refuses_a_blank_part_and_names_it(part, blank):
     parts[part] = blank
     buf = io.StringIO()
     with pytest.raises(BlankMessagePart) as refused:
-        report(ExitCode.FAILURE, stream=buf, **parts)
+        report(ExitCode.FAILED, stream=buf, **parts)
     assert part in str(refused.value)
     assert buf.getvalue() == ""
     assert issubclass(BlankMessagePart, ValueError)
 
 
-@pytest.mark.parametrize("code", [1, 0, True, None, "FAILURE", ExitCode.SUCCESS])
+@pytest.mark.parametrize("code", [1, 0, True, None, "FAILED", ExitCode.OK])
 def test_report_refuses_a_non_member_and_success(code):
     buf = io.StringIO()
     with pytest.raises((TypeError, ValueError)):
@@ -214,7 +214,7 @@ def _exit_of(call):
 
 def test_finish_exits_with_the_member_value_and_refuses_a_bare_int(capsys):
     assert _exit_of(lambda: finish(ExitCode.USAGE)) == 2
-    assert _exit_of(lambda: finish(ExitCode.SUCCESS)) == 0
+    assert _exit_of(lambda: finish(ExitCode.OK)) == 0
     assert _exit_of(lambda: finish(passthrough(7))) == 7
     assert _exit_of(lambda: finish(passthrough(-2))) == 130
     assert capsys.readouterr() == ("", "")
@@ -225,10 +225,10 @@ def test_finish_exits_with_the_member_value_and_refuses_a_bare_int(capsys):
 
 
 def test_fail_writes_the_line_and_exits_with_the_member(capsys):
-    assert _exit_of(lambda: fail(ExitCode.FAILURE, "a", "b", "c")) == 1
+    assert _exit_of(lambda: fail(ExitCode.FAILED, "a", "b", "c")) == 1
     assert capsys.readouterr() == ("", "a: b; c\n")
     with pytest.raises(BlankMessagePart):
-        fail(ExitCode.FAILURE, "a", " ", "c")
+        fail(ExitCode.FAILED, "a", " ", "c")
 
 
 def test_the_helper_parses_on_the_oldest_supported_python_and_imports_only_the_stdlib():

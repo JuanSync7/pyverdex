@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 from atomic_write import write_if_changed  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
-from git_tree import PathEscape, confined_path  # noqa: E402
+from git_tree import PathEscape, confined_entry  # noqa: E402
 
 DEFAULT_CORPUS = os.path.join("wiki", "corpus.json")
 
@@ -97,7 +97,7 @@ def main(argv=None) -> int:
     )
     try:
         boundary = os.path.dirname(path) if os.path.isabs(args.corpus) else ROOT
-        path = confined_path(boundary, path)
+        path = confined_entry(boundary, path, refuse_link=True)
     except PathEscape as exc:
         return report(
             ExitCode.USAGE,
@@ -107,7 +107,7 @@ def main(argv=None) -> int:
         )
     if not os.path.exists(path):
         print("no corpus at %s; run build_corpus.py first (skipping)." % args.corpus)
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     with open(path, encoding="utf-8") as fh:
         corpus = json.load(fh)
     link_corpus(corpus, max_links=args.max_links)
@@ -120,7 +120,7 @@ def main(argv=None) -> int:
         "linked %s: %d edges across %d nodes"
         % (args.corpus, edges, len(corpus.get("nodes", [])))
     )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

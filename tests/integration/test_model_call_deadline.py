@@ -2,7 +2,7 @@
 title: Integration — one openai-compatible call ends at its time limit, however slowly the server answers
 kind: tests
 layer: n/a
-summary: models/openai_compatible.py is pointed at a loopback socket server that answers one byte at a time, each byte well inside the call's time limit, so a limit applied to each socket wait alone would never fire. Whether the server drips the status line and headers or the body, the call is refused within the limit plus _SLACK_S, with a RuntimeError that is not ModelUnavailable, naming the endpoint, the limit and config/project.json `models.timeout_seconds`, and never the path. An https call whose TCP connect takes most of the limit, to a server that never answers the ClientHello, is refused within the limit plus _SLACK_S too, so the TLS handshake waits only the time the connect left; through a CONNECT proxy that takes most of the limit to open the tunnel, the handshake waits only the time the tunnel left (the opener is rebuilt with the proxy set, as it reads the proxy variables when it is built); and a TCP connect that starts _BEFORE_CONNECT_S into the call is given at most the limit less that time. A host name whose lookup never returns is refused at the limit as ModelUnavailable naming the host, and each address of a name with two is given only the time left. The server stops dripping after _DRIP_FOR_S, far past the limit plus the slack, so a call that waits on each byte fails the elapsed-time assertion instead of hanging the run.
+summary: models/openai_compatible.py is pointed at a loopback socket server that answers one byte at a time, each byte well inside the call's time limit, so a limit applied to each socket wait alone would never fire. Whether the server drips the status line and headers or the body, the call is refused within the limit plus _SLACK_S, with a RuntimeError that is not ModelUnavailable, naming only the endpoint and TimeoutError with no displayed chain or path. An https call whose TCP connect takes most of the limit, to a server that never answers the ClientHello, is refused within the limit plus _SLACK_S too, so the TLS handshake waits only the time the connect left; through a CONNECT proxy that takes most of the limit to open the tunnel, the handshake waits only the time the tunnel left (the opener is rebuilt with the proxy set, as it reads the proxy variables when it is built); and a TCP connect that starts _BEFORE_CONNECT_S into the call is given at most the limit less that time. A host name whose lookup never returns is refused at the limit as ModelUnavailable naming the host, and each address of a name with two is given only the time left. The server stops dripping after _DRIP_FOR_S, far past the limit plus the slack, so a call that waits on each byte fails the elapsed-time assertion instead of hanging the run.
 @covers models/openai_compatible.py
 """
 
@@ -10,7 +10,6 @@ import socket
 import sys
 import threading
 import time
-import urllib.request
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -142,8 +141,8 @@ def test_a_server_that_drips_its_reply_is_refused_at_the_call_limit(
     assert elapsed < _LIMIT_S + _SLACK_S, elapsed
     assert not isinstance(info.value, ModelUnavailable), info.value
     message = str(info.value)
-    assert base_url in message and "models.timeout_seconds" in message, message
-    assert str(_LIMIT_S) in message and "/chat/completions" not in message, message
+    assert message == "%s: TimeoutError" % base_url, message
+    assert info.value.__cause__ is None and info.value.__suppress_context__
 
 
 # The TLS case: a TCP connect that takes most of the limit, then a server that
@@ -277,7 +276,7 @@ def _slow_tunnel_proxy(delay):
 def test_a_tls_handshake_through_a_proxy_waits_only_the_time_the_tunnel_left(
     monkeypatch,
 ):
-    from models import get_model
+    from models import ModelUnavailable, get_model
     from models import openai_compatible as mod
 
     entry = "api.example.test:443"
@@ -291,10 +290,7 @@ def test_a_tls_handshake_through_a_proxy_waits_only_the_time_the_tunnel_left(
         monkeypatch.delenv("OPENAI_API_KEY", raising=False)
         # The opener reads the proxy variables when it is built, at import;
         # rebuilt here, it is the opener of a process started with them set.
-        opener = urllib.request.build_opener(
-            mod._NoRedirect, mod._DeadlineHTTPHandler, mod._DeadlineHTTPSHandler
-        )
-        monkeypatch.setattr(mod, "_OPENER", opener)
+        monkeypatch.setattr(mod, "_OPENER", mod._build_opener())
         backend = get_model(
             _ADAPTER, base_url="https://%s/v1" % entry, timeout=_TLS_LIMIT_S
         )
@@ -302,7 +298,10 @@ def test_a_tls_handshake_through_a_proxy_waits_only_the_time_the_tunnel_left(
         with pytest.raises(RuntimeError) as raised:
             backend.run("ping")
         elapsed = time.monotonic() - started
-    assert "handshake" in str(raised.value), raised.value
+    # The message names only the endpoint and the error class; the elapsed
+    # bound is what shows the handshake waited the time the tunnel left.
+    assert isinstance(raised.value, ModelUnavailable), raised.value
+    assert str(raised.value) == "https://%s: URLError" % entry, raised.value
     assert elapsed < _TLS_LIMIT_S + _SLACK_S, elapsed
 
 

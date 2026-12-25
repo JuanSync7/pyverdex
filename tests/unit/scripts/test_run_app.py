@@ -2,7 +2,7 @@
 title: Unit — scripts/run_app.py runs the composition root config declares
 kind: tests
 layer: n/a
-summary: run_app reads config/project.json `layers.app` and runs that module as `__main__`, so `make run` follows the manifest instead of a module name written into the Makefile. A project declaring another module runs that module, the module's own exit code comes back unchanged, and arguments after the script reach it. `--help` (or `-h`) describes the runner and runs nothing, as scripts/AGENT.md asks of every script; an argument after `--` reaches the module verbatim, `--help` included. An absent key and a null one each exit 2 with a message naming why, so a project without a composition root fails loudly rather than running nothing.
+summary: run_app reads config/project.json `layers.app` and runs that module as `__main__`, so `make run` follows the manifest instead of a module name written into the Makefile. A project declaring another module runs that module, the module's own exit code comes back unchanged, and arguments after the script reach it. `--help` (or `-h`) describes the runner and runs nothing, as scripts/AGENTS.md asks of every script; an argument after `--` reaches the module verbatim, `--help` included. An absent key and a null one each exit 2 with a message naming why, so a project without a composition root fails loudly rather than running nothing.
 """
 
 import json
@@ -15,7 +15,7 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import run_app  # noqa: E402
-from exit_codes import PassedThrough  # noqa: E402
+from exit_codes import ExitCode, PassedThrough  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -89,6 +89,26 @@ def test_arguments_reach_the_module(project, capsys):
     assert capsys.readouterr().out == "a|b c"
 
 
+@pytest.mark.parametrize(
+    ("code", "message"),
+    [
+        ("None", ""),
+        ("'app failed'", "app failed"),
+        ("''", "empty exit message"),
+        ("'   '", "empty exit message"),
+    ],
+)
+def test_a_noninteger_app_exit_uses_a_member(
+    project: Path, capsys: pytest.CaptureFixture[str], code: str, message: str
+) -> None:
+    _root_module(project, "odd_root", "raise SystemExit(%s)\n" % code)
+    _declare(project, {"path": "src/odd_root", "module": "odd_root"})
+    result = run_app.main([], root=str(project))
+    assert result is (ExitCode.OK if code == "None" else ExitCode.FAILED)
+    if code != "None":
+        assert message in capsys.readouterr().err
+
+
 def test_a_module_that_returns_normally_exits_zero(project):
     _root_module(project, "quiet_root", "x = 1\n")
     _declare(project, {"path": "src/quiet_root", "module": "quiet_root"})
@@ -123,7 +143,7 @@ def test_a_malformed_layers_app_exits_2(project, capsys, app):
 
 @pytest.mark.parametrize("flag", ["--help", "-h"])
 def test_help_describes_the_runner_and_runs_nothing(project, capsys, flag):
-    # scripts/AGENT.md: every script is self-describing through --help.
+    # scripts/AGENTS.md: every script is self-describing through --help.
     _root_module(project, "loud_root", "raise SystemExit(7)\n")
     _declare(project, {"path": "src/loud_root", "module": "loud_root"})
     assert _exit_code(lambda: run_app.main([flag], root=str(project))) == 0

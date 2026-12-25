@@ -2,17 +2,19 @@
 title: Model registry
 layer: backend
 public_api: yes
-summary: name -> backend, plus the default. choose_model is the one rule a name resolves by (absent or empty is DEFAULT_MODEL, and the choice says it defaulted, so a caller can tell its user which model runs and why); get_model builds the chosen backend. Add a provider here.
+summary: name -> backend, plus the default. choose_model is the one rule a name resolves by (absent or empty is DEFAULT_MODEL, and the choice says it defaulted, so a caller can tell its user which model runs and why); get_model builds the chosen backend with config/project.json `models.options` for it (options.py), a caller's own argument winning. Add a provider here.
 """
 
 from __future__ import annotations
 
+import inspect
 from typing import NamedTuple
 
 from .claude_code_headless import ClaudeCodeHeadless
 from .contracts import ModelBackend
 from .fake import FakeModel
 from .openai_compatible import OpenAICompatible
+from .options import configured_options
 
 __all__ = ["get_model", "list_models", "choose_model", "ModelChoice", "DEFAULT_MODEL"]
 
@@ -51,8 +53,11 @@ def choose_model(name: str | None = None) -> ModelChoice:
 
 
 def get_model(name: str | None = None, **kwargs) -> ModelBackend:
-    """Return a model backend by name (defaults to DEFAULT_MODEL)."""
+    """Return a model backend by name (defaults to DEFAULT_MODEL), built with
+    the config's `models.options` for it and then *kwargs*, which win one by
+    one. A refused option is a config_loader.ConfigError."""
     key = choose_model(name).name
     if key not in _REGISTRY:
         raise KeyError(f"unknown model {key!r}; have {list_models()}")
-    return _REGISTRY[key](**kwargs)
+    accepted = {n: inspect.signature(f).parameters for n, f in _REGISTRY.items()}
+    return _REGISTRY[key](**{**configured_options(key, accepted), **kwargs})

@@ -2,7 +2,7 @@
 title: Integration — an exit code reaches a caller of make as 2, and make's error line carries the number
 kind: tests
 layer: n/a
-summary: Each failing ExitCode member is the status of a scratch makefile's recipe, a real child process that ends through scripts/exit_codes.py `finish`, run by real GNU make with the allowlisted environment from scripts/child_env.py. make exits 2 for every member, and its error line for the recipe names the recipe's own number as `Error <N>`; under `make -k` later output follows that line, and through keel's real `verify` driver line (a scratch repository running scripts/gate_evidence.py) the outer make says `Error 2` while the number is on the goal's own make line before it. So a caller acts on the number alone only when it runs the script itself, as the comment above RED_RECORD in scripts/exit_codes.py, the exit-code section of docs/guides/limits-and-troubleshooting.md and docs/guides/generate-and-upgrade.md say. SUCCESS ends make with 0. A planted judge that expects the member's own number from make is the proof the cases can fail. Each claim file's block that names `Error <N>` must also say the number alone serves only a caller that runs the script itself and that make hands back 2; the planted old claim, token kept, is refused. It does not judge what a script prints before it exits (tests/integration/test_exit_codes_cli.py).
+summary: Each failing ExitCode member is the status of a scratch makefile's recipe, a real child process that ends through scripts/exit_codes.py `finish`, run by real GNU make with the allowlisted environment from scripts/child_env.py. make exits 2 for every member, and its error line for the recipe names the recipe's own number as `Error <N>`; under `make -k` later output follows that line, and through keel's real `verify` driver line (a scratch repository running scripts/gate_evidence.py) the outer make says `Error 2` while the number is on the goal's own make line before it. So a caller acts on the number alone only when it runs the script itself, as the comment above RED_RECORD in scripts/exit_codes.py, the exit-code section of docs/guides/limits-and-troubleshooting.md and docs/guides/generate-and-upgrade.md say. OK ends make with 0. A planted judge that expects the member's own number from make is the proof the cases can fail. Each claim file's block that names `Error <N>` must also say the number alone serves only a caller that runs the script itself and that make hands back 2; the planted old claim, token kept, is refused. It does not judge what a script prints before it exits (tests/integration/test_exit_codes_cli.py).
 @covers scripts/exit_codes.py
 """
 
@@ -40,7 +40,7 @@ _GOAL = "end"
 # make's own report of a failed recipe, at any make level:
 # `make: *** [<file>:<line>: <target>] Error <N>`.
 _ERROR_LINE = re.compile(r"^make(?:\[\d+\])?: \*\*\* \[[^\]]*: (\S+)\] Error (\d+)$")
-_FAILING = [member for member in ExitCode if member is not ExitCode.SUCCESS]
+_FAILING = [member for member in ExitCode if member is not ExitCode.OK]
 
 
 def _program(scripts, member):
@@ -117,7 +117,7 @@ def test_make_exits_2_and_names_the_recipes_own_number(tmp_path, member):
 
 
 def test_a_recipe_that_succeeds_ends_make_with_0(tmp_path):
-    proc = _run_make(tmp_path, ExitCode.SUCCESS)
+    proc = _run_make(tmp_path, ExitCode.OK)
     assert proc.returncode == 0, proc.stdout
 
 

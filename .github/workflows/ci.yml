@@ -7,11 +7,22 @@
 # removes it only while it is what keel rendered; an edited one is kept.
 name: ci
 on: [push, pull_request]
+permissions:
+  contents: read
+# A newer run makes this workflow's run on the same ref stale.
+# Keep different refs independent so one branch cannot cancel another.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
     # A named image, not ubuntu-latest: the machine the gate runs on changes
     # only when this line is edited.
     runs-on: ubuntu-24.04
+    # Ends a hung step before GitHub's own six hours. The longest
+    # good run of keel's own suite took 246 minutes when several ran at once; a
+    # generated project's takes about 15, so set your own number.
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v7
         # Full history + tags: copier resolves a template by git ref, and the
@@ -36,7 +47,7 @@ jobs:
       # `dev` names the `transport` extra, so the same line installs FastAPI,
       # uvicorn and pydantic for the REST and AAD tests; the dependency-free base
       # install stays as it is. (The langgraph engine stays optional — its
-      # conformance test importorskips.)
+      # cases of the runtime contract suite skip here.)
       # config/project.json install_sources.python_index, when set, is pip's
       # --index-url; null passes nothing, so the runner's own pip config holds.
       - run: index=$(python scripts/install_sources.py python_index) && pip install -e ".[dev,template]" ${index:+--index-url "$index"}
@@ -50,7 +61,7 @@ jobs:
       # Install FE deps so the frontend lint/typecheck gates and suites run; no-op
       # if there are no frontend apps.
       - run: make fe-install
-      - run: make check-all   # venv, structure, python floor, corpus, openapi, aad, cdmon (a stated skip)
+      - run: make check-all   # cdmon: absent config exits 0 with stderr reason/enable; unreadable/dangling config, missing opted-in tool or tool failure refuses
       - run: make lint
       - run: make typecheck
       # The corpus (wiki/corpus.json) is a generated artifact (gitignored), so a

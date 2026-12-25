@@ -12,6 +12,7 @@ rerun_proof: make:fmt-check-sh
 import argparse
 import collections
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -89,8 +90,8 @@ INSTALL_ADVICE = {
 }
 _WHERE = "config/project.json shell"
 # `env` options that take the next word as their argument, so that word is not
-# the interpreter (GNU coreutils env: --unset, --chdir; BSD env: -P).
-_ENV_ARG_OPTIONS = frozenset(("-u", "--unset", "-C", "--chdir", "-P"))
+# the interpreter (GNU coreutils env: --unset, --chdir, --argv0; BSD env: -P).
+_ENV_ARG_OPTIONS = frozenset(("-u", "--unset", "-C", "--chdir", "-a", "--argv0", "-P"))
 # A shebang line longer than this is no interpreter line the kernel would run.
 _SHEBANG_MAX = 256
 _NAMED_MAX = 5
@@ -145,12 +146,38 @@ def shebang_interpreter(path):
         return None
     if os.path.basename(words[0]) != "env":
         return os.path.basename(words[0])
-    rest = iter(words[1:])
-    for word in rest:
+    rest = words[1:]
+    while rest:
+        word = rest.pop(0)
+        split_at = -1
+        if word.startswith("-") and not word.startswith("--"):
+            for index, option in enumerate(word[1:], 1):
+                if option == "S":
+                    split_at = index
+                    break
+                if "-" + option in _ENV_ARG_OPTIONS:
+                    if index == len(word) - 1:
+                        rest = rest[1:]
+                    break
+        if (
+            word.startswith("--split-string=")
+            or word == "--split-string"
+            or split_at > 0
+        ):
+            attached = (
+                word.partition("=")[2]
+                if word.startswith("--")
+                else word[split_at + 1 :]
+            )
+            try:
+                rest = shlex.split(" ".join([attached] + rest))
+            except ValueError:  # noqa: DROP001 -- env refuses an unclosed quote, so this line runs no interpreter
+                return None
+            continue
         if word == "--":
-            return next(rest, None)
-        if word in _ENV_ARG_OPTIONS:
-            next(rest, None)
+            return os.path.basename(rest[0]) if rest else None
+        if word in _ENV_ARG_OPTIONS and word.startswith("--"):
+            rest = rest[1:]
         elif word.startswith("-") or "=" in word:
             continue
         else:
@@ -245,7 +272,7 @@ def _missing_tool(cfg, role):
 def check_install(root, cfg):
     """Check tools needed by shell gates, without counting or running tests."""
     if not cfg["enabled"]:
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     unknown = _unknown_adapter(cfg)
     if unknown is not None:
         role, name = unknown
@@ -262,7 +289,7 @@ def check_install(root, cfg):
     for role in roles:
         if _find(cfg[role]) is None:
             return _missing_tool(cfg, role)
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 def _operands(paths):
@@ -342,7 +369,7 @@ def _gate(mode, root, cfg):
             "says why (%s), so %s ran no tool"
             % (config_loader.shown(reason, bare=True), mode)
         )
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     judged = tests if mode == _TEST else scripts
     if not judged:
         if mode == _TEST and scripts:
@@ -358,7 +385,7 @@ def _gate(mode, root, cfg):
             "no shell %s in what a commit could carry, so %s ran no tool"
             % ("test" if mode == _TEST else "script", mode)
         )
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     exe = _find(name)
     if exe is None:
         return _missing_tool(cfg, role)
@@ -394,7 +421,7 @@ def main(argv=None, root=None):
         # argparse ends the process itself: status 0 after --help, and a usage
         # error it has already written to stderr otherwise.
         if not exc.code:
-            return ExitCode.SUCCESS
+            return ExitCode.OK
         return report(
             ExitCode.USAGE,
             "argparse refused the arguments above",
@@ -423,7 +450,7 @@ def main(argv=None, root=None):
                 "shell.enabled is false in config/project.json, so %s ran no tool"
                 % args.mode
             )
-            return ExitCode.SUCCESS
+            return ExitCode.OK
         return _gate(args.mode, root, cfg)
     except config_loader.ConfigError as exc:
         return report(

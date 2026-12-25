@@ -10,7 +10,7 @@ tags: []
 summary: Committed configuration defaults and examples (no secrets).
 id: config-readme
 created: 2026-06-17
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -21,7 +21,8 @@ Committed configuration defaults and examples (no secrets).
 
 Commit runtime defaults (`default.*`, `*.example.*`) and committed governance
 manifests (`project.json`, `practices.json`, generated `*.schema.json`) — never
-secrets, which live in `*.local.*` or `.env` (gitignored). No loader for the
+secrets, which live in `*.local.*` or `.env` (gitignored). Nothing in the
+template loads a `.env`: export its variables yourself. No loader for the
 example TOMLs ships: they are a pattern for the one your `app/` layer writes,
 and nothing in the template reads them. The checker reads the manifests
 (CONVENTIONS §15).

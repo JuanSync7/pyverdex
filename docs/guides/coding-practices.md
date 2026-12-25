@@ -10,7 +10,7 @@ tags: [practices, gate, advisory, ruff, mypy, types, llm, cuda, langgraph, guide
 summary: The catalogue of good-Python practices Keel promotes for general and LLM/CUDA/LangGraph code — each sorted onto the gate/advisory/doc line, sourced from config/practices.json.
 id: docs-guides-coding-practices
 created: 2026-07-06
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -145,9 +145,13 @@ ruff/mypy actually enforce) and as DATA in `config/practices.json` `rulesets`
 every declared ruff `extend_select` family is selected, every declared mypy flag
 is enforced, and no `deferred` (policy-off) family is silently selected. So a
 future edit that drops `strict` or removes a family from `pyproject.toml` fails
-the build instead of quietly weakening the policy. It reads `pyproject.toml` as
-text (no `tomllib` on the 3.6 pre-commit interpreter), understands multi-line
-arrays, dotted-key and header table forms, and honours `# practice-ok`.
+the build instead of quietly weakening the policy. It reads selects and flags
+as text, understands multi-line arrays, dotted-key and header table forms, and
+honours `# practice-ok`. Ruff ignores are read through `tomllib`, or `tomli`
+on Python 3.10; no TOML reader is an error. A file-level Ruff suppression must
+name comma-separated codes, each declared for that path in
+`rulesets.ruff.per_file_ignores`; a matching path alone is insufficient.
+[The check catalogue](deterministic-checks.md) gives the complete grammar.
 
 ### Advisories — smells, never block (`make advise`)
 
@@ -199,7 +203,12 @@ It is an ordinary keel agent — a neutral `Plan` on a `Runtime`, model from
    journals the proposal before target writes and commits after `make verify`
    stays green. A red gate restores original bytes and modes. A failed restore
    raises `RollbackError` and retains the journal for startup replay. Both
-   agents log recovered paths and stop on a journal conflict or lock contention.
+   agents log recovered paths. A refusal after the startup journal check that leaves no edit in the tree carries
+   `applied: false`; an ordinary refusal skips the chunk and logs its error.
+   A journal conflict or lock contention stops for inspection or retry. A
+   failed rollback or unexplained missing `applied` verdict also stops the run. These last two name the chunk
+   and warn that the tree may be unrestored; inspect it and the retained
+   journal before retrying.
 
 So the agent **cannot mark a chunk done unless it satisfies the very rule the
 gate encodes** — the gate, not the model's judgment, is the definition of done
@@ -217,6 +226,9 @@ replays raw originals before reading the next spec. Publication uses a sibling
 temporary, fsync, replace and directory fsync. The tool card
 `agents/tools/apply_refactor.tool.md` states conflict and restore failure handling;
 unrelated gate writes and reader isolation remain outside the transaction.
+The practice refactor and document reviewer require consumed tool-report fields
+with their declared JSON types through `scripts/tool_reports.py` `require_field`.
+A failed rollback or missing verdict stops before another chunk or model call.
 The agent supplies the judgment (which chunk, which practice, what edit);
 the gate decides acceptance. See [dev-loops](dev-loops.md) for the convergence discipline.
 
@@ -241,7 +253,7 @@ before any write, so a dry run is refused too. Three layers hold it:
   repo-relative path to its reason and covers everything under it (the checks
   in `scripts/`, `tests/`, `config/`, `docs/adr/`, `agents/` and more);
   `agents.protected_names` maps a file name, or a glob over one, to its reason
-  and covers each name it matches in any directory (`Makefile`, `AGENT.md`,
+  and covers each name it matches in any directory (`Makefile`, `AGENTS.md`,
   `CLAUDE.md`, `.gitignore`, the frontend tool configs, `*.test.*` and
   `*.spec.*`); `agents.editable_names` carves a name back out of a protected
   directory (`README.md`, so a roster row stays fixable; which READMEs are

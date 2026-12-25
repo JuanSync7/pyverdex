@@ -79,6 +79,10 @@ def _identity(root: str) -> Callable[[str], Any]:
     top = os.path.realpath(root)
 
     def identify(rel: str) -> Any:
+        if "\0" in rel:
+            raise config_loader.ConfigUnreadable(
+                repr(rel), ["%r holds a NUL, so it names no file" % rel]
+            )
         real = os.path.realpath(os.path.join(root, rel))
         if real != top and not real.startswith(top + os.sep):
             raise config_loader.ConfigUnreadable(
@@ -128,6 +132,13 @@ def judge(
             )
             continue
         if excused:
+            if (
+                name == "agent-surface"
+                and _dotted(manifest, "agent_surface.schema") is not None
+            ):
+                found.append(
+                    "format_owners: agent-surface has agent_surface.schema; list it in owners"
+                )
             reason = reasons[name]
             if not isinstance(reason, str) or not reason.strip():
                 found.append(

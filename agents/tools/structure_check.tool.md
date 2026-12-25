@@ -10,7 +10,7 @@ tags: [tool, enforce, structure]
 summary: Validate repo structure + frontmatter against CONVENTIONS.md; read-only.
 id: tool-structure-check
 created: 2026-06-17
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 tool_command: python3 scripts/check_structure.py
@@ -26,7 +26,7 @@ tool_effect: read-only
 Enforces CONVENTIONS.md — checks A–Z: frontmatter validity and unique corpus
 ids, documented dirs, the package and private-import boundaries, authored
 coverage and the module header contract, tool-spec governance and the
-tool↔agent binding, project facts, agent-rules symlinks, the gate-tier practice
+tool↔agent binding, project facts, agent-rules imports, the gate-tier practice
 boundaries, ruleset/twin/help/catalogue parity, cross-references, rosters, practice mechanisms, policy reachability, writer rerun declarations, make-target effect labels, the child-process
 environment, the ADR number spaces and work naming;
 then the project's own checks, the modules in the directory

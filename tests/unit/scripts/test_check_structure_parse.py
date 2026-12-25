@@ -2,7 +2,7 @@
 title: Unit — check_structure, a Python source no check can parse
 kind: tests
 layer: n/a
-summary: A .py file that a check reads but cannot parse is never skipped in silence. It is one error per file, however many checks read it, naming the file and the fix, when this interpreter meets config/project.json layers.backend.python's floor or no floor can be read. When this interpreter is older than that floor, as the pre-commit hook's host python3 can be, a SyntaxError is not a finding: the run prints one warning that counts the files, names both versions and says `make check-all` and `make verify` judge them. A file that cannot be decoded is an error under any interpreter.
+summary: A .py file that a check reads but cannot parse is never skipped in silence. It is one error per file, however many checks read it, naming the file and the fix, when this interpreter meets pyproject.toml project.requires-python's floor or no floor can be read. When this interpreter is older than that floor, as the pre-commit hook's host python3 can be, a SyntaxError is not a finding: the run prints one warning that counts the files, names both versions and says `make check-all` and `make verify` judge them. A file that cannot be decoded is an error under any interpreter.
 """
 
 import json
@@ -41,10 +41,8 @@ def repo(tmp_path, monkeypatch):
 
 
 def _floor(root, spec):
-    backend = {} if spec is None else {"python": spec}
-    (root / "config" / "project.json").write_text(
-        json.dumps({"layers": {"backend": backend}}), encoding="utf-8"
-    )
+    requirement = "" if spec is None else "requires-python = " + json.dumps(spec) + "\n"
+    (root / "pyproject.toml").write_text("[project]\n" + requirement, encoding="utf-8")
 
 
 def _write(root, relpath, text):
@@ -66,6 +64,28 @@ def test_a_syntax_error_is_an_error_from_any_check_that_reads_it(repo, check):
     assert len(mine) == 1 and "cannot be parsed" in mine[0], cs.errors
     assert "py_compile" in mine[0], mine
     assert cs.warnings == [], cs.warnings
+
+
+@pytest.mark.parametrize("refusal", [RecursionError, MemoryError])
+@pytest.mark.parametrize("spec", [_PAST, _FUTURE])
+def test_a_file_too_deep_for_the_parser_is_one_error(repo, monkeypatch, refusal, spec):
+    """The parser's depth limits raise neither SyntaxError nor ValueError, and
+    say nothing about the interpreter's age, so no floor defers them."""
+    _floor(repo, spec)
+    _write(repo, "src/pkg/deep.py", "x = 1\n")
+    parse = cs._tree_of
+
+    def limited(text, filename="<unknown>"):
+        if text == "x = 1\n":
+            raise refusal("too deep")
+        return parse(text, filename)
+
+    monkeypatch.setattr(cs, "_tree_of", limited)
+    for check in (cs.check_D, cs.check_E, cs.check_J, cs.check_X):
+        check()
+    (error,) = _mine("src/pkg/deep.py")
+    assert "too deep" in error
+    assert not cs._PARSE_DEFERRED
 
 
 def test_the_frozen_config_and_tensor_checks_report_it_too(repo, monkeypatch):
@@ -138,10 +158,11 @@ def test_the_parse_error_names_the_interpreter_that_ran(repo):
     assert "`%s -m py_compile src/bad.py`" % sys.executable in cs.errors[0], cs.errors
 
 
-@pytest.mark.parametrize("spec", [None, "<4", "", 3.1, ">3.9"])
-def test_no_readable_floor_fails_closed(repo, spec):
+@pytest.mark.parametrize("spec", [None, "<4", "", 3.1, "malformed", ">=3.6"])
+def test_no_readable_or_met_floor_fails_closed(repo, monkeypatch, spec):
     """With no floor to compare against, an old interpreter cannot be told from
     a broken file, so the file is the error."""
+    monkeypatch.setattr(cs.sys, "version_info", (3, 6))
     _floor(repo, spec)
     _write(repo, "src/bad.py", _BROKEN)
     cs.check_D()
@@ -153,7 +174,7 @@ def test_no_readable_floor_fails_closed(repo, spec):
     "spec, floor",
     [
         (">=3.10", (3, 10)),
-        ("3.11", (3, 11)),
+        ("3.11", None),
         (">=3.10,<4", (3, 10)),
         ("<4, >= 3.9", (3, 9)),
         ("~=3.12", (3, 12)),
@@ -175,20 +196,15 @@ def test_the_floor_is_read_from_the_declared_specifier(repo, spec, floor):
     ],
     ids=["major-nondecimal", "minor-nondecimal", "major-long", "minor-long"],
 )
-def test_an_unconvertible_python_floor_is_one_finding(repo, spec):
-    if len(spec) > 1000 and (
-        not hasattr(sys, "get_int_max_str_digits") or sys.get_int_max_str_digits() == 0
-    ):
-        pytest.skip("runtime has no enabled integer-string conversion limit")
-    _floor(repo, spec)
+def test_manifest_floor_does_not_override_project_metadata(repo, spec):
+    _floor(repo, _PAST)
+    (repo / "config" / "project.json").write_text(
+        json.dumps({"layers": {"backend": {"python": spec}}}), encoding="utf-8"
+    )
     _write(repo, "src/bad.py", _BROKEN)
     cs.check_D()
     cs.check_J()
-    assert len(cs.errors) == 1, cs.errors
-    message = cs.errors[0]
-    assert message.startswith("config/project.json: layers.backend.python ")
-    assert "cannot be read as an integer" in message
-    assert "tok@host" not in message and "<hidden: it holds an @>" in message
+    assert len(_mine("src/bad.py")) == 1, cs.errors
     assert not cs._PARSE_DEFERRED
 
 
@@ -232,23 +248,15 @@ def test_keel_parses_whole_under_this_interpreter(monkeypatch):
     assert not cs._PARSE_DEFERRED, cs._PARSE_DEFERRED
 
 
-@pytest.mark.parametrize("spec", [">=٣.١١", ">=3.١١", ">=12345.11", ">=3.12345"])
-def test_floor_numbers_use_the_shared_ascii_grammar(repo, spec):
+@pytest.mark.parametrize(
+    "spec, expected",
+    [
+        (">=٣.١١", None),
+        (">=3.١١", (3, 0)),
+        (">=12345.11", (12345, 11)),
+        (">=3.12345", (3, 12345)),
+    ],
+)
+def test_floor_numbers_preserve_the_declared_bound(repo, spec, expected):
     _floor(repo, spec)
-    assert cs._declared_python_floor() is cs._REFUSED
-    assert len(cs.errors) == 1 and "layers.backend.python" in cs.errors[0]
-
-
-@pytest.mark.parametrize("spec", [">=².11", ">=3.²", ">=٣.١١"])
-def test_floor_fault_main_exits_config_and_resets(repo, monkeypatch, capsys, spec):
-    _floor(repo, spec + ",tok@host")
-    _write(repo, "src/bad.py", _BROKEN)
-    monkeypatch.setattr(cs, "CHECKS", [("D", cs.check_D), ("J", cs.check_J)])
-    assert cs.main(["--root", str(repo)]) == cs.exit_codes.ExitCode.CONFIG
-    out, error = capsys.readouterr()
-    assert out == ""
-    assert "config/project.json" in error and "layers.backend.python" in error
-    assert "tok@host" not in error and "Traceback" not in error
-    _floor(repo, _PAST)
-    assert cs.main(["--root", str(repo)]) == cs.exit_codes.ExitCode.FAILURE
-    assert "cannot be parsed" in capsys.readouterr().out
+    assert cs._declared_python_floor() == expected

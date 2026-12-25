@@ -3,7 +3,7 @@
 title: check_venv — the venv holds what pyproject.toml declares, before a gate runs
 kind: script
 layer: n/a
-summary: Judges the interpreter's installed distributions against pyproject.toml: every requirement of the core dependencies, of config/project.json `venv.extras` and of the extra each enabled transport names in `transports.extras`, following an extra that names the project itself when its marker admits this interpreter, comparing extra names case- and separator-blind (PEP 685), and judging the requirements an extra asks of another distribution, is installed at a version its specifier allows; a requirement whose marker excludes this interpreter is not judged. An absent distribution, a version outside the specifier or an unparsable version is FAILURE naming each package, the interpreter and the exact `pip install -e ".[<extras>]"` command, which names one extra of any that reach each other and never `.[]`, and carries `--index-url <url>` when config/project.json `install_sources.python_index` sets a mirror; no `packaging` or TOML reader is FAILURE naming the `.[dev]` install; an extra pyproject.toml does not declare (asked by config or by a self-reference), an unparsable requirement, or a config value the loader refuses, is CONFIG; a pyproject.toml it cannot read is USAGE; nothing to judge is NOTHING_JUDGED. It reads installed metadata with importlib.metadata and never the network, and writes nothing. An undeclared extra the config asks for is named through scripts/config_loader.py `joined`, hidden when it holds an `@`.
+summary: Judges the interpreter's installed distributions against pyproject.toml: every requirement of the core dependencies, of config/project.json `venv.extras` and of the extra each enabled transport names in `transports.extras`, following an extra that names the project itself when its marker admits this interpreter, comparing extra names case- and separator-blind (PEP 685), and judging the requirements an extra asks of another distribution, is installed at a version its specifier allows; a requirement whose marker excludes this interpreter is not judged. An absent distribution, a version outside the specifier or an unparsable version is FAILED naming each package, the interpreter and the exact `pip install -e ".[<extras>]"` command, which names one extra of any that reach each other and never `.[]`, and carries `--index-url <url>` when config/project.json `install_sources.python_index` sets a mirror; no `packaging` or TOML reader is FAILED naming the `.[dev]` install; an extra pyproject.toml does not declare (asked by config or by a self-reference), an unparsable requirement, or a config value the loader refuses, is CONFIG; a pyproject.toml it cannot read is USAGE; nothing to judge is NOTHING_JUDGED. It reads installed metadata with importlib.metadata and never the network, and writes nothing. An undeclared extra the config asks for is named through scripts/config_loader.py `joined`, hidden when it holds an `@`.
 effect: read-only
 """
 
@@ -19,13 +19,10 @@ if _SCRIPTS not in sys.path:
 
 import config_loader  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
+from install_sources import python_index, wanted_extras  # noqa: E402
 
 ROOT = os.path.dirname(_SCRIPTS)
 _PYPROJECT = "pyproject.toml"
-_GATE_EXTRAS = ("venv", "extras")
-_ENABLED = ("transports", "enabled")
-_TRANSPORT_EXTRAS = ("transports", "extras")
-_INDEX = ("install_sources", "python_index")
 
 VersionOf = Callable[[str], Optional[str]]
 RequiresOf = Callable[[str], List[str]]
@@ -88,33 +85,11 @@ def read_project(root: str) -> Dict[str, Any]:
     return out
 
 
-def wanted_extras(loaded: Mapping[str, Any]) -> List[str]:
-    """The extras the gate needs: config `venv.extras`, then the extra each
-    enabled transport names, in that order and each once. Raises the loader's
-    ConfigError for a value it refuses."""
-    values = config_loader.resolve(
-        loaded,
-        config_loader.rows(_GATE_EXTRAS, _ENABLED, _TRANSPORT_EXTRAS),
-        config_loader.CONFIG_FILE,
-    )
-    out: List[str] = []
-    by_transport = values[_TRANSPORT_EXTRAS]
-    named = list(values[_GATE_EXTRAS]) + [
-        by_transport[t] for t in values[_ENABLED] if t in by_transport
-    ]
-    for extra in named:
-        if extra not in out:
-            out.append(extra)
-    return out
-
-
 def index_flag(loaded: Mapping[str, Any]) -> str:
     """` --index-url <url>` when config `install_sources.python_index` sets a
     mirror, else "" so pip's own configuration holds. Raises the loader's
     ConfigError for a value it refuses, which never shows a URL user part."""
-    index = config_loader.resolve(
-        loaded, config_loader.rows(_INDEX), config_loader.CONFIG_FILE
-    )[_INDEX]
+    index = python_index(loaded)
     # Quoted: the command is printed for pasting into a shell.
     return "" if index is None else " --index-url %s" % shlex.quote(index)
 
@@ -221,16 +196,16 @@ def _judge(req: Any, have: Optional[str], label: str) -> Optional[str]:
 
     if have is None:
         return "%s is not installed (%s wants %s)" % (req.name, label, req)
-    if not str(req.specifier):
-        return None
     try:
         ok = req.specifier.contains(Version(have), prereleases=True)
     except InvalidVersion:
-        return "%s %s is installed, which is not a version %s can compare (%s)" % (
-            req.name,
-            have,
-            req.specifier,
-            label,
+        return (
+            "%s %s is installed, which is not a version packaging can compare (%s)"
+            % (
+                req.name,
+                have,
+                label,
+            )
         )
     if ok:
         return None
@@ -248,28 +223,29 @@ def unmet(
     distribution, `uvicorn[standard]`, judges the requirements that extra adds."""
     from packaging.requirements import Requirement
 
-    found, _reached = _expand(project, extras)
+    expanded, _reached = _expand(project, extras)
+    found = [(req, label) for req, label in expanded if _applies(req, "")]
     judged, problems = 0, []
+    visited: Set[Tuple[str, str]] = set()
     for req, label in found:
-        if not _applies(req, ""):
-            continue
         judged += 1
         problem = _judge(req, version_of(req.name), label)
         if problem:
             problems.append(problem)
             continue
         for extra in sorted(req.extras):
+            pair = (_canonical(req.name), _canonical(extra))
+            if pair in visited:
+                continue
+            visited.add(pair)
             for spec in requires_of(req.name):
                 sub = Requirement(spec)
-                # Only what the extra adds: an unconditional dependency of a
-                # dependency is pip's to resolve, not pyproject.toml's claim.
+                # Only what the extra adds belongs to this project's claim;
+                # pip resolves unconditional transitive dependencies.
                 if not _applies(sub, extra) or _applies(sub, ""):
                     continue
-                judged += 1
                 where = "%s[%s] in %s" % (req.name, extra, label)
-                problem = _judge(sub, version_of(sub.name), where)
-                if problem:
-                    problems.append(problem)
+                found.append((sub, where))
     return judged, problems
 
 
@@ -286,7 +262,7 @@ def main(
         import packaging.requirements  # noqa: F401
     except ImportError:
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "check_venv: the `packaging` distribution is not installed, so no "
             "requirement can be judged",
             python,
@@ -309,7 +285,7 @@ def main(
         _toml()
     except ImportError:
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "check_venv: neither tomllib nor the `tomli` distribution is "
             "importable, so %s cannot be read" % _PYPROJECT,
             python,
@@ -370,7 +346,7 @@ def main(
         )
     if problems:
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "check_venv: the venv is older than %s: %s"
             % (_PYPROJECT, "; ".join(problems)),
             where,
@@ -380,7 +356,7 @@ def main(
         "check_venv: %s satisfies %d requirements of %s (extras %s)\n"
         % (python, judged, _PYPROJECT, ", ".join(reached))
     )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

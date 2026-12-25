@@ -262,3 +262,29 @@ def test_an_owner_path_that_leaves_the_root_through_a_symlink_is_refused(tmp_pat
     found = fo.check(root)
     assert len(found) == 1 and "a.schema" in found[0], found
     assert "outside" in found[0] and "config/out.json" in found[0], found
+
+
+def test_an_owner_path_with_nul_is_refused_before_identity(tmp_path):
+    manifest, ids = _good()
+    manifest["a"]["schema"] = "config/a\x00b.json"
+
+    def identify(rel):
+        assert "\x00" not in rel
+        return rel
+
+    found = fo.judge(manifest, _read(), identify)
+    assert any(ids[0] in line and "path" in line for line in found), found
+
+
+def test_the_identity_of_a_path_with_nul_is_a_typed_refusal(tmp_path):
+    with pytest.raises(config_loader.ConfigUnreadable, match="NUL"):
+        fo._identity(str(tmp_path))("config/a\x00b.json")
+
+
+def test_an_existing_agent_surface_owner_cannot_be_excused():
+    manifest, ids = _good()
+    name = "agent-surface"
+    manifest["agent_surface"] = {"schema": "config/a/a.schema.json"}
+    manifest["format_owners"]["owners"].pop(name, None)
+    manifest["format_owners"]["reasons"][name] = "an old reason with no owner key"
+    assert any(name in line for line in fo.judge(manifest, _read()))

@@ -3,7 +3,7 @@
 title: install_scanner — fetch the pinned secret scanner release, check its sha256, install it per user and record it
 kind: script
 layer: n/a
-summary: `make secrets-install`'s doer, which needs no Go toolchain and no build: it picks this platform's archive from config/project.json `secrets.scanner.release_assets` (the key is the lowercased `<system>-<machine>`, such as `linux-x86_64`), fetches the file name joined to `secrets.scanner.release_url` (https, or file:// for a directory the host already holds), and installs the archive's one regular member named `secrets.scanner.name` as `<install_root>/<name>/<rev>/<name>` under `secrets.scanner.install_root`, outside the checkout, only when the archive's sha256 is the pinned one. It keeps the archive beside the program and records the program through scripts/scan_secrets.py `write_record`, the record every scan runs. A second run trusts nothing written beside the program: it finds the program unchanged only when the kept archive's sha256 is the config pin and the program's sha256 is that of the archive's one member, and then fetches nothing and rewrites nothing; otherwise, a lost archive or execute bit included, it fetches and installs again. A `secrets.scanner.name` other than the scanner scripts/scan_secrets.py adapts (`ADAPTER`), an unlisted platform, an install root or program path that resolves inside the checkout, a record file git would track and a refused setting (a `rev` or `name` that is not one path part included) are CONFIG before anything is fetched; a URL that cannot be read is BACKEND_ABSENT naming `secrets.scanner.release_url`; a sha256 that differs, a reply over `secrets.scanner.download_max_bytes`, an archive that cannot be read as a .tar.gz (a cut gzip stream included) or one without exactly one regular member of that name is FAILURE, and each leaves nothing installed and no record. After path confinement succeeds, a local file that cannot be read or written (the install root, the kept archive, the program, the record, the scratch directory) is USAGE naming that path, never a network fault. Stdlib-only. Every message names configured text (the scanner name and rev, a pinned asset, the install root, the record file, the release URL), a path derived from it and an error's text that may quote one through scripts/config_loader.py `shown` and `joined`, hidden when it holds an `@`. Before any fetch or mutation, confined_path refuses a program or archive escaping install_root or a record escaping the project with CONFIG; internal symlinks and missing destinations remain allowed. The checks judge paths at call time and do not catch links swapped before writing.
+summary: `make secrets-install`'s doer, which needs no Go toolchain and no build: it picks this platform's archive from config/project.json `secrets.scanner.release_assets` (the key is the lowercased `<system>-<machine>`, such as `linux-x86_64`), fetches the file name joined to `secrets.scanner.release_url` (https, or file:// for a directory the host already holds), and installs the archive's one regular member named `secrets.scanner.name` as `<install_root>/<name>/<rev>/<name>` under `secrets.scanner.install_root`, outside the checkout, only when the archive's sha256 is the pinned one. It keeps the archive beside the program and records the program through scripts/scan_secrets.py `write_record`, the record every scan runs. A second run trusts nothing written beside the program: it finds the program unchanged only when the kept archive's sha256 is the config pin and the program's sha256 is that of the archive's one member, and then fetches nothing and rewrites nothing; otherwise, a lost archive or execute bit included, it fetches and installs again. A `secrets.scanner.name` other than the scanner scripts/scan_secrets.py adapts (`ADAPTER`), an unlisted platform, an install root or program path that resolves inside the checkout, a record file git would track and a refused setting (a `rev` or `name` that is not one path part included) are CONFIG before anything is fetched; a URL that cannot be read is BACKEND_ABSENT naming `secrets.scanner.release_url`; a sha256 that differs, a reply over `secrets.scanner.download_max_bytes`, an archive that cannot be read as a .tar.gz (a cut gzip stream included) or one without exactly one regular member of that name is FAILED, and each leaves nothing installed and no record. After path confinement succeeds, a local file that cannot be read or written (the install root, the kept archive, the program, the record, the scratch directory) is USAGE naming that path, never a network fault. Stdlib-only. Every message names configured text (the scanner name and rev, a pinned asset, the install root, the record file, the release URL), a path derived from it and an error's text that may quote one through scripts/config_loader.py `shown` and `joined`, hidden when it holds an `@`. Before any fetch or mutation, confined_path refuses a program or archive escaping install_root or a record escaping the project with CONFIG; internal parent links and missing destinations remain allowed, and a link as the program or archive itself is refused with CONFIG. The checks judge paths at call time and do not catch links swapped before writing.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/unit/scripts/test_install_scanner.py
@@ -28,6 +28,7 @@ _SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
+import atomic_write  # noqa: E402
 import config_loader  # noqa: E402
 import git_tree  # noqa: E402
 import scan_secrets  # noqa: E402
@@ -231,18 +232,8 @@ def _extract(archive, name, dest, on):
 
 def _place(source, dest, mode):
     """Copy *source* into place at *dest* with *mode*: a whole file or none."""
-    folder = os.path.dirname(dest)
-    with _local(dest):
-        os.makedirs(folder, exist_ok=True)
-        handle, partial = tempfile.mkstemp(dir=folder, prefix=".partial-")
-        try:
-            with os.fdopen(handle, "wb") as fh, open(source, "rb") as src:
-                shutil.copyfileobj(src, fh)
-            os.chmod(partial, mode)
-            os.replace(partial, dest)
-        except BaseException:
-            os.unlink(partial)
-            raise
+    with _local(dest), open(source, "rb") as src:
+        atomic_write.write_atomic(dest, src.read(), mode=mode)
 
 
 def _install(url, asset, inst, name, program, kept):
@@ -308,8 +299,8 @@ def _run(root, cfg, inst):
                 "link under it into the checkout",
             )
     try:
-        program = git_tree.confined_path(install_root, program)
-        kept = git_tree.confined_path(install_root, kept)
+        program = git_tree.confined_entry(install_root, program, refuse_link=True)
+        kept = git_tree.confined_entry(install_root, kept, refuse_link=True)
         git_tree.confined_path(root, os.path.join(root, cfg["record_file"]))
     except git_tree.PathEscape as exc:
         return report(
@@ -335,7 +326,7 @@ def _run(root, cfg, inst):
         with _local(os.path.join(root, cfg["record_file"])):
             recorded = scan_secrets.write_record(root, cfg, program)
     except _Refused as exc:
-        return report(ExitCode.FAILURE, exc.what, exc.on, exc.next_step)
+        return report(ExitCode.FAILED, exc.what, exc.on, exc.next_step)
     except git_tree.PathEscape as exc:
         return report(
             ExitCode.CONFIG,
@@ -370,7 +361,7 @@ def _run(root, cfg, inst):
             _shown(cfg["record_file"]),
         )
     )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 @child_env_errors
@@ -381,7 +372,7 @@ def main(argv=None, root=None):
         # argparse ends the process itself: status 0 after --help, and a usage
         # error it has already written to stderr otherwise.
         if not exc.code:
-            return ExitCode.SUCCESS
+            return ExitCode.OK
         return report(
             ExitCode.USAGE,
             "argparse refused the arguments above",

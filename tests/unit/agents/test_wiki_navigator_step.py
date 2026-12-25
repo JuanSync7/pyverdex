@@ -63,14 +63,10 @@ def test_unreadable_retrieval_fails_before_model(tmp_path, monkeypatch, execute,
 
 
 def _nested_report():
-    """The shallowest array nesting json.loads refuses at this call depth."""
-    out = "0"
-    while True:
-        out = "[" + out + "]"
-        try:
-            json.loads(out)
-        except RecursionError:
-            return out
+    """JSON beyond the shared container limit, independent of the decoder."""
+    from scripts.config_loader import JSON_MAX_DEPTH
+
+    return "[" * (JSON_MAX_DEPTH + 1) + "0" + "]" * (JSON_MAX_DEPTH + 1)
 
 
 @pytest.mark.parametrize("execute", [False, True], ids=["dry-run", "execute"])
@@ -261,8 +257,24 @@ def _one_node_corpus(tmp_path):
     (tmp_path / node["path"]).write_text("---\nvisibility: public\n---\n", "utf-8")
     path = tmp_path / "wiki" / "corpus.json"
     path.parent.mkdir(exist_ok=True)
-    path.write_text(json.dumps({"schema_version": 1, "nodes": [node]}), "utf-8")
+    path.write_text(
+        json.dumps({"schema_version": 1, "leave_out": [], "nodes": [node]}), "utf-8"
+    )
     return str(path)
+
+
+@pytest.mark.parametrize("question", ["--help", "--root=elsewhere", "-alpha"])
+def test_option_shaped_question_is_retrieved_as_text(tmp_path, question):
+    path = Path(_one_node_corpus(tmp_path))
+    corpus = json.loads(path.read_text("utf-8"))
+    corpus["nodes"][0].update(title=question, tags=[question.lstrip("-")])
+    path.write_text(json.dumps(corpus), "utf-8")
+
+    got = answer(question, corpus=str(path))
+
+    assert got.dry_run
+    assert [citation.node_id for citation in got.citations] == ["docs/a.md"]
+    assert "# Question\n" + question + "\n" in got.text
 
 
 def test_an_execute_answer_builds_its_backend_with_the_factory_it_is_given(tmp_path):
@@ -462,7 +474,7 @@ def test_answer_refuses_an_empty_corpus_before_building_a_model(tmp_path):
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "project.json").write_text("{}", "utf-8")
     (tmp_path / "wiki").mkdir()
-    (tmp_path / "wiki" / "corpus.json").write_text("{}", "utf-8")
+    (tmp_path / "wiki" / "corpus.json").write_text('{"nodes": []}', "utf-8")
     built = []
     seen = _Seen("should not be called")
 

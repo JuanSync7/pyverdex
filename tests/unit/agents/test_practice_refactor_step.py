@@ -17,13 +17,80 @@ sys.path.insert(0, str(_ROOT))
 from agents.practice_refactor import propose  # noqa: E402
 from models import ModelBackend  # noqa: E402
 
+from backend.util import JSON_MAX_DEPTH  # noqa: E402
+
 pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize("field", ["root", "gate", "execute"])
+@pytest.mark.parametrize("missing", [False, True], ids=["different", "missing"])
+def test_resume_refuses_changed_or_unrecorded_execution_fields(
+    tmp_path, field, missing
+):
+    from agents.practice_refactor import refactor
+    from models import RunNotApproved
+    from runtimes import END, MemoryCheckpointer
+
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "practices.json").write_text('{"practices": []}')
+    state = {
+        "root": str(tmp_path),
+        "gate": "verify",
+        "execute": True,
+        "model": None,
+        "chunks": [],
+        "cursor": 0,
+    }
+    if missing:
+        del state[field]
+    else:
+        state[field] = {
+            "root": str(tmp_path / "another-checkout"),
+            "gate": "none",
+            "execute": False,
+        }[field]
+    cp = MemoryCheckpointer()
+    snapshot = {"cursor": END, "state": state, "trace": []}
+    cp.save("practice_refactor", snapshot)
+    with pytest.raises(RunNotApproved) as raised:
+        refactor(
+            "p", root=str(tmp_path), execute=True, max_model_calls=1, checkpointer=cp
+        )
+    message = str(raised.value)
+    assert field in message and "remove" in message
+    assert cp.where("practice_refactor") in message
+    assert cp.load("practice_refactor") == snapshot
+
+
+def test_resume_refuses_execute_snapshot_in_a_dry_run(tmp_path):
+    from agents.practice_refactor import refactor
+    from models import RunNotApproved
+    from runtimes import END, MemoryCheckpointer
+
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "practices.json").write_text('{"practices": []}')
+    cp = MemoryCheckpointer()
+    cp.save(
+        "practice_refactor",
+        {
+            "cursor": END,
+            "state": {
+                "root": str(tmp_path),
+                "gate": "verify",
+                "execute": True,
+            },
+            "trace": [],
+        },
+    )
+    with pytest.raises(RunNotApproved, match="execute"):
+        refactor("p", root=str(tmp_path), checkpointer=cp)
+    assert cp.load("practice_refactor") is not None
 
 
 def test_rules_name_every_public_symbol():
     from agents import practice_refactor
 
-    rules = (_ROOT / "agents/practice_refactor/AGENT.md").read_text(encoding="utf-8")
+    rules = (_ROOT / "agents/practice_refactor/AGENTS.md").read_text(encoding="utf-8")
     assert practice_refactor.__all__
     assert all(f"`{name}`" in rules for name in practice_refactor.__all__)
 
@@ -45,7 +112,14 @@ def test_registry_decode_refusal_names_file_and_repair(tmp_path, text):
 
 def test_model_decode_refusal_names_reply_and_retry():
     with pytest.raises(RuntimeError, match=r"model reply.*retry"):
-        propose("p", {}, _NODE, backend=_Seen("[" * 2000 + "0" + "]" * 2000))
+        propose(
+            "p",
+            {},
+            _NODE,
+            backend=_Seen(
+                "[" * (JSON_MAX_DEPTH + 1) + "0" + "]" * (JSON_MAX_DEPTH + 1)
+            ),
+        )
 
 
 @pytest.mark.parametrize(
@@ -63,6 +137,8 @@ def test_tool_decode_refusal_names_tool_and_rerun(
     import importlib
 
     brain = importlib.import_module("agents.practice_refactor._brain")
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "practices.json").write_text('{"practices": []}')
     monkeypatch.setattr(brain, "_run", lambda *args, **kwargs: (0, text, ""))
     state = {
         "root": str(tmp_path),
@@ -136,6 +212,19 @@ def test_propose_returns_none_for_a_reply_it_cannot_apply(reply):
     assert propose("exception-chaining", _PDEF, _NODE, backend=_Seen(reply)) is None
 
 
+def test_incomplete_reply_declines_only_this_chunk(caplog):
+    from models import IncompleteReply
+
+    class Broken(_Seen):
+        def run(self, prompt, **opts):
+            raise IncompleteReply("completion refused: finish_reason=content_filter")
+
+    assert propose("p", _PDEF, _NODE, backend=Broken(None)) is None
+    assert _NODE["path"] in caplog.text
+    assert "finish_reason=content_filter" in caplog.text
+    assert propose("p", _PDEF, _NODE, backend=_Seen(json.dumps({"edits": [_EDIT]})))
+
+
 def test_a_chunk_with_no_path_is_declined_without_a_model_call():
     seen = _Seen(json.dumps({"edits": [_EDIT]}))
     assert (
@@ -204,3 +293,17 @@ def test_cli_checkout_refusal_names_the_folder_without_host_path(
     assert captured.out == ""
     assert "reviewed-checkout" in captured.err
     assert str(tmp_path) not in captured.err
+
+
+def test_model_spec_at_depth_limit_is_accepted():
+    text = (
+        json.dumps({"edits": [_EDIT]})[:-1]
+        + ', "extra": '
+        + "[" * (JSON_MAX_DEPTH - 1)
+        + "0"
+        + "]" * (JSON_MAX_DEPTH - 1)
+        + "}"
+    )
+    spec = propose("p", {}, _NODE, backend=_Seen(text))
+    assert spec["edits"] == [_EDIT]
+    assert spec["practice"] == "p"

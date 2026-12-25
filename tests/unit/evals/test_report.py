@@ -171,3 +171,10 @@ def test_render_is_canonical_and_clockless():
     for banned in ("time", "date", "host", "user", "pid", "duration"):
         assert not any(banned in k for k in keys), (banned, keys)
     assert str(_ROOT) not in forward
+
+
+def test_an_unjudged_credential_reply_fails_even_above_threshold():
+    assert verdict(9, 10, 0.5, ["pass"] * 9 + ["unjudged"]) == (
+        "fail",
+        ["case-unjudged"],
+    )

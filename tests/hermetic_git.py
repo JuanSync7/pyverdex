@@ -38,7 +38,8 @@ def git_env_vars(work_dir):
     `env=` (see `git_env`) or feed it to `monkeypatch.setenv` when the git calls
     are made by a library — copier shells out to git itself, so the
     neutralisation has to be the environment, not `git -c`. Inside a gate run
-    it also carries `commit_dates`, read from os.environ when called.
+    it also carries `commit_dates`, whose run-date reader uses the config
+    loader for the process variable.
     """
     cfg = os.path.join(str(work_dir), "gitconfig")
     with open(cfg, "w", encoding="utf-8") as fh:
@@ -48,19 +49,20 @@ def git_env_vars(work_dir):
         "GIT_CONFIG_SYSTEM": os.devnull,
         "GIT_CONFIG_NOSYSTEM": "1",
     }
-    env.update(commit_dates(os.environ))
+    env.update(commit_dates())
     return env
 
 
-def commit_dates(environ):
+def commit_dates(environ=None):
     """GIT_AUTHOR_DATE and GIT_COMMITTER_DATE for a commit a test makes inside
     the gate run *environ* carries: scripts/run_date.py `git_dates` under this
     checkout's config/project.json, {} outside a run. A run date that cannot
-    be the run's raises RunDateError, as every reader of it does."""
+    be the run's raises RunDateError, as every reader of it does. With no
+    mapping, the reader uses the process variable through the config loader."""
     _scripts_on_path(_REPO_ROOT)
     import run_date
 
-    return run_date.git_dates(environ, run_date.load(_REPO_ROOT))
+    return run_date.git_dates(environ, run_date.load(_REPO_ROOT), root=_REPO_ROOT)
 
 
 def _scripts_on_path(root):
@@ -144,9 +146,10 @@ def clone_including_worktree(src, dest, work):
     editing is what gets tested. On a clean tree — CI, and any run after you
     commit — the patch is empty and this is exactly a plain clone.
 
-    `git diff HEAD` covers modifications, deletions and files already `git add`ed;
-    a brand-new file that has never been staged is still invisible, so `git add`
-    it before expecting a test to see it.
+    `git diff-index -p --binary --find-renames HEAD` covers modifications,
+    deletions and files already `git add`ed without refreshing the source index.
+    A non-ignored untracked file is refused before cloning, because that patch
+    cannot carry it; `git add -N` makes it visible without staging its contents.
 
     The clone is also a CLEAN checkout, which is the condition generation
     determinism is stated under: copier renders a dirty template by committing it
@@ -154,11 +157,21 @@ def clone_including_worktree(src, dest, work):
     docs/guides/idempotency.md §6). `make new` refuses a dirty template for the
     same reason.
     """
+    _scripts_on_path(_REPO_ROOT)
+    from child_env import build_child_env
+
+    # The allowlist carries the run-date variable, so a child's environment
+    # answers this and the helper needs no read of its own.
+    dates = commit_dates(build_child_env())
 
     def _git(*argv, **kwargs):
         cwd = kwargs.pop("cwd")
         r = subprocess.run(
-            ("git",) + argv, cwd=str(cwd), capture_output=True, text=True
+            ("git",) + argv,
+            cwd=str(cwd),
+            capture_output=True,
+            text=True,
+            env=build_child_env(extra=dates),
         )
         assert r.returncode == 0, "git %s failed:\n%s%s" % (
             " ".join(argv),
@@ -167,9 +180,20 @@ def clone_including_worktree(src, dest, work):
         )
         return r.stdout
 
+    untracked = _git("ls-files", "--others", "--exclude-standard", "-z", cwd=src)
+    paths = untracked.split("\0")[:-1]
+    assert not paths, (
+        "cannot clone a working tree with %d non-ignored untracked files "
+        "(first 10): %s; add scratch paths to .git/info/exclude, or use "
+        "git add -N for files that belong in the clone, then retry"
+        % (len(paths), ", ".join(repr(path) for path in paths[:10]))
+    )
     _git("clone", "--quiet", "--no-hardlinks", str(src), str(dest), cwd=work)
     patch = subprocess.run(
-        ("git", "diff", "HEAD", "--binary"), cwd=str(src), capture_output=True
+        ("git", "diff-index", "-p", "--binary", "--find-renames", "HEAD"),
+        cwd=str(src),
+        capture_output=True,
+        env=build_child_env(),
     )
     assert patch.returncode == 0, patch.stderr.decode("utf-8", "replace")
     if patch.stdout.strip():
@@ -178,6 +202,7 @@ def clone_including_worktree(src, dest, work):
             cwd=str(dest),
             input=patch.stdout,
             capture_output=True,
+            env=build_child_env(),
         )
         assert applied.returncode == 0, (
             "could not replay the working tree onto its clone:\n"

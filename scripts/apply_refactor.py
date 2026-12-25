@@ -3,7 +3,9 @@
 title: Apply a gated refactor (refactor doer)
 kind: script
 layer: n/a
-summary: Apply a bounded spec as a durable undo-journal transaction under an exclusive nonblocking lock. Recover interrupted targets before reading or planning the next spec; publish raw bytes and modes with fsync, replace and directory fsync; commit only after a green read-only gate. A red gate or apply error restores every original; failed restores retain the journal and raise RollbackError. A corrupt or conflicting journal refuses with journal_conflict. plan_edits enforces the configured agents edit policy, tracked targets, closed spec vocabulary and caller --allow binding before any target write. Gate writes outside planned targets are not restored. Dry-run creates nothing and reports pending recovery. --recover exits after replay or cleanup without reading a spec; human-only --discard-journal --yes abandons evidence without touching targets. Vendor-neutral, stdlib.
+summary: Apply a bounded spec as a durable undo-journal transaction under an exclusive nonblocking lock. Recover interrupted targets before reading or planning the next spec; publish raw bytes and modes with fsync, replace and directory fsync; commit only after a green read-only gate. A spec whose edits a file already holds is refused before any write, and so are an empty `find` and one whose matches overlap. A red gate or apply error restores every original; failed restores retain the journal and raise RollbackError. A corrupt or conflicting journal refuses with journal_conflict. JSON refusals carry applied false for early usage refusals (this invocation applied nothing) or after the startup journal check proves no edit remains; a lock or journal conflict, incomplete recovery or restoration and RollbackError omit that verdict. plan_edits enforces the configured agents edit policy, tracked targets, closed spec vocabulary and caller --allow binding before any target write. Gate writes outside planned targets are not restored. Dry-run creates nothing and reports pending recovery. --recover exits after replay or cleanup without reading a spec; human-only --discard-journal --yes abandons evidence without touching targets. Vendor-neutral, stdlib.
+With --json, every command-line parsing and early usage refusal emits an
+error, recovered paths and applied false before the journal check.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_idempotence.py
@@ -24,9 +26,10 @@ import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path, PurePosixPath
-from typing import Any, Iterator, NamedTuple
+from typing import Any, Iterator, NamedTuple, NoReturn
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -78,6 +81,29 @@ _TEMP_PREFIX = ".refactor-tmp-"
 _ACTIVE_JOURNAL: ContextVar[tuple[Path, dict[str, Any]] | None] = ContextVar(
     "refactor_journal", default=None
 )
+
+
+@dataclass
+class _RefusalState:
+    """Whether this CLI run has proved that no edit and no journal remain.
+
+    False until the startup journal check passes, so a refusal raised before
+    that check never vouches for a tree nobody inspected."""
+
+    settled: bool = False
+
+
+_REFUSAL_STATE: ContextVar[_RefusalState | None] = ContextVar(
+    "refactor_refusal", default=None
+)
+
+
+def _report_tree(*, settled: bool) -> None:
+    """Record what the current CLI invocation, if any, knows about the tree."""
+    state = _REFUSAL_STATE.get()
+    if state is not None:
+        state.settled = settled
+
 
 # One rule: (case-folded parts, or a case-folded name as a 1-tuple; the key as
 # config/project.json spells it; its reason).
@@ -191,13 +217,50 @@ def _rule(block: str, key: str, reason: str) -> tuple[str, str]:
 
 def apply_one(text: str, find: str, replace: str) -> str:
     """Apply a single search/replace to ``text``. ``find`` must occur EXACTLY once
-    so a refactor edit is unambiguous; raises RefactorError on zero or many."""
-    count = text.count(find)
+    so a refactor edit is unambiguous; raises RefactorError on zero or many,
+    matches that overlap included, and on an empty ``find``."""
+    if not find:
+        raise RefactorError("find text is empty")
+    count = _count(text, find)
     if count == 0:
         raise RefactorError("find text not present")
     if count > 1:
         raise RefactorError("find text is ambiguous (%d matches)" % count)
     return text.replace(find, replace, 1)
+
+
+def _count(text: str, find: str) -> int:
+    """How many places *find* starts at in *text*, those that overlap included."""
+    found = 0
+    at = text.find(find)
+    while at >= 0:
+        found += 1
+        at = text.find(find, at + 1)
+    return found
+
+
+def _already_applied(text: str, new: str, edits: Sequence[tuple[str, str]]) -> bool:
+    """True when *text* is what *edits*, in order, already made of an earlier
+    text, and *new*, what they make of it now, only repeats them.
+
+    An edit whose replacement holds its own anchor finds that anchor again, so
+    a unique match alone does not show a second run. The edits are undone from
+    the last to the first and done again: the same *text* back means they
+    stand in it. Only a growing file is judged, because a swap's output reads
+    as its own input and repeats nothing."""
+    if len(new) <= len(text):
+        return False
+    before = text
+    for find, replace in reversed(edits):
+        if not replace or _count(before, replace) != 1:
+            return False
+        before = before.replace(replace, find, 1)
+    try:
+        for find, replace in edits:
+            before = apply_one(before, find, replace)
+    except RefactorError:  # noqa: DROP001 -- edits that cannot be done to the earlier text never made this one
+        return False
+    return before == text
 
 
 def _read(path: str) -> str:
@@ -288,6 +351,9 @@ def plan_edits(
     originals: dict[str, str] = {}
     working: dict[str, str] = {}
     order: list[str] = []
+    # Each file's find and replace pairs, or None once an edit gives the whole
+    # content: that result is the same on every run.
+    pairs: dict[str, list[tuple[str, str]] | None] = {}
     for i, e in enumerate(edits):
         if not isinstance(e, dict) or "file" not in e:
             raise RefactorError("edit %d missing 'file'" % i)
@@ -320,9 +386,9 @@ def plan_edits(
         resolved = os.path.relpath(real_path, real_root)
         path = os.path.join(root, resolved)
         # Judged as written and again after resolving links, and both must
-        # pass: CLAUDE.md is a symlink to AGENT.md, so a link is how an
-        # editable name reaches a protected file. Before the existence check,
-        # so a new file under a protected directory names its rule.
+        # pass: a link is how an editable name reaches a protected file.
+        # Before the existence check, so a new file under a protected
+        # directory names its rule.
         _refuse_protected(i, rel, written.parts, policy)
         _refuse_protected(i, rel, PurePosixPath(resolved).parts, policy)
         # The model writes edits[].file, so a caller that names the one chunk
@@ -356,13 +422,26 @@ def plan_edits(
                 raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
             )
             order.append(path)
+            pairs[path] = []
         if "content" in e:  # full-file replacement
             working[path] = str(e["content"])
+            pairs[path] = None
         elif "find" in e and "replace" in e:
-            working[path] = apply_one(working[path], str(e["find"]), str(e["replace"]))
+            find, replace = str(e["find"]), str(e["replace"])
+            working[path] = apply_one(working[path], find, replace)
+            done = pairs[path]
+            if done is not None:
+                done.append((find, replace))
         else:
             raise RefactorError("edit %d needs 'find'+'replace' or 'content'" % i)
     for path in order:
+        edits_here = pairs[path]
+        if edits_here and _already_applied(originals[path], working[path], edits_here):
+            raise RefactorError(
+                "%s already holds these edits, and applying them again would "
+                "repeat them; to repeat one on purpose, give a longer 'find'"
+                % os.path.relpath(path, root)
+            )
         _newline(working[path].replace("\r\n", "\n").encode("utf-8"))
     return [(p, originals[p], working[p]) for p in order]
 
@@ -396,84 +475,15 @@ def _gate_process(
     path: Path,
     journal: dict[str, Any],
 ) -> tuple[int, str]:
-    """Run the gate on ChildSession, durably recording its live process group."""
+    """Run the gate on scripts/run_make_target.py's runner, durably recording
+    its process group before make starts, so recovery can identify the gate."""
     _, grace = run_make_target.gate_limits(config_loader.read(cwd or "."), timeout)
-    session = run_make_target.resource_limits.ChildSession(grace)
-    reader: run_make_target.resource_limits.PipeReader | None = None
-    with run_make_target.resource_limits.supervised(session):
-        try:
-            # A stop signal between fork and Popen's return would find no make
-            # to end, so start_child defers it until session.proc is set,
-            # inside this try, so that the KeyboardInterrupt a replayed Ctrl-C
-            # raises reaches the except that ends make.
-            # The pipe prevents exec until recovery can identify the gate.
-            proc = run_make_target.resource_limits.start_child(
-                session,
-                [
-                    "sh",
-                    "-c",
-                    'read -r release && exec "$@" < /dev/null',
-                    "refactor-gate",
-                    *cmd,
-                ],
-                cwd,
-                run_make_target.subprocess.PIPE,
-                run_make_target.subprocess.STDOUT,
-            )
-            journal["gate_pgid"] = proc.pid
-            _save(path, journal)
-            assert proc.stdin is not None  # start_child asks for a pipe
-            proc.stdin.write(b"go\n")
-            proc.stdin.close()
-            assert proc.stdout is not None  # start_child asks for a pipe
-            reader = run_make_target.resource_limits.PipeReader(proc.stdout)
-            try:
-                status = session.wait_exit(run_make_target.time.monotonic() + timeout)
-            except run_make_target.resource_limits.ChildReaped:
-                # Named, never signalled: make's freed id anchors nothing.
-                _alive, leftovers = session.settled()
-                listed = (
-                    run_make_target.resource_limits.session_members(proc.pid)
-                    is not None
-                )
-                output = run_make_target._make_text(reader, grace)
-                raise run_make_target.MakeReaped(
-                    output, leftovers, listed=listed, holders=reader.holders
-                ) from None
-            if status is None:
-                session.end()
-                output = run_make_target._make_text(reader, grace)
-                raise run_make_target.TimedOut(cmd, timeout, output, reader.holders)
-            alive, leftovers = session.settled()
-            if alive:
-                # Listed before they are ended, so the report can name them.
-                ended = session.held()
-                session.end()
-                output = run_make_target._make_text(reader, grace)
-                raise run_make_target.LeftRunning(
-                    status, output, leftovers, reader.holders, ended=ended
-                )
-            output = run_make_target._make_text(reader, grace)
-            if reader.holders is not None:
-                raise run_make_target.OutputHeld(status, output, reader.holders)
-            return status, output
-        except (
-            run_make_target.subprocess.TimeoutExpired,
-            run_make_target.LeftRunning,
-            run_make_target.OutputHeld,
-            run_make_target.MakeReaped,
-        ):
-            raise
-        except BaseException:
-            # Any exception leaves make's session with no owner: end it, then
-            # let the exception carry on to the caller.
-            session.end()
-            raise
-        finally:
-            if session.proc is not None and session.proc.stdin is not None:
-                session.proc.stdin.close()
-            if reader is not None:
-                reader.finish(0)
+
+    def record(group: int) -> None:
+        journal["gate_pgid"] = group
+        _save(path, journal)
+
+    return run_make_target._default_runner(cmd, cwd, timeout, grace, before_exec=record)
 
 
 class JournalConflict(RefactorError):
@@ -498,6 +508,8 @@ def _fsync_dir(path: Path) -> None:
 
 def _publish(path: Path, data: bytes, mode: int) -> None:
     """Durably replace *path* with bytes and mode using a sibling temporary."""
+    # Not scripts/atomic_write.py: _clean finds what a killed run left by this
+    # prefix, which the journal records.
     fd, temp = tempfile.mkstemp(prefix=_TEMP_PREFIX, dir=path.parent)
     try:
         with os.fdopen(fd, "wb") as stream:
@@ -641,6 +653,7 @@ def _validated(path: Path, root: str) -> dict[str, Any]:
     """Read and validate all replay evidence before touching any target."""
     try:
         journal = json.loads(path.read_bytes(), object_pairs_hook=_journal_object)
+        config_loader.check_json_depth(journal)
         if (
             not isinstance(journal, dict)
             or type(journal["schema"]) is not int
@@ -740,6 +753,7 @@ def _restore(path: Path, journal: dict[str, Any], root: str) -> list[str]:
     if failures:
         raise RollbackError(failures) from failures[0][1]
     _remove(path)
+    _report_tree(settled=True)
     return [e["path"] for e in journal["targets"]]
 
 
@@ -818,6 +832,7 @@ def _transact(
         "targets": targets,
     }
     _checkpoint("before_prepared")
+    _report_tree(settled=False)
     _save(path, journal)
     _checkpoint("prepared")
     try:
@@ -904,6 +919,7 @@ def _run(
                     "files": [],
                     "recovered": [],
                 }
+            _report_tree(settled=True)
             dry_spec = load()
             planned = plan_edits(dry_spec, root, allow, policy)
             return {
@@ -915,12 +931,17 @@ def _run(
             }
     # Invalid idle proposals leave no transaction artifacts. A pending journal
     # must be replayed before even reading the next proposal.
-    spec: dict[str, object] | None = None if path.exists() else load()
-    if spec is not None:
+    spec: dict[str, object] | None = None
+    if not path.exists():
+        _report_tree(settled=True)
+        spec = load()
         plan_edits(spec, root, allow, policy)
+    # Another run may hold the lock or leave a journal from here on.
+    _report_tree(settled=False)
     _validate_journal_path(root, path)
     with _locked(path):
         recovered.extend(_recover(path, root))
+        _report_tree(settled=True)
         if spec is None:
             spec = load()
         planned = plan_edits(spec, root, allow, policy)
@@ -952,7 +973,11 @@ def apply_and_gate(
 
 def _load_spec(path: str | None) -> dict[str, object]:
     text = sys.stdin.read() if path is None or path == "-" else _read(path)
-    data = json.loads(text)
+    try:
+        data = json.loads(text)
+        config_loader.check_json_depth(data)
+    except RecursionError:
+        raise RefactorError("spec JSON is nested too deeply") from None
     if not isinstance(data, dict):
         raise RefactorError("spec must be a JSON object")
     return data
@@ -962,10 +987,39 @@ def _recovery_context(error: Exception, recovered: Sequence[str]) -> str:
     return str(error) + ("; recovered: " + ", ".join(recovered) if recovered else "")
 
 
+def _refusal_json(
+    error: Exception, recovered: Sequence[str], *, before_journal_check: bool = False
+) -> None:
+    """Emit `applied: false` for an early refusal or a settled transaction.
+
+    An early refusal applied nothing in this invocation; it has not inspected
+    an earlier run's journal. A lock or journal conflict and an interrupted
+    replay or restoration omit the verdict because edits may remain.
+    """
+    result: dict[str, object] = {"error": str(error), "recovered": list(recovered)}
+    state = _REFUSAL_STATE.get()
+    if isinstance(error, (JournalConflict, LockBusy)):
+        result.update(
+            journal_conflict=isinstance(error, JournalConflict),
+            lock_busy=isinstance(error, LockBusy),
+        )
+    elif before_journal_check or (state is not None and state.settled):
+        result["applied"] = False
+    json.dump(result, sys.stdout, indent=2, sort_keys=True)
+    sys.stdout.write("\n")
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        raise RefactorError(message)
+
+
 @child_env_errors
 def main(argv: Sequence[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(
-        description="Recover interrupted edits, then apply one journalled refactor and commit after a green gate."
+    argv = list(sys.argv[1:] if argv is None else argv)
+    ap = _Parser(
+        description="Recover interrupted edits, then apply one journalled refactor and commit after a green gate.",
+        allow_abbrev=False,
     )
     ap.add_argument(
         "--spec",
@@ -1015,8 +1069,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="confirm --discard-journal (human only)",
     )
     ap.add_argument("--json", action="store_true", help="emit the result as JSON")
-    args = ap.parse_args(argv)
+    try:
+        args = ap.parse_args(argv)
+    except RefactorError as exc:
+        if any(arg == "--json" or arg.startswith("--json=") for arg in argv):
+            _refusal_json(exc, [], before_journal_check=True)
+        usage_status: int = report(
+            ExitCode.USAGE,
+            "apply_refactor: the command line was refused",
+            str(exc),
+            "read --help and correct the arguments, then rerun",
+        )
+        return usage_status
     if not os.path.isdir(args.root):
+        if args.json:
+            _refusal_json(
+                RefactorError("apply_refactor: the root is not an existing directory"),
+                [],
+                before_journal_check=True,
+            )
         return report(
             ExitCode.USAGE,
             "apply_refactor: the root is not an existing directory",
@@ -1024,6 +1095,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             "pass --root a checkout directory that exists, then rerun",
         )
     if args.discard_journal != args.yes:
+        if args.json:
+            _refusal_json(
+                RefactorError(
+                    "apply_refactor: journal discard requires explicit confirmation"
+                ),
+                [],
+                before_journal_check=True,
+            )
         return report(
             ExitCode.USAGE,
             "apply_refactor: journal discard requires explicit confirmation",
@@ -1036,6 +1115,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         else run_make_target.limit_fault(run_make_target.LIMIT_KEYS[0], args.timeout)
     )
     if fault is not None:
+        if args.json:
+            _refusal_json(
+                RefactorError("apply_refactor: --timeout must be %s seconds" % fault),
+                [],
+                before_journal_check=True,
+            )
         return report(
             ExitCode.USAGE,
             "apply_refactor: --timeout must be %s seconds" % fault,
@@ -1046,6 +1131,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     recovered: list[str] = []
     result: dict[str, object]
+    report_token = _REFUSAL_STATE.set(_RefusalState())
     try:
         if args.recover or args.discard_journal:
             root = os.path.realpath(args.root)
@@ -1057,6 +1143,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     _remove(path)
                 else:
                     recovered.extend(_recover(path, root))
+                    _report_tree(settled=True)
             result = {
                 "files": [],
                 "recovered": recovered,
@@ -1077,20 +1164,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
     except (JournalConflict, LockBusy) as exc:
         if args.json:
-            json.dump(
-                {
-                    "error": str(exc),
-                    "journal_conflict": isinstance(exc, JournalConflict),
-                    "lock_busy": isinstance(exc, LockBusy),
-                    "recovered": recovered,
-                },
-                sys.stdout,
-                indent=2,
-                sort_keys=True,
-            )
-            sys.stdout.write("\n")
+            _refusal_json(exc, recovered)
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "apply_refactor: journal recovery refused",
             _recovery_context(exc, recovered),
             "inspect the configured journal and lock, reconcile conflicting evidence or wait for the gate, then retry; "
@@ -1098,29 +1174,30 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     except RollbackError as exc:
         if args.json:
-            json.dump(
-                {"error": str(exc), "recovered": recovered},
-                sys.stdout,
-                indent=2,
-                sort_keys=True,
-            )
-            sys.stdout.write("\n")
+            _refusal_json(exc, recovered)
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "apply_refactor: RollbackError; per-file restore failed",
             _recovery_context(exc, recovered),
             "restore each named file from the retained journal or version control "
             "and inspect the tree before running another refactor",
         )
+    except (
+        run_make_target.child_env.ChildEnvError,
+        run_make_target.spawn_env.ChildEnvError,
+    ) as exc:
+        if args.json:
+            _refusal_json(exc, recovered)
+        env_status: int = report(
+            ExitCode.CONFIG,
+            "apply_refactor: the child environment is refused",
+            str(exc),
+            "correct the named environment variable or child_env policy, then rerun",
+        )
+        return env_status
     except config_loader.ConfigError as exc:
         if args.json:
-            json.dump(
-                {"error": str(exc), "recovered": recovered},
-                sys.stdout,
-                indent=2,
-                sort_keys=True,
-            )
-            sys.stdout.write("\n")
+            _refusal_json(exc, recovered)
         return report(
             ExitCode.USAGE if config_loader.is_conflict(exc) else ExitCode.CONFIG,
             "apply_refactor: the edit policy in config/project.json `agents` "
@@ -1132,19 +1209,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     except (RefactorError, ValueError, OSError, json.JSONDecodeError) as exc:
         if args.json:
-            json.dump(
-                {"error": str(exc), "recovered": recovered},
-                sys.stdout,
-                indent=2,
-                sort_keys=True,
-            )
-            sys.stdout.write("\n")
+            _refusal_json(exc, recovered)
         return report(
             ExitCode.USAGE,
             "apply_refactor: the edit spec was refused after startup recovery",
             _recovery_context(exc, recovered),
             "correct the spec and run it again",
         )
+
+    finally:
+        _REFUSAL_STATE.reset(report_token)
 
     # Joined once so the type-ignore pragma stays on the expression mypy judges.
     files = ", ".join(result["files"])  # type: ignore[arg-type]
@@ -1173,9 +1247,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         or result.get("dry_run")
         or result["applied"]
     ):
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     return report(
-        ExitCode.FAILURE,
+        ExitCode.FAILED,
         "apply_refactor: the gate failed; planned files were restored one at a time",
         "`make %s` after editing %s" % (result["gate"], files),
         "read the gate's output, correct the spec and run it again",

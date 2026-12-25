@@ -17,6 +17,26 @@ _EXIT = "tests/integration/test_exit_gate.py::"
 _SWALLOW = "tests/integration/test_swallowed_error_gate.py::"
 
 CHECKS = {
+    "heading-contract": (
+        "tests/integration/test_heading_contract_gate.py::"
+        "test_documents_meet_heading_contracts"
+    ),
+    "document-kind-home": (
+        "tests/integration/test_document_kinds_gate.py::"
+        "test_governed_documents_use_their_kind_homes_and_statuses"
+    ),
+    "spawn-flow": (
+        "tests/integration/test_spawn_flow_gate.py::"
+        "test_module_local_child_environments_are_allowlisted"
+    ),
+    "defence-record": (
+        "tests/integration/test_defence_record_gate.py::"
+        "test_design_and_spec_documents_have_defence_records"
+    ),
+    "hand-coverage-register": (
+        "tests/integration/test_doc_freshness.py::"
+        "test_requirement_coverage_has_no_hand_register"
+    ),
     "config-reads-file": _CONFIG_READS
     + "test_no_code_root_reads_a_config_file_outside_the_loader",
     "config-reads-variable": _CONFIG_READS
@@ -28,6 +48,10 @@ CHECKS = {
     "dropped-error-narrow": _SWALLOW
     + "test_no_narrow_handler_in_the_tree_only_drops_an_error",
     "dropped-error-call": _SWALLOW + "test_no_call_in_the_tree_drops_an_error",
+    "pattern-allowlist": (
+        "tests/integration/test_pattern_allowlist_gate.py::"
+        "test_references_in_the_tree_match_the_shrinking_allowlist"
+    ),
 }
 
 # The maintainer ruled on 2026-10-30 that the held-status rule ships as a

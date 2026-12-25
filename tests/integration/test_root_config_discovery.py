@@ -6,6 +6,7 @@ summary: Scratch scripts prove root/config discovery, import and assignment alia
 """
 
 import ast
+import json
 import os
 import subprocess
 import sys
@@ -50,6 +51,28 @@ def test_root_without_config_read_is_not_derived(tmp_path):
     assert root_config_cli.derive_scripts(tmp_path, ["scripts/"]) == set()
 
 
+@pytest.mark.parametrize(
+    "assignment",
+    [
+        "    root = os.path.abspath(\n        root\n    )\n",
+        "    root, other = (\n        root, 1\n    )\n",
+    ],
+)
+def test_a_multiline_assignment_reads_its_parameter_before_binding_its_target(
+    tmp_path, assignment
+):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _DECLARATION
+        + "import os\ndef load(root):\n"
+        + assignment
+        + "    config_loader.read(root)\nload(args.root)\n",
+    )
+    assert root_config_cli.derive_scripts(tmp_path, ["scripts/"]) == {"cli.py"}
+
+
 def _cli_module_tree(tmp_path):
     """The real CLI test module over synthetic listed scripts and a manifest."""
     source = _ROOT / "tests/integration/test_exit_codes_cli.py"
@@ -62,8 +85,12 @@ def _cli_module_tree(tmp_path):
         "[pytest]\nmarkers = integration\n", encoding="utf-8"
     )
     (tmp_path / "config").mkdir()
-    (tmp_path / "config/project.json").write_bytes(
-        (_ROOT / "config/project.json").read_bytes()
+    # The synthetic scripts hold no call to excuse, and an excuse for a site
+    # this tree lacks would be stale.
+    manifest = json.loads((_ROOT / "config/project.json").read_text("utf-8"))
+    manifest["tests"]["root_config"]["excused"] = {}
+    (tmp_path / "config/project.json").write_text(
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
     )
     (tmp_path / "copier.yml").write_text("", encoding="utf-8")
     tree = ast.parse(source.read_text("utf-8"))
@@ -433,4 +460,359 @@ def test_an_expanded_loader_binding_fails_with_file_and_line(tmp_path, arguments
 
     _script(tmp_path, _DECLARATION + "config_loader.read(%s)\n" % arguments)
     with pytest.raises(AssertionError, match=r"scripts/cli\.py:7:.*root"):
+        root_config_cli.derive_scripts(tmp_path, ["scripts/"])
+
+
+def test_a_fallback_assignment_keeps_the_parsed_root(tmp_path):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _DECLARATION
+        + "root = args.root\nif root is None:\n    root = os.getcwd()\n"
+        + "config_loader.read(root)\n",
+    )
+    assert root_config_cli.derive_scripts(tmp_path, ["scripts/"]) == {"cli.py"}
+
+
+def test_a_root_that_one_assignment_leaves_unresolved_fails_with_file_and_line(
+    tmp_path,
+):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _DECLARATION
+        + "root = args.root\nif root is None:\n    root = transform(1)\n"
+        + "config_loader.read(root)\n",
+    )
+    with pytest.raises(AssertionError, match=r"scripts/cli\.py:10:.*root"):
+        root_config_cli.derive_scripts(tmp_path, ["scripts/"])
+
+
+@pytest.mark.parametrize(
+    "assignments",
+    [
+        "root = args.root\nroot = '/fixed'\n",
+        "root = '/fixed'\nroot = args.root\n",
+        "root = args.root\nroot = args.root\n",
+        "root = args.root\nif root is None:\n    pass\nelse:\n    root = '/fixed'\n",
+        "root = args.root\nif other is None:\n    root = '/fixed'\n",
+        "root = '/fixed'\nif root is None:\n    root = args.root\n",
+        "root = args.root\nif root is None:\n    root = '/a'\n    root = '/b'\n",
+        "root = args.root\nif root is None:\n    root = '/a'\nroot = '/b'\n",
+    ],
+)
+def test_a_root_assigned_twice_outside_the_judged_shapes_is_refused(
+    tmp_path, assignments
+):
+    import root_config_cli
+
+    _script(tmp_path, _DECLARATION + assignments + "config_loader.read(root)\n")
+    with pytest.raises(
+        AssertionError, match=r"scripts/cli\.py:\d+:.*root.*line \d+.*line \d+"
+    ):
+        root_config_cli.derive_scripts(tmp_path, ["scripts/"])
+
+
+def test_a_second_assignment_names_both_lines(tmp_path):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _DECLARATION + "root = args.root\nroot = '/fixed'\nconfig_loader.read(root)\n",
+    )
+    with pytest.raises(AssertionError, match=r"scripts/cli\.py:8:.*line 7.*line 8"):
+        root_config_cli.derive_scripts(tmp_path, ["scripts/"])
+
+
+def test_a_name_that_never_holds_the_parsed_root_may_be_assigned_twice(tmp_path):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _DECLARATION
+        + "def load(root, mode):\n    config_loader.read(root)\n"
+        + "mode = 'a'\nmode = 'b'\nload(args.root, mode)\n",
+    )
+    assert root_config_cli.derive_scripts(tmp_path, ["scripts/"]) == {"cli.py"}
+
+
+@pytest.mark.parametrize(
+    "assignments",
+    [
+        "root = args.root\nif root is None:\n    root = '/fixed'\n",
+        "root = args.root\nif not root:\n    root = '/fixed'\n",
+        "root = args.root or '/fixed'\n",
+        "root = args.root\nif root is None:\n    if flag:\n        root = '/fixed'\n",
+    ],
+)
+def test_the_judged_root_shapes_keep_the_parsed_root(tmp_path, assignments):
+    import root_config_cli
+
+    _script(tmp_path, _DECLARATION + assignments + "config_loader.read(root)\n")
+    assert root_config_cli.derive_scripts(tmp_path, ["scripts/"]) == {"cli.py"}
+
+
+@pytest.mark.parametrize("call", ["load(*[args.root])", "load(**{'root': args.root})"])
+def test_an_expanded_call_to_a_helper_with_a_default_fails_with_file_and_line(
+    tmp_path, call
+):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _DECLARATION
+        + "def load(root='/fixed'):\n    config_loader.read(root)\n"
+        + call
+        + "\n",
+    )
+    with pytest.raises(AssertionError, match=r"scripts/cli\.py:8:.*root"):
+        root_config_cli.derive_scripts(tmp_path, ["scripts/"])
+
+
+@pytest.mark.parametrize(
+    "caller",
+    [
+        "class Runner:\n    def go(self):\n        load(args.root)\n",
+        "go = lambda: load(args.root)\n",
+        "async def go():\n    load(args.root)\n",
+    ],
+)
+def test_a_reader_helper_called_from_an_unfollowed_scope_fails_with_file_and_line(
+    tmp_path, caller
+):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _DECLARATION + "def load(root):\n    config_loader.read(root)\n" + caller,
+    )
+    with pytest.raises(AssertionError, match=r"scripts/cli\.py:\d+:.*root"):
+        root_config_cli.derive_scripts(tmp_path, ["scripts/"])
+
+
+def test_a_reader_helper_called_from_a_nested_def_fails_with_file_and_line(tmp_path):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        "import argparse\nimport config_loader\ndef load(root):\n"
+        "    config_loader.read(root)\ndef main():\n"
+        "    parser = argparse.ArgumentParser()\n    parser.add_argument('--root')\n"
+        "    args = parser.parse_args()\n    def go():\n        load(args.root)\n"
+        "    go()\nmain()\n",
+    )
+    with pytest.raises(AssertionError, match=r"scripts/cli\.py:10:.*root"):
+        root_config_cli.derive_scripts(tmp_path, ["scripts/"])
+
+
+def test_a_helper_called_from_a_class_that_reads_no_root_is_not_refused(tmp_path):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _DECLARATION
+        + "def load(root):\n    config_loader.read(root)\n"
+        + "class Runner:\n    def go(self):\n        load('/fixed')\n",
+    )
+    assert root_config_cli.derive_scripts(tmp_path, ["scripts/"]) == set()
+
+
+@pytest.mark.parametrize(
+    "import_line",
+    [
+        "from scripts import config_loader as cl",
+        "from . import config_loader as cl",
+        "import scripts.config_loader as cl",
+        "from pkg.scripts import config_loader as cl",
+    ],
+)
+def test_a_loader_module_imported_under_any_spelling_is_followed(tmp_path, import_line):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _DECLARATION.replace("import config_loader", import_line)
+        + "cl.read(args.root)\n",
+    )
+    assert root_config_cli.derive_scripts(tmp_path, ["scripts/"]) == {"cli.py"}
+
+
+@pytest.mark.parametrize(
+    "unfollowed",
+    [
+        "go = lambda state: load(state)\n",
+        "go = lambda root='/other': load(root)\n",
+    ],
+)
+def test_an_unfollowed_reader_call_is_refused_beside_a_followed_read(
+    tmp_path, unfollowed
+):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _DECLARATION
+        + "def load(root):\n    config_loader.read(root)\n"
+        + unfollowed
+        + "load(args.root)\ngo()\n",
+    )
+    with pytest.raises(AssertionError, match=r"scripts/cli\.py:\d+:.*root"):
+        root_config_cli.derive_scripts(tmp_path, ["scripts/"])
+
+
+_PLAN_SCRIPT = (
+    _DECLARATION
+    + "def load(root):\n    config_loader.read(root)\n"
+    + "def plan():\n    return lambda state: load(state)\n"
+    + "load(args.root)\nplan()\n"
+)
+_PLAN_SITE = "scripts/cli.py:plan"
+_PLAN_EXCUSES = {
+    _PLAN_SITE: {"reason": "the root arrives at run time", "sites": 1},
+    "scripts/cli.py:<module>": {"reason": "plan returns a lambda", "sites": 1},
+}
+
+
+@pytest.mark.parametrize("sites", [1, 3])
+def test_an_excuse_count_must_match_in_both_directions(tmp_path, sites):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _PLAN_SCRIPT.replace(
+            "return lambda state: load(state)",
+            "return lambda state: (load(state), load(state))",
+        ),
+    )
+    excuses = {
+        **_PLAN_EXCUSES,
+        _PLAN_SITE: {"reason": "the root arrives at run time", "sites": sites},
+    }
+    with pytest.raises(
+        AssertionError, match=r"scripts/cli\.py:plan.*found 2.*excused %d" % sites
+    ):
+        root_config_cli.derive(tmp_path, ["scripts/"], excuses)
+
+
+def test_live_discovery_uses_every_counted_excuse_and_covers_both_launchers():
+    import root_config_cli
+    import source_tree
+
+    excuses = root_config_cli.excused_sites(_ROOT)
+    found = root_config_cli.derive(
+        _ROOT, source_tree.import_layers(_ROOT)["search_roots"], excuses
+    )
+    assert {"launch.py", "long_scripts.py"} <= found.scripts
+    assert found.excused == excuses
+
+
+def test_two_successive_unfollowed_calls_are_refused(tmp_path):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _DECLARATION
+        + "def load(root):\n    config_loader.read(root)\n"
+        + "def deferred(root):\n    return lambda: load(root)\n"
+        + "run = lambda: deferred(args.root)()\nrun()\nload(args.root)\n",
+    )
+    with pytest.raises(AssertionError, match=r"scripts/cli\.py:11:.*unfollowable"):
+        root_config_cli.derive_scripts(tmp_path, ["scripts/"])
+
+
+@pytest.mark.parametrize(
+    "body, line",
+    [
+        ("factory()()\n", 7),
+        ("run = lambda: 1\nrun()\n", 8),
+        ("def factory():\n    return lambda: 1\nfactory()\n", 9),
+        (
+            "def factory():\n    def inner():\n        return 1\n"
+            "    return inner\nalias = factory\nalias()\n",
+            12,
+        ),
+    ],
+)
+def test_unfollowable_callable_grammar_is_refused_without_a_known_reader(
+    tmp_path, body, line
+):
+    import root_config_cli
+
+    _script(tmp_path, _DECLARATION + body)
+    with pytest.raises(
+        AssertionError, match=r"scripts/cli\.py:%d:.*unfollowable" % line
+    ):
+        root_config_cli.derive_scripts(tmp_path, ["scripts/"])
+
+
+def test_an_excused_site_passes_and_is_reported_as_excused(tmp_path):
+    import root_config_cli
+
+    _script(tmp_path, _PLAN_SCRIPT)
+    found = root_config_cli.derive(tmp_path, ["scripts/"], _PLAN_EXCUSES)
+    assert found.scripts == {"cli.py"}
+    assert found.excused == _PLAN_EXCUSES
+
+
+def test_an_excuse_for_a_site_nothing_refuses_is_stale(tmp_path):
+    import root_config_cli
+
+    _script(tmp_path, _DECLARATION + "config_loader.read(args.root)\n")
+    with pytest.raises(AssertionError, match=r"scripts/cli\.py:plan.*stale"):
+        root_config_cli.derive(tmp_path, ["scripts/"], _PLAN_EXCUSES)
+
+
+@pytest.mark.parametrize("reason", ["", "   ", None])
+def test_an_excuse_with_a_blank_reason_fails(tmp_path, reason):
+    import root_config_cli
+
+    _script(tmp_path, _PLAN_SCRIPT)
+    with pytest.raises(AssertionError, match=r"scripts/cli\.py:plan.*needs a reason"):
+        root_config_cli.derive(
+            tmp_path, ["scripts/"], {_PLAN_SITE: {"reason": reason, "sites": 1}}
+        )
+
+
+def test_an_excuse_covers_only_the_scope_it_names(tmp_path):
+    import root_config_cli
+
+    _script(tmp_path, _PLAN_SCRIPT.replace("plan", "other"))
+    with pytest.raises(AssertionError, match=r"scripts/cli\.py:\d+:.*root"):
+        root_config_cli.derive(tmp_path, ["scripts/"], _PLAN_EXCUSES)
+
+
+@pytest.mark.parametrize(
+    "rebinding",
+    [
+        "for root in ('/a', '/b'):\n    pass\n",
+        "root += '/sub'\n",
+        "with open('x') as root:\n    pass\n",
+        "(root := transform(1))\n",
+    ],
+)
+def test_a_binding_the_walk_does_not_model_fails_with_file_and_line(
+    tmp_path, rebinding
+):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _DECLARATION + "root = args.root\n" + rebinding + "config_loader.read(root)\n",
+    )
+    with pytest.raises(AssertionError, match=r"scripts/cli\.py:\d+:.*root"):
+        root_config_cli.derive_scripts(tmp_path, ["scripts/"])
+
+
+def test_a_positional_after_a_starred_argument_is_unresolved(tmp_path):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _DECLARATION
+        + "def load(first, root='/fixed'):\n    config_loader.read(root)\n"
+        + "load(*[1], args.root)\n",
+    )
+    with pytest.raises(AssertionError, match=r"scripts/cli\.py:8:.*root"):
         root_config_cli.derive_scripts(tmp_path, ["scripts/"])

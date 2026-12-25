@@ -3,21 +3,22 @@ schema: keel-doc/1
 title: "ADR-K-0030: a declared git-ignored tree is left out of every walk, by one reader, and only while git ignores it"
 kind: adr
 layer: n/a
-status: proposed
+status: accepted
 owner: TBD
 tags: [adr, gate, check-structure, excluded-trees, extension]
-summary: "config/project.json structure.excluded_trees maps a checkout-relative directory to a reason. One reader, scripts/changed_cache.py left_out_trees, answers for every walk of the source tree, and it refuses an entry git tracks anything at or under, git does not ignore, whose reason is blank, whose shape is wrong or that names a file, and a refused entry leaves nothing out. A tree declared inside a package a project ships is read by no gate, check_X included. The key does not reach mypy or ruff. It narrows the accepted ADR-K-0014 rule that no key waives a template check, to a tree git does not carry; the owner decides at acceptance."
+summary: "config/project.json structure.excluded_trees maps a checkout-relative directory to a reason. One reader, scripts/changed_cache.py left_out_trees, answers for every walk of the source tree, and it refuses an entry git tracks anything at or under, git does not ignore, whose reason is blank, whose shape is wrong or that names a file, and a refused entry leaves nothing out. A tree declared inside a package a project ships is read by no gate, check_X included. The key does not reach mypy or ruff. It narrows the accepted ADR-K-0014 rule that no key waives a template check, to a tree git does not carry; the maintainer accepted that narrowing with this ADR."
 id: docs-adr-0030-excluded-trees-leave-a-git-ignored-tree-out-of-every-walk
 created: 2026-12-03
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
 
 # ADR-K-0030: a declared git-ignored tree is left out of every walk
 
-**Status:** proposed. It edits no accepted ADR; it narrows one, as the
-section below says, and the owner decides that at acceptance. It reads its key
+**Status:** accepted 2026-12-08 by the maintainer. It edits no accepted ADR; it
+narrows one, as the section below says, and the maintainer accepted that
+narrowing with it. It reads its key
 through the one loader of [ADR-K-0022](K-0022-one-config-loader.md).
 
 ## Context
@@ -49,10 +50,13 @@ not the project's code, and nobody can fix it by editing the project.
   git work tree. An entry whose path is absent is accepted, because a
   git-ignored tree is absent in a fresh clone and the entry must not be an
   error there. check_H reports each refusal. An allowlist that cannot be
-  built refuses every entry. A tree that git ignores only through a rule
-  outside the files a commit carries (`.git/info/exclude`, a global ignore
-  file) is refused in a fresh clone and in the copy a test makes of the
-  checkout, so the ignore rule belongs in a committed `.gitignore`.
+  built refuses every entry. The ignore rule belongs in a committed
+  `.gitignore`, because a rule outside the files a commit carries does not
+  hold everywhere: a tree ignored only by `.git/info/exclude` is accepted in
+  that checkout and refused in a fresh clone and in the copy a test makes of
+  the checkout, and a tree ignored only by a user-level ignore file is refused
+  in every checkout, because `scripts/git_tree.py` asks git with
+  `core.excludesFile` turned off.
 
 ## Relation to other decisions
 
@@ -67,8 +71,8 @@ not the project's code, and nobody can fix it by editing the project.
   where the declared tree is absent, so the gate means the same in every
   project; that is the property K-0014's rejected waiver list could not give.
   K-0014 is not edited; this ADR narrows its sentence to files git tracks or
-  does not ignore, and the owner decides at acceptance whether that is the
-  reading K-0014 meant.
+  does not ignore, and the maintainer accepted that narrowing when accepting
+  this ADR.
 - **[ADR-K-0029](K-0029-playbook-copies-are-skipped-by-lock-record-not-by-path.md)**
   rejects skipping a folder by its path, because a file dropped in by hand then
   escapes every gate. This key is keyed to a declaration git checks on each

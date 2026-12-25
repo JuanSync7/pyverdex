@@ -232,3 +232,15 @@ def test_bad_promised_settings_shape_is_one_named_error(
     cs.check_N()
     assert len(cs.errors) == 1
     assert "template.required_settings" in cs.errors[0]
+
+
+@pytest.mark.parametrize("count", [5, 6, 12])
+def test_stale_twin_diagnostics_state_the_omitted_count(count):
+    errs = _find(
+        {"x": "", "x.jinja": "\n".join("stale%d" % n for n in range(count))},
+        {"x": "parity"},
+    )
+    assert len(errs) == min(count, 5) + (count > 5)
+    if count > 5:
+        assert "and %d more" % (count - 5) in errs[-1]
+        assert "x.jinja" in errs[-1]

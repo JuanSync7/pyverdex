@@ -327,3 +327,15 @@ def test_a_malformed_baseline_whose_path_holds_an_at_is_refused_hiding_it(
     assert "<hidden: it holds an @>" in str(err), err
     printed = "".join(traceback.format_exception(type(err), err, err.__traceback__))
     assert "SENTINEL" not in printed, printed
+
+
+def test_policy_parsing_needs_no_date_fromisoformat(tmp_path, monkeypatch):
+    root = _project(tmp_path)
+
+    class OldDate(datetime.date):
+        @classmethod
+        def fromisoformat(cls, value):
+            raise AttributeError("date.fromisoformat is unavailable before Python 3.7")
+
+    monkeypatch.setattr(tier.datetime, "date", OldDate)
+    assert tier.load_policy(str(root)).expires.isoformat() == expiring_tier_data.CEILING

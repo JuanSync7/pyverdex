@@ -58,7 +58,7 @@ def layer_findings(root):
     upward edge, unplaced file and stale prefix."""
     policy = st.import_layers(root)
     roots, order = policy["search_roots"], policy["order"]
-    files = st.judged_python_files(root)
+    files = st.python_files(root)
     if not files:
         raise st.SourceTreeError("%s: no Python file to judge -- zero items" % root)
     findings = []
@@ -497,48 +497,6 @@ def test_an_upward_import_is_a_finding_naming_both_layers(tmp_path):
         "src/shared/x.py:3: layer 1 (src/shared) imports agents/y.py in the higher "
         "layer 2 (agents); " + _FIX
     ], findings
-
-
-_COPY = "playbooks/demo/run_all.py"
-# The copy sits in no layer and imports upward: both would be findings.
-_COPIES = dict(_UPWARD, **{_COPY: "from agents.y import thing\n"})
-
-
-def test_a_recorded_copy_is_not_judged_by_the_layer_gate(tmp_path):
-    root = _project(tmp_path, _COPIES)
-    before = layer_findings(root)["findings"]
-    assert any(f.startswith(_COPY) for f in before), before
-    st.record_copies(root, [_COPY])
-    after = layer_findings(root)["findings"]
-    assert not any(f.startswith(_COPY) for f in after), after
-    assert st.recorded_copies(root) == [_COPY]
-
-
-def test_a_file_outside_the_copies_is_still_judged_beside_a_recorded_copy(tmp_path):
-    root = _project(tmp_path, _COPIES)
-    st.record_copies(root, [_COPY])
-    findings = layer_findings(root)["findings"]
-    assert any(f.startswith("src/shared/x.py:3") for f in findings), findings
-
-
-# The layer gate's walk reaches an unrecorded *.py under playbooks/ and reports
-# it, and skips only a copy the lock records. That is a property of this walk and
-# not the reason a stray file cannot hide there: the inventory is, for any name
-# or suffix, and tests/integration/test_playbook_inventory_gate.py runs it
-# (K-0029).
-@pytest.mark.parametrize(
-    "stray",
-    ["playbooks/stray.py", "playbooks/unpinned/x.py", "playbooks/demo/extra.py"],
-    ids=["beside-the-lock", "in-an-unpinned-folder", "beside-a-recorded-copy"],
-)
-def test_a_clean_file_the_lock_does_not_record_is_judged_by_the_layer_gate(
-    tmp_path, stray
-):
-    root = _project(tmp_path, dict(_COPIES, **{stray: "VALUE = 1\n"}))
-    st.record_copies(root, [_COPY])
-    findings = layer_findings(root)["findings"]
-    assert any(f.startswith(stray + ":1: no prefix") for f in findings), findings
-    assert not any(f.startswith(_COPY) for f in findings), findings
 
 
 def test_a_downward_or_level_import_is_no_finding(tmp_path):

@@ -2,7 +2,7 @@
 title: Integration — every [local] make target leaves the tree as it found it
 kind: tests
 layer: n/a
-summary: The runtime half of check_W. A label is a claim, and only running the target can test it, so this runs every make target whose label (closed over its prerequisites) is exactly [local] through scripts/run_make_target.py, in a hermetic clone of the working tree, and fails any that is red, changes what git sees, or writes the fresh empty HOME it runs under; writes under the kept XDG dirs are not seen. Each target gets its own empty HOME in the test's scratch, outside the swept tree, so a verdict cannot depend on the dotfiles of the host or user that runs it; config/project.json `make_targets.effect_proof_kept_dirs` names the XDG base-dir variables kept beside it (the caller's absolute value, else HOME/<path> under the caller's HOME, else unset), so a tool's cache survives between targets. Before the first target the sweep checks that scripts/child_env.py hands the sandbox HOME and every kept value to the child, and raises if it does not. A target that cannot run unattended is skipped only by name and reason in config/project.json `make_targets.effect_proof_skip`, every skip is printed, a skip naming no [local] target is stale, and a sweep that ran nothing fails. Planted targets prove the sweep can fail: one edits a tracked file, one writes an untracked one, one writes its HOME, and one leaves a FIFO and one a socket there, which the HOME snapshot records by type without opening, so neither hangs nor crashes the sweep.
+summary: The runtime half of check_W. A label is a claim, and only running the target can test it, so this runs every make target whose label (closed over its prerequisites) is exactly [local] through scripts/run_make_target.py, in a hermetic clone of the working tree, and fails any that is red, changes what git sees, or writes the fresh empty HOME it runs under; writes under the kept XDG dirs are not seen. Each target gets its own empty HOME in the test's scratch, outside the swept tree, so a verdict cannot depend on the dotfiles of the host or user that runs it; config/project.json `make_targets.effect_proof_kept_dirs` names the XDG base-dir variables kept beside it (the caller's absolute value, else HOME/<path> under the caller's HOME, else unset), so a tool's cache survives between targets. Before the first target the sweep checks that scripts/child_env.py hands the sandbox HOME and every kept value to the child, and raises if it does not. Each target gets the seconds in config/project.json `make_targets.effect_proof_timeouts` for its name, else `make_targets.effect_proof_timeout_seconds` (1800 by default), read and validated through config_loader. A target that cannot run unattended is skipped only by name and reason in config/project.json `make_targets.effect_proof_skip`, every skip is printed, a skip naming no [local] target is stale, and a sweep that ran nothing fails. Planted targets prove the sweep can fail: one edits a tracked file, one writes an untracked one, one writes its HOME, and one leaves a FIFO and one a socket there, which the HOME snapshot records by type without opening, so neither hangs nor crashes the sweep.
 """
 
 import json
@@ -23,6 +23,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure as cs  # noqa: E402
+import config_loader  # noqa: E402
 import run_make_target as rmt  # noqa: E402
 
 # The module make's environment is built by (scripts/resource_limits.py
@@ -35,9 +36,8 @@ pytestmark = [
     pytest.mark.skipif(shutil.which("make") is None, reason="make not installed"),
 ]
 
-# A whole-suite target in the sweep runs for minutes; one that runs for longer is
-# a hang, and a hang must fail rather than stall the suite.
-_TARGET_TIMEOUT = 1800
+_BOUND_KEY = ("make_targets", "effect_proof_timeout_seconds")
+_BOUNDS_KEY = ("make_targets", "effect_proof_timeouts")
 _LOCAL = ("local",)
 
 
@@ -51,9 +51,9 @@ def _policy(root):
 
 
 def _local_targets(root):
-    return sorted(
-        t for t, (labels, _) in cs.target_effects(str(root)).items() if labels == _LOCAL
-    )
+    effects, diagnostics = cs.target_effects(str(root))
+    assert diagnostics == [], diagnostics
+    return sorted(t for t, (labels, _) in effects.items() if labels == _LOCAL)
 
 
 def _home_snapshot(home):
@@ -148,6 +148,11 @@ def _sweep(root, py, sandbox_base):
     if not os.path.isdir(sandbox_base):
         os.makedirs(sandbox_base)
     policy = _policy(root)
+    bounds = config_loader.resolve(
+        config_loader.read(root),
+        config_loader.rows(_BOUND_KEY, _BOUNDS_KEY),
+        config_loader.CONFIG_FILE,
+    )
     skip = policy["effect_proof_skip"]
     kept = _kept_dirs(policy["effect_proof_kept_dirs"])
     # stdout, not a logger: shown under -s and on a failure, beside the skips.
@@ -173,7 +178,10 @@ def _sweep(root, py, sandbox_base):
             _child_carries(home, kept)
             before = _home_snapshot(home)
             res = rmt.run_target(
-                target, cwd=root, timeout=_TARGET_TIMEOUT, extra=["PY=" + py]
+                target,
+                cwd=root,
+                timeout=bounds[_BOUNDS_KEY].get(target, bounds[_BOUND_KEY]),
+                extra=["PY=" + py],
             )
             home_changed = _home_changes(before, _home_snapshot(home))
         ran.append(target)

@@ -230,13 +230,14 @@ def test_launch_hides_a_state_path_and_a_credential_name_holding_an_at(
 
     # Both paths reported as linked: the refusal names each configured path.
     monkeypatch.setattr(launch.git_tree, "through_symlink", lambda _root, paths: paths)
-    found = launch._unsafe_state(str(_ROOT), Cfg())
+    found = launch._unsafe_state(str(_ROOT), Cfg(), loaded={})
     _hides(found[0], "config/own-hosts.local.json")
     launch._stopped(
         ("credential", ["LC_" + _AT, "OTHER_NAME"]),
         ["make"],
         submitting=False,
         adapter=None,
+        loaded={},
     )
     _hides(capsys.readouterr().err, "OTHER_NAME")
 
@@ -254,7 +255,7 @@ def test_launch_hides_a_state_path_git_lists_or_names_in_its_error(monkeypatch, 
 
     monkeypatch.setattr(launch.git_tree, "through_symlink", lambda _root, _p: [])
     monkeypatch.setattr(launch.git_tree, "is_ignored", is_ignored)
-    found = launch._unsafe_state(str(_ROOT), Cfg())
+    found = launch._unsafe_state(str(_ROOT), Cfg(), loaded={})
     neighbour = "config/own-hosts.local.json" if fault == "listed" else "a failure"
     _hides(found[0], neighbour)
 
@@ -485,11 +486,15 @@ def test_gate_evidence_hides_a_schema_path_without_a_version(monkeypatch):
 
 
 @pytest.fixture
-def evidence_dir(monkeypatch):
+def evidence_dir(monkeypatch, tmp_path):
     """gate_evidence run over keel's config with `evidence.dir` holding the
     sentinel as a path segment, no make flags and no goal run."""
     manifest = _planted(_EV + ("dir",), "P")
     _plant_reader(monkeypatch, manifest)
+    schema = manifest["evidence"]["schema"]
+    (tmp_path / schema).parent.mkdir(parents=True)
+    (tmp_path / schema).write_bytes((_ROOT / schema).read_bytes())
+    monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("MAKEFLAGS", raising=False)
     monkeypatch.setattr(git_tree, "through_symlink", lambda _root, _paths: [])
     monkeypatch.setattr(gate_evidence, "_unignored", lambda _root, _paths: [])
@@ -542,9 +547,17 @@ def test_gate_evidence_hides_an_evidence_dir_in_a_red_record_line(
 _SH = ("shell",)
 
 
+def _shell_on(path, kind):
+    """`_planted` with the shell gate on: a project that answered `shell: no`
+    has it off, and an off gate returns before it reads the planted text."""
+    manifest = _planted(_SH + path, kind)
+    _node(manifest, _SH)["enabled"] = True
+    return manifest
+
+
 @pytest.mark.parametrize("role", ["linter", "formatter", "test_runner"])
 def test_shell_gate_hides_a_tool_name_holding_an_at(monkeypatch, capsys, role):
-    manifest = _planted(_SH + (role,), "V")
+    manifest = _shell_on((role,), "V")
     _plant_reader(monkeypatch, manifest)
     shell_gate.main(["lint"], root=_ROOT)
     _hides(capsys.readouterr().err, "shell.%s is" % role)
@@ -553,12 +566,12 @@ def test_shell_gate_hides_a_tool_name_holding_an_at(monkeypatch, capsys, role):
 def test_shell_gate_hides_a_reason_and_an_excluded_path_holding_an_at(
     monkeypatch, capsys
 ):
-    manifest = _planted(_SH + ("no_scripts",), "V")
+    manifest = _shell_on(("no_scripts",), "V")
     _plant_reader(monkeypatch, manifest)
     monkeypatch.setattr(shell_gate, "classify", lambda _root, _cfg: ([], [], []))
     shell_gate.main(["lint"], root=_ROOT)
     _hides(capsys.readouterr().out, "shell.no_scripts says why")
-    manifest = _planted(_SH + ("excluded_paths",), "A")
+    manifest = _shell_on(("excluded_paths",), "A")
     _plant_reader(monkeypatch, manifest)
     _node(manifest, _SH + ("excluded_paths",))["vendor/run.sh"] = "vendored"
     monkeypatch.setattr(
@@ -747,7 +760,7 @@ def test_run_date_hides_a_value_holding_an_at():
     "key_env, declared, neighbours",
     [
         (_AT, ("KEY_A",), ("KEY_A",)),
-        ("KEY_Z", ("KEY_A", _AT), ("'KEY_Z'", "KEY_A, ")),
+        ("KEY_Z", ("KEY_A", _AT), ('"KEY_Z"', "KEY_A, ")),
     ],
     ids=["undeclared-name", "declared-member"],
 )
@@ -755,7 +768,7 @@ def test_openai_compatible_hides_a_credential_name_holding_an_at(
     key_env, declared, neighbours
 ):
     with pytest.raises(ValueError) as refused:
-        openai_compatible._checked_key_env("openai-compatible", key_env, declared)
+        openai_compatible._checked_key_env("openai-compatible", key_env, declared, {})
     _hides_raised(refused.value, *neighbours)
 
 
@@ -804,13 +817,16 @@ def test_isolation_guard_hides_a_memory_root_holding_an_at_in_each_note(
     `@`, and still says why."""
     parent = tmp_path / ("p-" + _AT)
     parent.mkdir()
-    manifest = _planted(isolation_guard.MEMORY_KEY, "V", str(parent / "scratch"))
+    # Closed to other writers whatever the umask, or every case reads "open".
+    parent.chmod(0o755)
+    # A name no file system takes, not a mode-555 parent: root writes that
+    # whatever its mode, and an agent's container often runs as root.
+    leaf = "s" * 300 if case == "unmade" else "scratch"
+    manifest = _planted(isolation_guard.MEMORY_KEY, "V", str(parent / leaf))
     floor_key = isolation_guard.FLOOR_KEY
     _node(manifest, floor_key[:-1])[floor_key[-1]] = 10**12 if case == "floor" else 1
     if case == "open":
         parent.chmod(0o777)
-    elif case == "unmade":
-        parent.chmod(0o555)
     elif case == "unowned":
         mine = parent / ("scratch-%d" % os.getuid())
         mine.mkdir()

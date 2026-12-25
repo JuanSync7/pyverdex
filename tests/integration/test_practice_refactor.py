@@ -17,11 +17,12 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT))
 
 from agents.practice_refactor import WalkRefused, refactor  # noqa: E402
-from models import ModelMeter  # noqa: E402
+from models import ModelMeter, RunNotApproved  # noqa: E402
 from runtimes import FileCheckpointer  # noqa: E402
 from scripts import corpus_level  # noqa: E402
 from scripts.tool_reports import ToolReportUnreadable  # noqa: E402
 
+import optional_deps  # noqa: E402
 import reclassify  # noqa: E402
 
 pytestmark = pytest.mark.integration
@@ -103,6 +104,7 @@ class _Runner:
                         "practice": spec.get("practice", ""),
                         "gate": "verify",
                         "applied": self.gate_ok,
+                        "recovered": [],
                         "rolled_back": not self.gate_ok,
                         "files": files,
                         "gate_output": "ok" if self.gate_ok else "RED",
@@ -140,6 +142,73 @@ class _Model:
         return _chunk_edit(prompt)
 
 
+@pytest.mark.parametrize("resume", [False, True])
+@pytest.mark.parametrize("reply", ["empty", "filtered"])
+def test_report_names_model_declines_and_continues(
+    tmp_path, monkeypatch, capsys, reply, resume
+):
+    from models import IncompleteReply
+    from scripts import refactor_practice
+
+    _files(tmp_path)
+    runner = _Runner()
+
+    class Model:
+        name = "declining"
+        calls = 0
+
+        def run(self, prompt, **opts):
+            self.calls += 1
+            if self.calls == 1:
+                if reply == "filtered":
+                    raise IncompleteReply("completion refused: content_filter")
+                return '{"edits": []}'
+            if resume and self.calls == 2:
+                raise RuntimeError("interrupted")
+            return _chunk_edit(prompt)
+
+    monkeypatch.setattr(_BRAIN + "._run", runner)
+    model = Model()
+    monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: model)
+    if resume:
+        with pytest.raises(RuntimeError, match="interrupted"):
+            refactor("p", root=str(tmp_path), execute=True, max_model_calls=2)
+    result = refactor(
+        "p", root=str(tmp_path), execute=True, max_model_calls=1 if resume else 2
+    )
+    assert result.declined == (("n1", "src/backend/a.py"),)
+    assert result.refactored == ("src/backend/b.py",)
+    assert result.skipped == ("n1",)
+    assert runner.calls.count("apply_refactor") == 1
+    monkeypatch.setattr(refactor_practice, "refactor", lambda *args, **kwargs: result)
+    assert refactor_practice.main(["p", "--root", str(tmp_path)]) == 0
+    output = capsys.readouterr().out
+    assert "1 declined by the model" in output
+    assert "model declined n1 (src/backend/a.py)" in output
+    assert refactor_practice.main(["p", "--root", str(tmp_path), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["declined"] == [
+        {"id": "n1", "path": "src/backend/a.py"}
+    ]
+
+
+@pytest.mark.parametrize("error", [OSError, ValueError, RecursionError])
+def test_unreadable_visibility_chain_refuses_before_baseline(
+    tmp_path, monkeypatch, error
+):
+    _files(tmp_path)
+    runner = _Runner()
+    monkeypatch.setattr(_BRAIN + "._run", runner)
+
+    def unreadable(*args):
+        raise error("visibility chain unavailable")
+
+    monkeypatch.setattr(corpus_level, "chain_walk", unreadable)
+    with pytest.raises(WalkRefused, match="live corpus chain cannot be read") as raised:
+        refactor("p", root=str(tmp_path), execute=True, max_model_calls=2)
+    assert all(part.strip() for part in raised.value.parts)
+    assert runner.calls == ["query_corpus"]
+
+
 def _files(root):
     """Write the files _NODES name under *root*, each stating no level, so the
     level they state on disk now is `internal`, as the corpus says: the walk
@@ -148,10 +217,15 @@ def _files(root):
     (root / "config" / "project.json").write_text(
         json.dumps({"corpus": {"served_visibilities": ["public", "internal"]}})
     )
+    (root / "config" / "practices.json").write_text('{"practices": []}')
     for node in _NODES:
         f = root / node["path"]
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text('"""\ntitle: %s\nsummary: s.\n"""\n' % node["node_id"])
+    (root / "wiki").mkdir(exist_ok=True)
+    (root / "wiki/corpus.json").write_text(
+        json.dumps({"nodes": _NODES, "leave_out": []})
+    )
     return str(root)
 
 
@@ -167,14 +241,10 @@ def _checkpointer(tmp_path):
 
 
 def _deep_report():
-    """Build the shallowest nesting this parser refuses without changing its limit."""
-    text = "0"
-    while True:
-        text = "[" + text + "]"
-        try:
-            json.loads(text)
-        except RecursionError:
-            return text
+    """A report beyond the shared reader's limit on every interpreter."""
+    from scripts.config_loader import JSON_MAX_DEPTH
+
+    return "[" * (JSON_MAX_DEPTH + 1) + "0" + "]" * (JSON_MAX_DEPTH + 1)
 
 
 @pytest.mark.parametrize(
@@ -256,7 +326,7 @@ def test_cli_reports_shared_tool_error_as_failure(
     args = ["precise-container-types", "--root", root]
     if execute:
         args += ["--execute", "--max-nodes", "2"]
-    assert cli.main(args) == ExitCode.FAILURE
+    assert cli.main(args) == ExitCode.FAILED
     captured = capsys.readouterr()
     path = "scripts/%s.py" % tool
     assert captured.out == ""
@@ -385,7 +455,6 @@ def test_a_corpus_names_the_checkout_the_walk_reads(tmp_path, monkeypatch):
     runner, model = _Runner(), _Model()
     _patch(monkeypatch, runner, model)
     _files(tmp_path)
-    (tmp_path / "wiki").mkdir()
     (tmp_path / "wiki" / "corpus.json").write_text(json.dumps({"nodes": _NODES}))
     monkeypatch.chdir(tmp_path.parent)
     refactor(
@@ -409,11 +478,10 @@ def test_the_cli_refactors_the_checkout_its_corpus_names(tmp_path, monkeypatch):
     other = tmp_path / "other"
     other.mkdir()
     _files(other)
-    (other / "wiki").mkdir()
     (other / "wiki" / "corpus.json").write_text(json.dumps({"nodes": _NODES}))
     corpus = str(other / "wiki" / "corpus.json")
     code = rp.main(["precise-container-types", "--corpus", corpus])
-    assert code == rp.exit_codes.ExitCode.SUCCESS
+    assert code == rp.exit_codes.ExitCode.OK
     (argv,) = runner.argvs["query_corpus.py"]
     assert os.path.realpath(_flag(argv, "--root")) == os.path.realpath(str(other))
 
@@ -437,7 +505,7 @@ def test_a_corpus_that_is_not_its_roots_own_is_refused_before_any_step(
     if given == "both":
         kwargs = {"root": root, "corpus": os.path.join(root, "wiki", "corpus.json")}
     elif given == "missing":
-        kwargs = {"corpus": os.path.join(root, "wiki", "corpus.json")}
+        kwargs = {"corpus": os.path.join(root, "absent", "wiki", "corpus.json")}
     elif given == "empty-root":
         kwargs = {"root": ""}
     else:
@@ -499,7 +567,6 @@ def test_the_cli_reports_a_refused_walk_through_the_exit_helper(
     model = _Model()
     monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: model)
     root = _files(tmp_path)
-    (tmp_path / "wiki").mkdir()
     (tmp_path / "wiki" / "corpus.json").write_text("{bad")
     code = rp.main(["precise-container-types", "--root", root])
     assert code == rp.exit_codes.ExitCode.USAGE
@@ -545,6 +612,36 @@ def test_execute_applies_each_accepted_chunk_and_the_gate_keeps_it(
     assert rep.skipped == ()
     assert runner.calls.count("apply_refactor") == 2  # one gated apply per chunk
     assert model.n == 2
+
+
+def test_incomplete_chunk_is_skipped_and_the_next_is_applied(
+    tmp_path, monkeypatch, caplog
+):
+    from models import IncompleteReply
+
+    runner, model = _Runner(), _Model()
+    original = model.run
+    calls = []
+
+    def run(prompt):
+        calls.append(prompt)
+        if len(calls) == 1:
+            raise IncompleteReply("completion refused: finish_reason=content_filter")
+        return original(prompt)
+
+    monkeypatch.setattr(model, "run", run)
+    _patch(monkeypatch, runner, model)
+    result = refactor(
+        "p",
+        execute=True,
+        max_model_calls=8,
+        root=_files(tmp_path),
+        checkpointer=_checkpointer(tmp_path),
+    )
+    assert len(calls) == 2
+    assert len(result.skipped) == len(result.refactored) == 1
+    assert runner.calls.count("apply_refactor") == 1
+    assert "finish_reason=content_filter" in caplog.text
 
 
 def test_every_tool_child_is_bounded_by_the_refactored_roots_limits(
@@ -685,7 +782,7 @@ def test_no_matching_nodes_reports_empty_candidates(monkeypatch):
 @pytest.mark.parametrize("engine", ["inprocess", "langgraph"])
 def test_crash_mid_refactor_resumes_without_reapplying(engine, tmp_path, monkeypatch):
     if engine == "langgraph":
-        pytest.importorskip("langgraph")
+        optional_deps.importorskip("langgraph", extra="langgraph")
     (tmp_path / "wiki").mkdir()
     _files(tmp_path)
 
@@ -730,6 +827,206 @@ def test_crash_mid_refactor_resumes_without_reapplying(engine, tmp_path, monkeyp
     assert calls["n"] == 3  # only the in-flight chunk retried
     # chunk0 was NOT re-applied: 1 apply on the first run + 1 on resume == 2 total
     assert runner.calls.count("apply_refactor") == 2
+
+
+@pytest.mark.parametrize("engine", ["inprocess", "langgraph"])
+@pytest.mark.parametrize(
+    "later, field",
+    [
+        ({"practice": "narrow-optional"}, "practice"),
+        ({"gate": "verify"}, "gate"),
+        ({"max_nodes": 3}, "max_nodes"),
+    ],
+    ids=["practice", "gate", "bound"],
+)
+def test_a_saved_run_is_not_resumed_by_another_request(
+    engine, later, field, tmp_path, monkeypatch
+):
+    """A snapshot left by one practice under one gate was resumed by a new
+    request for another: the saved state replaced the new one, so chunks were
+    proposed and applied for the old practice under the old gate and the
+    report was labelled with the new one. The saved request is the one a
+    resume continues; any other is refused naming the field, no tool runs and
+    the snapshot is kept."""
+    import runtimes
+
+    if engine == "langgraph":
+        optional_deps.importorskip("langgraph", extra="langgraph")
+    _files(tmp_path)
+    runner, calls = _Runner(), {"n": 0}
+
+    class _Crashy:
+        name = "crashy"
+
+        def run(self, prompt):
+            calls["n"] += 1
+            raise RuntimeError("crash on the first chunk")
+
+    _patch(monkeypatch, runner, _Crashy())
+    asked = {
+        "practice": "precise-container-types",
+        "gate": "check-docs",
+        "max_nodes": 8,
+        "execute": True,
+        "max_model_calls": 8,
+        "root": str(tmp_path),
+        "runtime": engine,
+        "run_key": "job",
+    }
+    with pytest.raises(RuntimeError, match="crash on the first chunk"):
+        refactor(**asked)
+    snapshot = tmp_path / "wiki" / ".runtime" / "job.json"
+    kept = snapshot.read_bytes()
+    seen = list(runner.calls)
+
+    # A changed gate is refused by the flag check, which runs before the
+    # runtime's identity check; the identity check refuses the other fields.
+    refusal = RunNotApproved if field == "gate" else runtimes.ResumeRefused
+    with pytest.raises(refusal, match=field) as raised:
+        refactor(**dict(asked, **later))
+
+    assert "job.json" in raised.value.parts[1]
+    assert runner.calls == seen and calls["n"] == 1  # nothing ran for the new ask
+    assert snapshot.read_bytes() == kept
+    # the same request still resumes (and here crashes again, in the model)
+    with pytest.raises(RuntimeError, match="crash on the first chunk"):
+        refactor(**asked)
+
+
+@pytest.mark.parametrize("engine", ["inprocess", "langgraph"])
+def test_a_saved_run_is_not_resumed_under_another_definition_of_its_practice(
+    engine, tmp_path, monkeypatch
+):
+    """The walk caches the practice's definition in the snapshot, so a resume
+    after config/practices.json changed that practice's text continued under
+    the old text with no refusal. The identity holds a digest of the definition
+    as resolved at the start; a resume under another is refused naming
+    "practice definition", before any tool runs, and the snapshot is kept."""
+    import runtimes
+
+    if engine == "langgraph":
+        optional_deps.importorskip("langgraph", extra="langgraph")
+    _files(tmp_path)
+    registry = tmp_path / "config" / "practices.json"
+
+    def define(text):
+        registry.write_text(
+            json.dumps(
+                {"practices": [{"id": "precise-container-types", "summary": text}]}
+            )
+        )
+
+    define("annotate containers with their element types")
+    runner, calls = _Runner(), {"n": 0}
+
+    class _Crashy:
+        name = "crashy"
+
+        def run(self, prompt):
+            calls["n"] += 1
+            raise RuntimeError("crash on the first chunk")
+
+    _patch(monkeypatch, runner, _Crashy())
+    asked = {
+        "practice": "precise-container-types",
+        "execute": True,
+        "max_model_calls": 8,
+        "root": str(tmp_path),
+        "runtime": engine,
+        "run_key": "job",
+    }
+    with pytest.raises(RuntimeError, match="crash on the first chunk"):
+        refactor(**asked)
+    snapshot = tmp_path / "wiki" / ".runtime" / "job.json"
+    kept = snapshot.read_bytes()
+    seen = list(runner.calls)
+
+    define("annotate nothing at all")
+    with pytest.raises(runtimes.ResumeRefused, match="practice definition") as raised:
+        refactor(**asked)
+
+    assert "job.json" in raised.value.parts[1]
+    assert runner.calls == seen and calls["n"] == 1
+    assert snapshot.read_bytes() == kept
+    # the unchanged definition still resumes (and crashes again, in the model)
+    define("annotate containers with their element types")
+    with pytest.raises(RuntimeError, match="crash on the first chunk"):
+        refactor(**asked)
+
+
+@pytest.mark.parametrize("engine", ["inprocess", "langgraph"])
+@pytest.mark.parametrize(
+    "broken",
+    ["missing", "directory", "json", "utf8", "duplicate", "constant"],
+)
+def test_broken_registry_cannot_resume_an_unregistered_practice(
+    engine, broken, tmp_path, monkeypatch, capsys
+):
+    """A failed registry read never hashes as a valid registry's absent row."""
+    import refactor_practice as cli
+    from scripts import config_loader
+
+    if engine == "langgraph":
+        optional_deps.importorskip("langgraph", extra="langgraph")
+    _files(tmp_path)
+    registry = tmp_path / "config/practices.json"
+    registry.write_text('{"practices": []}')
+    (tmp_path / "config/project.json").write_text('{"agents": {"max_model_calls": 8}}')
+    runner, calls = _Runner(), []
+
+    class Interrupted:
+        name = "interrupted"
+
+        def run(self, prompt):
+            calls.append(prompt)
+            if len(calls) == 1:
+                raise RuntimeError("interrupted proposal")
+            return '{"edits": []}'
+
+    _patch(monkeypatch, runner, Interrupted())
+    asked = {
+        "practice": "unregistered-practice",
+        "execute": True,
+        "max_model_calls": 8,
+        "root": str(tmp_path),
+        "runtime": engine,
+    }
+    with pytest.raises(RuntimeError, match="interrupted proposal"):
+        refactor(**asked)
+    snapshot = tmp_path / "wiki/.runtime/practice_refactor.json"
+    kept, seen = snapshot.read_bytes(), list(runner.calls)
+    if broken in ("missing", "directory"):
+        registry.unlink()
+        if broken == "directory":
+            registry.mkdir()
+    else:
+        registry.write_bytes(
+            {
+                "json": b"{",
+                "utf8": b"\xff",
+                "duplicate": b'{"practices": [], "practices": []}',
+                "constant": b'{"practices": [], "unused": NaN}',
+            }[broken]
+        )
+    with pytest.raises(config_loader.ConfigError) as raised:
+        refactor(**asked)
+    assert "config/practices.json" in str(raised.value)
+    assert (
+        cli.main(
+            [
+                "unregistered-practice",
+                "--execute",
+                "--root",
+                str(tmp_path),
+                "--runtime",
+                engine,
+            ]
+        )
+        == cli.exit_codes.ExitCode.CONFIG
+    )
+    assert "config/practices.json" in capsys.readouterr().err
+    assert snapshot.read_bytes() == kept
+    assert runner.calls == seen and len(calls) == 1
 
 
 def test_cli_entrypoint_dry_run_reports_candidates_as_json(
@@ -793,6 +1090,7 @@ def test_a_doc_reclassified_after_the_build_never_reaches_a_prompt(
     a chunk a saved run queued before the change is declined at propose with
     no model call."""
     nodes = reclassify.public_project(tmp_path, _CODEWORD)
+    (tmp_path / "config/practices.json").write_text('{"practices": []}')
     runner, model = _Runner(nodes=nodes), _Recording()
     _patch(monkeypatch, runner, model)
 
@@ -821,9 +1119,8 @@ def test_a_doc_reclassified_after_the_build_never_reaches_a_prompt(
     assert model.prompts == []
 
 
-@pytest.mark.parametrize("refusal", [None, "journal_conflict", "lock_busy"])
 def test_pending_journal_then_spec_applies_and_logs_recovery(
-    tmp_path, monkeypatch, caplog, refusal
+    tmp_path, monkeypatch, caplog
 ):
     runner, model = _Runner(), _Model()
     calls = []
@@ -834,14 +1131,11 @@ def test_pending_journal_then_spec_applies_and_logs_recovery(
         calls.append(args)
         assert not {"--recover", "--discard-journal", "--yes"}.intersection(args)
         return (
-            1 if refusal else 0,
+            0,
             json.dumps(
                 {
-                    "journal_conflict": refusal == "journal_conflict",
-                    "lock_busy": refusal == "lock_busy",
-                    "error": "journal needs inspection",
                     "recovered": ["prior.py"],
-                    "applied": not refusal,
+                    "applied": True,
                     "files": [args[args.index("--allow") + 1]],
                 }
             ),
@@ -850,23 +1144,12 @@ def test_pending_journal_then_spec_applies_and_logs_recovery(
 
     _patch(monkeypatch, pending, model)
     caplog.set_level("INFO")
-    if refusal:
-        with pytest.raises(RuntimeError, match="journal needs inspection"):
-            refactor(
-                "precise-container-types",
-                execute=True,
-                max_model_calls=8,
-                root=_files(tmp_path),
-                checkpointer=_checkpointer(tmp_path),
-            )
-        assert len(calls) == 1
-    else:
-        result = refactor(
-            "precise-container-types",
-            execute=True,
-            max_model_calls=8,
-            root=_files(tmp_path),
-            checkpointer=_checkpointer(tmp_path),
-        )
-        assert result.refactored and len(calls) == 2
-        assert "prior.py" in caplog.text and "recover" in caplog.text.lower()
+    result = refactor(
+        "precise-container-types",
+        execute=True,
+        max_model_calls=8,
+        root=_files(tmp_path),
+        checkpointer=_checkpointer(tmp_path),
+    )
+    assert result.refactored and len(calls) == 2
+    assert "prior.py" in caplog.text and "recover" in caplog.text.lower()

@@ -3,7 +3,7 @@
 title: Gate evidence — run a gate's goals and write its evidence record
 kind: script
 layer: n/a
-summary: The driver a gate recipe runs as `gate_evidence.py --gate <token> -- <make> <goal>...`. It runs each goal as its own make, in order, with the allowlisted environment from scripts/child_env.py and the outer make's flags and command-line variables as argv; when config/project.json `evidence.run_date` is present it reads the clock once before the first goal (or keeps a valid date an outer run already set) and hands that one date to every goal in the variable the block names, through scripts/run_date.py, so a check late in a run that crossed midnight judges by the day the run began; stops at the first failing goal unless MAKEFLAGS carries k; and writes one canonical JSON record to `<config/project.json evidence.dir>/<gate>.json`, shaped by the JSON Schema `evidence.schema` names, which alone owns `schema_version`. The record names the commit, whether the tree was dirty and a digest of what git lists (scripts/git_tree.py), each goal's result and exit code, the test counts from pytest's own junit report, and every scripts/check_structure.py finding. The record holds no clock, date, duration, host, user or absolute path, so a rerun on the same tree writes the same bytes. It fails closed: a red placeholder is written before the first goal, so an interrupted run never leaves an earlier green record standing; a failing goal's exit code passes through; zero tests, no report, a failed or errored test in pytest's report (a goal that exited 0 anyway, as under `make -i`), a tree changed during the run, checks that could not run and a crash of the writer itself are each a red record and exit RED_RECORD (scripts/exit_codes.py); a config/project.json value it reads that cannot be used (the manifest, `evidence.dir`, `evidence.schema` or `evidence.run_date`, each read through scripts/config_loader.py, which names every key at fault in one run) is refused with exit CONFIG before any goal runs, as is an unreadable schema; a manifest or schema conflict hunk is exit 2; zero goals, a malformed gate or goal, an `evidence.schema` file that is missing or has no integer version, a supplied run date that is not a date or is further from the clock than `evidence.run_date.max_age_days` allows, a record, temporary or report path that reaches its file through a symlink (scripts/git_tree.py `through_symlink`, asked once before the first write or removal and not again during the run), a record or report path git does not ignore, and a git that ran and failed when asked (an unreadable repository is unknown, not absent) are refused with exit 2 before any goal runs; an interrupt exits 130. Under `make -n`, `-q` or `-t` it runs the goals with that flag and writes nothing. Every message names configured text (evidence.dir, evidence.schema, the run-date variable) and an error's text that may quote it through scripts/config_loader.py `shown`, `quoted` and `joined`, hidden when it holds an `@`. It is not a general gate runner (scripts/run_make_target.py is) and keeps no history: each run replaces the file whole.
+summary: The driver a gate recipe runs as `gate_evidence.py --gate <token> -- <make> <goal>...`. It runs each goal as its own make, in order, with the allowlisted environment from scripts/child_env.py and the outer make's flags and command-line variables as argv; when config/project.json `evidence.run_date` is present it reads the clock once before the first goal (or keeps a valid date an outer run already set) and hands that one date to every goal in the variable the block names, through scripts/run_date.py, so a check late in a run that crossed midnight judges by the day the run began; stops at the first failing goal unless MAKEFLAGS carries k; and writes one canonical JSON record to `<config/project.json evidence.dir>/<gate>.json`, shaped by the JSON Schema `evidence.schema` names, which alone owns `schema_version`. The record names the commit, whether the tree was dirty and a digest of what git lists (scripts/git_tree.py), each goal's result and exit code, the test counts from pytest's own junit report, and every scripts/check_structure.py finding. The record holds no clock, date, duration, host, user or absolute path, so a rerun on the same tree writes the same bytes. It fails closed: a red placeholder is written before the first goal, so an interrupted run never leaves an earlier green record standing; a failing goal's exit code passes through; zero tests, no report, a failed or errored test in pytest's report (a goal that exited 0 anyway, as under `make -i`), a tree changed during the run, checks that could not run and a crash of the writer itself are each a red record and exit RED_RECORD (scripts/exit_codes.py); a config/project.json value it reads that cannot be used (the manifest, `evidence.dir`, `evidence.schema` or `evidence.run_date`, each read through scripts/config_loader.py, which names every key at fault in one run) is refused with exit CONFIG before any goal runs, as is an unreadable schema; a manifest or schema conflict hunk is exit 2; zero goals, a malformed gate or goal, an `evidence.schema` file that is missing or has no integer version, a supplied run date that is not a date or is further from the clock than `evidence.run_date.max_age_days` allows, a record or report path that reaches its file through a symlink (scripts/git_tree.py `through_symlink`, asked once before the first write or removal and not again during the run), a record or report path git does not ignore, and a git that ran and failed when asked (an unreadable repository is unknown, not absent) are refused with exit 2 before any goal runs; an interrupt exits 130. Under `make -n`, `-q` or `-t` it runs the goals with that flag and writes nothing. Every message names configured text (evidence.dir, evidence.schema, the run-date variable) and an error's text that may quote it through scripts/config_loader.py `shown`, `quoted` and `joined`, hidden when it holds an `@`. It is not a general gate runner (scripts/run_make_target.py is) and keeps no history: each run replaces the file whole. Publication uses scripts/atomic_write.py with a unique, exclusively created sibling temporary file and leaves identical bytes untouched.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_gate_evidence_record.py
@@ -29,6 +29,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import atomic_write  # exclusive sibling publication shared by tree writers
 import check_structure  # the one owner of the check list
 import child_env  # the environment every goal inherits
 import config_loader  # the one reader of config/project.json
@@ -68,7 +69,12 @@ _JOBSERVER = ("--jobserver-auth=", "--jobserver-fds=")
 class EvidenceConfigError(Exception):
     """A config/project.json value `evidence` reads cannot be used: the
     manifest itself, `evidence.dir`, `evidence.schema` or the run date block.
-    An edit to config/project.json clears it."""
+    An edit to config/project.json clears it; *remedy* is that edit when the
+    reader that refused the value names one."""
+
+    def __init__(self, message, remedy=None):
+        Exception.__init__(self, message)
+        self.remedy = remedy
 
 
 class EvidenceSchemaError(Exception):
@@ -113,7 +119,7 @@ def load_policy(root):
     try:
         date_policy = run_date.policy(manifest)
     except run_date.RunDateError as exc:
-        raise EvidenceConfigError(str(exc)) from exc
+        raise EvidenceConfigError(str(exc), getattr(exc, "remedy", None)) from exc
     return {
         "run_date": date_policy,
         "dir": declared[("evidence", "dir")].replace("\\", "/").rstrip("/"),
@@ -187,15 +193,18 @@ def make_args(makeflags):
 def junit_counts(path):
     """{passed, failed, skipped, errors} from the junit report at *path*, each
     testcase counted once (error, else failure, else skipped, else passed), or
-    None when there is no readable report. The suite attributes are never read:
+    None when there is no report. An unreadable or malformed report counts as
+    one error. The suite attributes are never read:
     they count a test that fails and then errors in teardown twice."""
     # The stdlib parser, not defusedxml: the gate must stay stdlib at the old
     # floor, and the report is the file this run's own pytest just wrote inside
     # the repository, trusted as much as the tests that produced it.
     try:
         tree = ET.parse(path)  # noqa: S314
-    except (OSError, ET.ParseError):  # noqa: DROP001 -- None when there is no readable report, as documented
+    except FileNotFoundError:  # noqa: DROP001 -- only an absent report means no report
         return None
+    except (OSError, ET.ParseError):  # noqa: DROP001 -- counted as one error, which turns the record red
+        return {"passed": 0, "failed": 0, "skipped": 0, "errors": 1}
     counts = {"passed": 0, "failed": 0, "skipped": 0, "errors": 0}
     for case in tree.getroot().iter("testcase"):
         tags = {child.tag for child in case}
@@ -337,17 +346,9 @@ def render(record):
     return json.dumps(record, indent=2, sort_keys=True) + "\n"
 
 
-def write_record(root, rel, text):
-    """Replace <root>/<rel> whole with *text*: written beside it, then renamed,
-    so a reader never sees half a record."""
-    path = os.path.join(root, rel)
-    parent = os.path.dirname(path)
-    if not os.path.isdir(parent):
-        os.makedirs(parent)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(text)
-    os.replace(tmp, path)
+def write_record(root: str, rel: str, text: str) -> None:
+    """Publish *text* through an exclusive sibling; leave identical bytes untouched."""
+    atomic_write.write_if_changed(os.path.join(root, rel), text)
 
 
 def _sum_counts(targets):
@@ -362,13 +363,13 @@ def _sum_counts(targets):
 
 def _exit_code(targets, result, where):
     """The status the run ends with: the first failing goal's own, else
-    SUCCESS for a green record, else RED_RECORD, with *where* naming the
+    OK for a green record, else RED_RECORD, with *where* naming the
     record that is red."""
     for target in targets or ():
         if target["result"] == "fail":
             return passthrough(target["returncode"])
     if result == "pass":
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     return report(
         ExitCode.RED_RECORD,
         "gate_evidence: the evidence record is red though no goal failed",
@@ -477,7 +478,7 @@ def main(argv=None, runner=None, clock=None):
         # argparse ends the process itself: status 0 after --help, and a
         # usage error it has already written to stderr otherwise.
         if not exc.code:
-            return ExitCode.SUCCESS
+            return ExitCode.OK
         return _refuse("argparse refused the arguments above", usage)
     root = os.getcwd()
     if not _GATE.fullmatch(args.gate):
@@ -497,9 +498,15 @@ def main(argv=None, runner=None, clock=None):
             else ExitCode.CONFIG,
             "gate_evidence: refused before any goal ran",
             str(exc),
-            "correct config/project.json `evidence`"
-            if isinstance(config_loader.refusal_cause(exc), config_loader.ConfigAbsent)
-            else "correct config/project.json `evidence` or the schema it names; resolve any hunk",
+            exc.remedy
+            or (
+                "correct config/project.json `evidence`"
+                if isinstance(
+                    config_loader.refusal_cause(exc), config_loader.ConfigAbsent
+                )
+                else "correct config/project.json `evidence` or the schema it "
+                "names; resolve any hunk"
+            ),
         )
     except EvidenceSchemaError as exc:
         return _refuse(str(exc), "correct the schema config/project.json names")
@@ -517,7 +524,14 @@ def main(argv=None, runner=None, clock=None):
         # for the whole run, a dry run's goals included.
         try:
             name, value = run_date.for_run(
-                os.environ, policy["run_date"], clock or datetime.date.today
+                policy=policy["run_date"], clock=clock or datetime.date.today, root=root
+            )
+        except run_date.RunDateConfigError as exc:
+            return report(
+                ExitCode.CONFIG,
+                "gate_evidence: refused before any goal ran",
+                str(exc),
+                exc.remedy,
             )
         except run_date.RunDateError as exc:
             return _refuse(
@@ -543,9 +557,9 @@ def main(argv=None, runner=None, clock=None):
             extra=dated,
         )
         return _exit_code(done, "pass", said)
-    # Every path this run writes or removes: the record, the file it is written
-    # beside, and each goal's report, whose stale copy is deleted before the goal.
-    guarded = [rel, rel + ".tmp"] + [_junit_path(junit_dir, g) for g in goals]
+    # Check the persistent entries before touching any of them; the publication
+    # helper exclusively creates its own temporary file in the record's parent.
+    guarded = [rel] + [_junit_path(junit_dir, g) for g in goals]
     # Before the ignore rule, which like the config check judges the path as
     # text: a symlinked component leads somewhere neither of them looked.
     linked = git_tree.through_symlink(root, guarded)
@@ -587,17 +601,26 @@ def main(argv=None, runner=None, clock=None):
             "tests": tests,
         }
 
-    if not goals:
-        write_record(
-            root, rel, render(record([], None, None, "fail", ["zero-targets"]))
-        )
-        return _refuse("no goal to run after `-- <make>`: the record is red", usage)
     targets = None
+    red_written = False
     try:
         placeholder = [_not_run(g) for g in goals]
         write_record(
-            root, rel, render(record(placeholder, None, None, "fail", ["incomplete"]))
+            root,
+            rel,
+            render(
+                record(
+                    placeholder,
+                    None,
+                    None,
+                    "fail",
+                    ["incomplete"] if goals else ["zero-targets"],
+                )
+            ),
         )
+        red_written = True
+        if not goals:
+            return _refuse("no goal to run after `-- <make>`: the record is red", usage)
         targets = run_goals(
             make, goals, root, junit_dir, keep_going, forward, runner, extra=dated
         )
@@ -621,14 +644,32 @@ def main(argv=None, runner=None, clock=None):
             )
         return _exit_code(targets, result, "%s (%s)" % (said, ", ".join(reasons)))
     except KeyboardInterrupt:
+        if not red_written:
+            try:
+                os.unlink(os.path.join(root, rel))
+            except FileNotFoundError:  # noqa: DROP001 -- no earlier record remains to invalidate
+                pass
+            except OSError:
+                traceback.print_exc()
         return report(
             ExitCode.INTERRUPTED,
             "gate_evidence: interrupted",
-            "%s stays red (incomplete)" % said,
+            "%s stays red (incomplete)" % said
+            if red_written
+            else "%s publication was interrupted; check for an earlier record" % said,
             "run the gate again",
         )
     except Exception:  # noqa: BLE001 — the writer failing must never read as a pass
         traceback.print_exc()
+        if not red_written:
+            # Atomic publication can fail before replacing an earlier green.
+            # Invalidate that record before attempting another publication.
+            try:
+                os.unlink(os.path.join(root, rel))
+            except FileNotFoundError:  # noqa: DROP001 -- no previous record remains to invalidate
+                pass
+            except OSError:
+                traceback.print_exc()
         done = targets or [_not_run(g) for g in goals]
         # json.dumps, not render: render may be the very thing that failed.
         try:
@@ -642,8 +683,16 @@ def main(argv=None, runner=None, clock=None):
                 )
                 + "\n",
             )
-        except Exception:  # noqa: BLE001 — the placeholder on disk is already red
+            red_written = True
+        except Exception:  # noqa: BLE001 — the run fails even when no record can be published
             traceback.print_exc()
+        if not red_written:
+            return report(
+                ExitCode.FAILED,
+                "gate_evidence: the evidence record could not be published",
+                said,
+                "check for an earlier record, repair the writer and run the gate again",
+            )
         return _exit_code(targets, "fail", "%s (writer-error)" % said)
 
 

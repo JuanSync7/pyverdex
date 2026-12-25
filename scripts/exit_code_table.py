@@ -2,7 +2,7 @@
 title: exit_code_table — generate the exit-code table from the enum and the gate's scripts
 kind: script
 layer: n/a
-summary: Writes the region between the `<!-- exit-codes:begin -->` and `<!-- exit-codes:end -->` lines of the guide config/project.json `doc_drift.limits_guide` names. The region holds two tables. The first has one row per member of ExitCode, read from the syntax tree of scripts/exit_codes.py and never by importing it: value, name, meaning, what to do. The second has one row per script a recipe reachable from make `doc_drift.gate_target` runs, naming the values that script's entry function can return and `passes through` when it returns a wrapped tool's status. `read_script` is the one reader of what a script can exit with, and it reads a closed grammar from the syntax tree: SUCCESS itself, `report(<member>, ...)`, `passthrough(...)`, a conditional between those, a name every binding of which is a plain assignment of those, or a call to a function of the same module whose every return is one of those, plus the member of every `fail(<member>, ...)` call in the module; the reader retains the codes of a status-returning function whose result the entry block drops, including, in a module that binds the helper, assignment to a name `finish` is never handed directly (a result copied to a second name before `finish` is a drop, so the entry line is `finish(main())`), even beside a `finish` call, and tests/integration/test_exit_gate.py rejects the drop; a status-returning function is `main`, another entry function, or one whose value-carrying returns all follow that status grammar; binding any other function's result counts as use; any other return, a name also bound another way (a parameter, an unpacking, a loop, `+=`, `:=`, `as`, `global`), a `report` of a member with nothing to report, and a function that can reach its end without returning, is a finding, never a guess. `passthrough` marks a wrapped tool's status, so one handed the script's own status is a finding too: the entry function's result (the function `finish` is handed, or `main`), directly or through a plain-assigned name, an int literal, a member, a `report`, or a call to a function of the module whose every return is one of those, including such a status under a sign (`-1`), in an arithmetic or `and`/`or` whose every operand is one, or handed to a builtin the module does not rebind (`int(main())`); and so is an entry line that hands `finish` a `passthrough(...)`. A helper that converts another process's status (one of its returns reads it) passes. An enum member written with an annotation is refused, not skipped. `--check` writes nothing and exits 1 naming each difference when the region is stale. It reads config/project.json `doc_drift` through scripts/config_loader.py and refuses, exit CONFIG, a manifest or block it cannot use, after the loader's line for each key at fault. It refuses, exit 2, a guide or marker that is missing, repeated or out of order, a guide reached through a symlink (scripts/git_tree.py `through_symlink`) and a script whose exits it cannot read. Every message names the configured guide path and gate target, and an error's text that may quote one, through scripts/config_loader.py `shown` and `joined`, hidden when it holds an `@`. It replaces the file whole through a temporary file beside it and never touches `updated:`. It does not hold exits to the helper (tests/integration/test_exit_gate.py does) and it does not write the per-script prose below the region, which is hand-written. `--shell` writes the shell helper scripts/exit_codes.sh instead, whole and from the same enum (`render_shell`): one `EXIT_<NAME>=<value>` per member and the functions `exit_fail` and `exit_passthrough`, the shell `report` and `passthrough`; with `--check` it writes nothing and exits 1 when the helper is stale or absent, it refuses, exit 2, a helper reached through a symlink and an enum without the SUCCESS and USAGE members the helper names, whatever config/project.json `shell.enabled` says, because that switches the shell tools only. Needs the project interpreter.
+summary: Writes the region between the `<!-- exit-codes:begin -->` and `<!-- exit-codes:end -->` lines of the guide config/project.json `doc_drift.limits_guide` names. The region holds two tables. The first has one row per member of ExitCode, read from the syntax tree of scripts/exit_codes.py and never by importing it: value, name, meaning, what to do. The second has one row per script a recipe reachable from make `doc_drift.gate_target` runs, naming the values that script's entry function can return and `passes through` when it returns a wrapped tool's status. `read_script` is the one reader of what a script can exit with, and it reads a closed grammar from the syntax tree: OK itself, `report(<member>, ...)`, `passthrough(...)`, a conditional between those, a name every binding of which is a plain assignment of those, or a call to a function of the same module whose every return is one of those, plus the member of every `fail(<member>, ...)` call in the module; the reader retains the codes of a status-returning function whose result the entry block drops, including, in a module that binds the helper, assignment to a name `finish` is never handed directly (a result copied to a second name before `finish` is a drop, so the entry line is `finish(main())`), even beside a `finish` call, and tests/integration/test_exit_gate.py rejects the drop; a status-returning function is `main`, another entry function, or one whose value-carrying returns all follow that status grammar; binding any other function's result counts as use; any other return, a name also bound another way (a parameter, an unpacking, a loop, `+=`, `:=`, `as`, `global`), a `report` of a member with nothing to report, and a function that can reach its end without returning, is a finding, never a guess. `passthrough` marks a wrapped tool's status, so one handed the script's own status is a finding too: the entry function's result (the function `finish` is handed, or `main`), directly or through a plain-assigned name, an int literal, a member, a `report`, or a call to a function of the module with any such return, including a mix with tool statuses and such a status under a sign (`-1`), in an arithmetic or `and`/`or` with any such operand, or handed to a builtin the module does not rebind (`int(main())`); and so is an entry line that hands `finish` a `passthrough(...)`. Bitwise masking of a tool status is accepted; augmented assignment is refused and cycles add no evidence. A helper whose every return converts another process's status passes; a helper mixing a script-chosen literal with a tool status is refused. An enum member written with an annotation is refused, not skipped. `--check` writes nothing and exits 1 naming each difference when the region is stale. It reads config/project.json `doc_drift` through scripts/config_loader.py and refuses, exit CONFIG, a manifest or block it cannot use, after the loader's line for each key at fault. It refuses, exit 2, a guide or marker that is missing, repeated or out of order, a guide reached through a symlink (scripts/git_tree.py `through_symlink`) and a script whose exits it cannot read. Every message names the configured guide path and gate target, and an error's text that may quote one, through scripts/config_loader.py `shown` and `joined`, hidden when it holds an `@`. It replaces the file whole through a temporary file beside it and never touches `updated:`. It does not hold exits to the helper (tests/integration/test_exit_gate.py does) and it does not write the per-script prose below the region, which is hand-written. `--shell` writes the shell helper scripts/exit_codes.sh instead, whole and from the same enum (`render_shell`): one `EXIT_<NAME>=<value>` per member and the functions `exit_fail` and `exit_passthrough`, the shell `report` and `passthrough`; with `--check` it writes nothing and exits 1 when the helper is stale or absent, it refuses, exit 2, a helper reached through a symlink and an enum without the OK and USAGE members the helper names, whatever config/project.json `shell.enabled` says, because that switches the shell tools only. Needs the project interpreter. Publication uses scripts/atomic_write.py with a unique, exclusively created sibling temporary file and leaves identical bytes untouched.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-exit-codes
@@ -25,6 +25,7 @@ import config_loader  # noqa: E402
 import exit_codes as _helper  # noqa: E402
 import git_tree  # noqa: E402
 import shell_gate  # noqa: E402
+from atomic_write import write_if_changed  # noqa: E402
 
 __all__ = [
     "BEGIN",
@@ -80,12 +81,12 @@ _CAPTURES = ("MatchAs", "MatchStar", "MatchMapping")
 _DEFAULT_ENTRY = "main"
 # `passthrough` marks a status a wrapped tool produced. Handed one this script
 # chose (main's result, a literal, a member, or a function of the module whose
-# every return is one of those), it would pass a main returning integers off as
+# any return is one of those), it would pass a main returning integers off as
 # a wrapper.
 _OWN_STATUS = (
     "passthrough wraps a wrapped tool's status, never this script's own (the "
     "entry function's result, a literal, a member, or a function of this module "
-    "that returns only those); return ExitCode members from main"
+    "that can return those); return ExitCode members from main"
 )
 _PASSTHROUGH_HANDED = (
     "the entry line is finish(main()); call passthrough inside main where the "
@@ -100,7 +101,6 @@ PASSES_THROUGH = "passes through"
 # A cell is split on this character by every reader of a pipe table, so text
 # holding one cannot be a cell.
 _CELL_BREAKERS = ("|", "\n", "\r")
-_TEMP_SUFFIX = ".tmp"
 
 Member = collections.namedtuple("Member", "name value meaning action")
 # names: the member names an entry function can return; passes: it can return
@@ -127,7 +127,8 @@ class TableConfigError(TableError):
 
 def _parse(path, relpath):
     try:
-        with open(path, encoding="utf-8") as fh:
+        # utf-8-sig: Python runs a file with a byte-order mark, ast.parse refuses it.
+        with open(path, encoding="utf-8-sig") as fh:
             return ast.parse(fh.read(), filename=relpath)
     except (OSError, ValueError, SyntaxError) as exc:
         raise TableError(
@@ -273,7 +274,7 @@ def own_nodes(func):
     while stack:
         node = stack.pop()
         yield node
-        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+        if not isinstance(node, _DEFINITIONS + (ast.Lambda,)):
             stack.extend(ast.iter_child_nodes(node))
 
 
@@ -285,10 +286,8 @@ class _Reader:
         self.relpath = relpath
         self.bindings = helper_bindings(tree)
         self.quiet = quiet_names
-        self.functions = {
-            n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)
-        }
-        self.module_scope = self._bindings(own_nodes(tree)) + ({},)
+        self.functions = self._unique_functions(list(own_nodes(tree)), body=tree.body)
+        self.module_scope = self._bindings(own_nodes(tree)) + (self.functions,)
         # A name some function declares `global` or `nonlocal` can be rebound
         # from a scope other than the one that returns it.
         self.shared = {
@@ -297,6 +296,10 @@ class _Reader:
             if isinstance(node, (ast.Global, ast.Nonlocal))
             for name in node.names
         }
+        self._scopes = {}
+        self._parents = {}
+        self._defined = {}
+        self._index_scopes(tree, self.module_scope)
         self.names, self.passes, self.findings = set(), False, []
         # The functions whose result `finish` is handed: their status is the
         # script's own by definition.
@@ -309,7 +312,8 @@ class _Reader:
     def _bindings(nodes, parameters=()):
         """(assigned, opaque) for the statements *nodes* of one scope.
         *assigned* is {name: [value]} for each `name = value` and
-        `name: T = value`, the one binding the reader follows. *opaque* holds
+        `name: T = value`, the bindings the reader follows, plus an AugAssign
+        marker for a name whose status is changed in place. *opaque* holds
         every name bound any other way, starting with *parameters*: an
         unpacking, a loop or comprehension target, `+=`, `:=`, `with ... as`,
         `except ... as`, an import, `del`, a `match` capture, and a nested
@@ -322,6 +326,12 @@ class _Reader:
                 targets = node.targets
             elif isinstance(node, ast.AnnAssign):
                 targets = [node.target]
+            elif isinstance(node, ast.AugAssign):
+                # Retain this marker so passthrough cannot hide a changed status
+                # behind the opaque binding used by the ordinary return reader.
+                if isinstance(node.target, ast.Name):
+                    assigned.setdefault(node.target.id, []).append(node)
+                continue
             else:
                 continue
             for target in targets:
@@ -351,6 +361,70 @@ class _Reader:
                     if name
                 )
         return assigned, opaque
+
+    @classmethod
+    def _unique_functions(cls, nodes, parameters=(), body=None):
+        """Functions with exactly one definition and no competing binding."""
+        assigned, opaque = cls._bindings(
+            [node for node in nodes if not isinstance(node, ast.FunctionDef)],
+            parameters,
+        )
+        candidates = {}
+        direct = {id(node) for node in body} if body is not None else None
+        for node in nodes:
+            if isinstance(node, ast.FunctionDef):
+                candidates.setdefault(node.name, []).append(node)
+        return {
+            name: definitions[0]
+            for name, definitions in candidates.items()
+            if len(definitions) == 1
+            and name not in assigned
+            and name not in opaque
+            and (direct is None or id(definitions[0]) in direct)
+        }
+
+    def _resolve_function(self, name, scope):
+        """The sole function binding of a name, respecting local shadowing."""
+        if name in self.shared:
+            return None
+        where = self._binding_scope(name, scope)
+        return where[2].get(name)
+
+    def _binding_scope(self, name, scope):
+        """The nearest lexical scope binding *name*, or the module scope."""
+        while name not in scope[0] and name not in scope[1]:
+            parent = self._parents.get(id(scope))
+            if parent is None:
+                break
+            scope = parent
+        return scope
+
+    def _index_scopes(self, owner, scope):
+        """Cache function scopes and their enclosing lexical bindings."""
+        nodes = list(own_nodes(owner))
+        self._defined[id(scope)] = {
+            node.name for node in nodes if isinstance(node, ast.FunctionDef)
+        }
+        for node in nodes:
+            if not isinstance(node, ast.FunctionDef):
+                continue
+            inner = list(own_nodes(node))
+            parameters = [a.arg for a in ast.walk(node.args) if isinstance(a, ast.arg)]
+            nested = self._bindings(inner, parameters) + (
+                self._unique_functions(inner, parameters),
+            )
+            self._scopes[id(node)] = nested
+            self._parents[id(nested)] = scope
+            self._index_scopes(node, nested)
+
+    def _known_function(self, name, scope):
+        """Whether a visible scope defines this name as a module helper."""
+        while True:
+            if name in self._defined.get(id(scope), ()):
+                return True
+            scope = self._parents.get(id(scope))
+            if scope is None:
+                return False
 
     def _finding(self, node, why):
         self.findings.append("%s:%d: %s" % (self.relpath, node.lineno, why))
@@ -395,9 +469,8 @@ class _Reader:
         """Follow a returned name to each value a plain assignment binds it
         to. A name bound any other way as well is a finding: the reader would
         be guessing which binding the return sees."""
+        scope = self._binding_scope(node.id, scope)
         assigned, opaque, _nested = scope
-        if node.id not in assigned and node.id not in opaque:
-            assigned, opaque, _nested = self.module_scope
         if node.id in opaque or node.id in self.shared:
             self._finding(
                 node,
@@ -443,8 +516,8 @@ class _Reader:
                     self._finding(node, _OWN_STATUS)
                 else:
                     self.passes = True
-            elif target in nested or target in self.functions:
-                self.function(nested.get(target) or self.functions[target])
+            elif self._resolve_function(target, scope) is not None:
+                self.function(self._resolve_function(target, scope))
             else:
                 self._finding(
                     node,
@@ -464,44 +537,48 @@ class _Reader:
         """True when the expression *node* handed to `passthrough` is a status
         this script chose rather than one a wrapped tool produced: an int
         literal, a member, a `report`, a call to an entry function, a
-        conditional both of whose branches are such, a sign over such
-        (`-1`), an arithmetic or `and`/`or` whose every operand is such, a
-        call to a builtin the module does not rebind whose every argument is
-        such (`int(main())`), a name every plain assignment of which is such,
-        or a call to a function of this module whose every return is such. A
-        name bound any other way, an attribute, a subscript and a call to
-        anything else are read as a tool's status.
+        conditional with either branch such, a sign over such
+        (`-1`), an arithmetic or `and`/`or` with any such operand, a
+        call to a builtin the module does not rebind with any such argument
+        (`int(main())`), a name with any such plain assignment,
+        or a call to a function of this module with any such return. A
+        name changed by augmented assignment is refused too. A mask with `&`
+        preserves a tool's status when either operand reads it. Other opaque
+        bindings, attributes, subscripts and external calls add no evidence.
         *seen* holds the functions and assigned values being followed, so a
-        cycle ends."""
+        cycle contributes no evidence either way."""
         if isinstance(node, ast.Constant):
             return isinstance(node.value, int)
         if self._member(node) is not None:
             return True
         if isinstance(node, ast.IfExp):
-            return self.own_status(node.body, scope, seen) and self.own_status(
+            return self.own_status(node.body, scope, seen) or self.own_status(
                 node.orelse, scope, seen
             )
-        # `-1`, `main() + 0` and `main() or 0` compute nothing a tool produced
-        # when every operand is the script's own.
         if isinstance(node, ast.UnaryOp):
             return self.own_status(node.operand, scope, seen)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitAnd):
+            # Masking retains bits of the tool status; it selects no fallback.
+            return self.own_status(node.left, scope, seen) and self.own_status(
+                node.right, scope, seen
+            )
         if isinstance(node, (ast.BinOp, ast.BoolOp)):
             operands = (
                 node.values if isinstance(node, ast.BoolOp) else [node.left, node.right]
             )
-            return all(self.own_status(value, scope, seen) for value in operands)
+            return any(self.own_status(value, scope, seen) for value in operands)
         if isinstance(node, ast.Name):
-            where = scope
-            if node.id not in scope[0] and node.id not in scope[1]:
-                where = self.module_scope
+            where = self._binding_scope(node.id, scope)
             assigned, opaque, _nested = where
             values = assigned.get(node.id)
+            if values and any(isinstance(value, ast.AugAssign) for value in values):
+                return True
             if not values or node.id in opaque or node.id in self.shared:
                 return False
             # A value met again is a name bound to itself: it adds no status.
             fresh = [value for value in values if id(value) not in seen]
             seen = seen | {id(value) for value in fresh}
-            return all(self.own_status(value, where, seen) for value in fresh)
+            return any(self.own_status(value, where, seen) for value in fresh)
         if not isinstance(node, ast.Call):
             return False
         if helper_symbol(node.func, self.bindings) == _REPORT:
@@ -509,19 +586,22 @@ class _Reader:
         target = node.func.id if isinstance(node.func, ast.Name) else None
         if target in self.entries:
             return True
-        func = scope[2].get(target) or self.functions.get(target)
+        func = self._resolve_function(target, scope)
+        if func is None and self._known_function(target, scope):
+            self._finding(
+                node, "calls `%s`, whose function binding is unresolved" % target
+            )
+            return False
         if func is None and self._builtin(target, scope):
             # `int(main())` converts the script's status; it reads no tool's.
             arguments = list(node.args) + [kw.value for kw in node.keywords]
-            return bool(arguments) and all(
-                self.own_status(value, scope, seen) for value in arguments
-            )
+            return any(self.own_status(value, scope, seen) for value in arguments)
         if func is None or id(func) in seen:
-            return func is not None
+            return False
         seen = seen | {id(func)}
         inner = self._scope(func)
         returns = [n.value for n in own_nodes(func) if isinstance(n, ast.Return)]
-        return bool(returns) and all(
+        return bool(returns) and any(
             value is not None and self.own_status(value, inner, seen)
             for value in returns
         )
@@ -532,9 +612,8 @@ class _Reader:
         level gives it another meaning."""
         if name is None or not hasattr(builtins, name):
             return False
-        return not any(
-            name in where[0] or name in where[1] for where in (scope, self.module_scope)
-        )
+        where = self._binding_scope(name, scope)
+        return name not in where[0] and name not in where[1]
 
     def status_returning(self, func, seen=frozenset()):
         """True for an entry function or a function whose value-carrying
@@ -565,15 +644,13 @@ class _Reader:
                 node.orelse, scope, seen
             )
         if isinstance(node, ast.Name):
-            where = scope
-            if node.id not in scope[0] and node.id not in scope[1]:
-                where = self.module_scope
+            where = self._binding_scope(node.id, scope)
             values = where[0].get(node.id)
             if not values or node.id in where[1] or node.id in self.shared:
                 return False
             return all(
                 id(value) not in seen
-                and self._status_value(value, scope, seen | {id(value)})
+                and self._status_value(value, where, seen | {id(value)})
                 for value in values
             )
         if not isinstance(node, ast.Call):
@@ -581,7 +658,7 @@ class _Reader:
         if helper_symbol(node.func, self.bindings) in (_REPORT, _PASSTHROUGH):
             return True
         target = node.func.id if isinstance(node.func, ast.Name) else None
-        func = scope[2].get(target) or self.functions.get(target)
+        func = self._resolve_function(target, scope)
         return func is not None and self.status_returning(func, seen)
 
     def handed_passthrough(self, node, seen=frozenset()):
@@ -603,11 +680,7 @@ class _Reader:
 
     def _scope(self, func):
         """(assigned, opaque, nested functions) of the function *func*."""
-        nodes = list(own_nodes(func))
-        parameters = [a.arg for a in ast.walk(func.args) if isinstance(a, ast.arg)]
-        return self._bindings(nodes, parameters) + (
-            {n.name: n for n in nodes if isinstance(n, ast.FunctionDef)},
-        )
+        return self._scopes[id(func)]
 
     def function(self, func):
         if id(func) in self._visited:
@@ -774,6 +847,9 @@ def dropped_results(tree):
     A function counts when some `return` of its own carries a value.
     A value used directly (`print(f())` or a condition) is not dropped, and a
     value dropped by another callable (`asyncio.run(main())`) is not seen."""
+    blocks = entry_blocks(tree)
+    if not blocks:
+        return []
     returning = {
         node.name
         for node in tree.body
@@ -787,10 +863,12 @@ def dropped_results(tree):
     bindings = reader.bindings
     reader.entries.update(_called_functions(finish_calls(tree, bindings), reader))
     statuses = {
-        name for name in returning if reader.status_returning(reader.functions[name])
+        name
+        for name in returning
+        if name in reader.functions and reader.status_returning(reader.functions[name])
     }
     out = []
-    for block in entry_blocks(tree):
+    for block in blocks:
         nodes = list(ast.walk(block))
         used = {
             name.id
@@ -1005,7 +1083,7 @@ def wanted_text(root):
     """(guide, its text now, its text with the region regenerated). Raises
     TableError when the table cannot be built or the guide cannot take it."""
     guide, target = load_policy(root)
-    linked = git_tree.through_symlink(root, [guide, guide + _TEMP_SUFFIX])
+    linked = git_tree.through_symlink(root, [guide])
     if linked:
         raise TableError(
             "the guide is reached through a symlink or lies outside the project",
@@ -1085,8 +1163,8 @@ def table_findings(root):
 # --- the shell helper ------------------------------------------------------------
 
 # The members the helper's own code names: a misuse ends with USAGE, and
-# SUCCESS is the one member `exit_fail` refuses.
-_SHELL_USES = ("SUCCESS", "USAGE")
+# OK is the one member `exit_fail` refuses.
+_SHELL_USES = ("OK", "USAGE")
 _SHELL_HEAD = (
     "#!/bin/sh",
     "# title: exit_codes.sh — the exit codes, and the two ways a shell script "
@@ -1111,7 +1189,7 @@ _exit_codes_refuse() {
     exit "$EXIT_USAGE"
 }
 
-# End the script with CODE, a member other than SUCCESS, after printing
+# End the script with CODE, a member other than OK, after printing
 # `WHAT: ON; NEXT` to stderr: what failed, on which input, what to do next.
 exit_fail() {
     if [ "$#" -ne 4 ]; then
@@ -1119,7 +1197,7 @@ exit_fail() {
     fi
     case "$1" in
     %s) ;;
-    *) _exit_codes_refuse "exit_fail: $1 is not a failure member; pass \\"\\$EXIT_<NAME>\\" for a member other than SUCCESS" ;;
+    *) _exit_codes_refuse "exit_fail: $1 is not a failure member; pass \\"\\$EXIT_<NAME>\\" for a member other than OK" ;;
     esac
     for _exit_codes_part in "$2" "$3" "$4"; do
         case "$_exit_codes_part" in
@@ -1161,7 +1239,7 @@ def render_shell(members):
             "the shell helper needs a member the enum lacks",
             "%s class %s lacks %s" % (HELPER, ENUM, ", ".join(missing)),
             "restore the member: the helper refuses a misuse with USAGE and "
-            "a failure that is SUCCESS",
+            "a failure that is OK",
         )
     lines = list(_SHELL_HEAD)
     for member in members:
@@ -1177,7 +1255,7 @@ def shell_text(root):
     """(the helper's text now, or None when it is absent, its text from the
     enum). Raises TableError when the helper is reached through a symlink or
     cannot be read, or the enum cannot be rendered."""
-    linked = git_tree.through_symlink(root, [HELPER_SH, HELPER_SH + _TEMP_SUFFIX])
+    linked = git_tree.through_symlink(root, [HELPER_SH])
     if linked:
         raise TableError(
             "the shell helper is reached through a symlink or lies outside the project",
@@ -1215,7 +1293,7 @@ def _shell_main(root, check):
     if check:
         if text != wanted:
             return _helper.report(
-                _helper.ExitCode.FAILURE,
+                _helper.ExitCode.FAILED,
                 "exit_code_table: the shell helper is stale"
                 if text is not None
                 else "exit_code_table: the shell helper is absent",
@@ -1223,10 +1301,10 @@ def _shell_main(root, check):
                 "regenerate with `make exit-codes-sh`",
             )
         print("shell helper up to date: %s" % HELPER_SH)
-        return _helper.ExitCode.SUCCESS
+        return _helper.ExitCode.OK
     if text == wanted:
         print("shell helper unchanged: %s" % HELPER_SH)
-        return _helper.ExitCode.SUCCESS
+        return _helper.ExitCode.OK
     try:
         _write(root, HELPER_SH, wanted)
     except OSError as exc:
@@ -1237,15 +1315,11 @@ def _shell_main(root, check):
             "make the file and its directory writable, then run `make exit-codes-sh`",
         )
     print("wrote the shell helper: %s" % HELPER_SH)
-    return _helper.ExitCode.SUCCESS
+    return _helper.ExitCode.OK
 
 
-def _write(root, guide, text):
-    path = os.path.join(root, guide)
-    temp = path + _TEMP_SUFFIX
-    with open(temp, "w", encoding="utf-8", newline="") as fh:
-        fh.write(text)
-    os.replace(temp, path)
+def _write(root: str, guide: str, text: str) -> None:
+    write_if_changed(os.path.join(root, guide), text)
 
 
 def main(argv=None, root=None):
@@ -1293,16 +1367,16 @@ def main(argv=None, root=None):
             for finding in table_findings(root):
                 sys.stderr.write(finding + "\n")
             return _helper.report(
-                _helper.ExitCode.FAILURE,
+                _helper.ExitCode.FAILED,
                 "exit_code_table: the exit-code table is stale",
                 _shown(guide),
                 "regenerate with `make exit-codes`",
             )
         print("exit-code table up to date: %s" % _shown(guide))
-        return _helper.ExitCode.SUCCESS
+        return _helper.ExitCode.OK
     if text == wanted:
         print("exit-code table unchanged: %s" % _shown(guide))
-        return _helper.ExitCode.SUCCESS
+        return _helper.ExitCode.OK
     try:
         _write(root, guide, wanted)
     except OSError as exc:
@@ -1313,7 +1387,7 @@ def main(argv=None, root=None):
             "make the file and its directory writable, then run `make exit-codes`",
         )
     print("wrote the exit-code table: %s" % _shown(guide))
-    return _helper.ExitCode.SUCCESS
+    return _helper.ExitCode.OK
 
 
 if __name__ == "__main__":

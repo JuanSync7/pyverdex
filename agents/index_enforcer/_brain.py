@@ -2,7 +2,7 @@
 title: Index enforcer brain
 layer: backend
 public_api: no
-summary: Plan: gate -> build -> link -> report -> (durable fill loop) -> commit; run on a neutral Runtime. A filling run needs its approved count of model calls: every fill goes through one run's models.ModelMeter, and a resumed run is first checked against the approved model and count (models.approve_resume). Every tool child runs through scripts/resource_limits.py run_tool, held to config/project.json `agents.tool_timeout_seconds` and `agents.tool_max_output_bytes`: past either its session is ended and the step raises ChildTimedOut or ChildOutputTooLarge naming the key. The fill sends only gaps at a level in config/project.json corpus.served_visibilities as the file under the run's root states it on disk now (scripts/config_loader.py is_served_now over scripts/corpus_level.py stated_now, read once per path), on a fresh run and on a resumed one, so a hidden gap, a file made stricter since the corpus was built and a file whose level cannot be read are reported and never filled, and a resumed run's approved count (models.approve_resume) counts only the gaps it would fill. A saved run is resumed only with the execute and fix_gaps it was started with, else models.RunNotApproved (models.approve_same_flags) before any step with the snapshot kept: a resume routes by the snapshot's flags and serves this call's levels. A nonzero build_corpus.py or link_corpus.py status raises the same ToolReportUnreadable before report and fill. The commit writes into the corpus under the run's root as it is on disk at commit time, never over it: each summary the run generated is copied onto the node with the same node_id only while that node is still a served gap with the same path and text_excerpt, so a corpus built after a crash survives a resume, an authored summary is never touched, a node or edge is never added or removed, and the report's gaps_filled counts only the summaries written. A corpus absent at commit raises ToolReportUnreadable before any write, so the snapshot is kept for a resume after a rebuild. A failed owner status or an unreadable owner list raises scripts/tool_reports.py ToolReportUnreadable before fill or commit; a nonzero structure status without ERROR lines raises the same error before build. An absent corpus gives a readable empty owner list.
+summary: Plan: gate -> build -> link -> report -> (durable fill loop) -> commit; run on a neutral Runtime. A filling run needs its approved count of model calls: every fill goes through one run's models.ModelMeter, and a resumed run is first checked against the approved model and count (models.approve_resume). A saved run is also continued only under the root it was started for: the snapshot records the root with the execute and fix_gaps flags, and a resume under another raises runtimes.ResumeRefused naming the field before any step, in either runtime. Every tool child runs through scripts/resource_limits.py run_tool, held to config/project.json `agents.tool_timeout_seconds` and `agents.tool_max_output_bytes`: past either its session is ended and the step raises ChildTimedOut or ChildOutputTooLarge naming the key. The fill sends only gaps at a level in config/project.json corpus.served_visibilities as the file under the run's root states it on disk now (scripts/config_loader.py is_served_now over scripts/corpus_level.py stated_now), on a fresh run and on a resumed one, so a hidden gap, a file made stricter since the corpus was built and a file whose level cannot be read are reported and never filled, and a resumed run's approved count (models.approve_resume) counts only the gaps it would fill. A saved run is resumed only with the execute and fix_gaps it was started with, else models.RunNotApproved (models.approve_same_flags) before any step with the snapshot kept: a resume routes by the snapshot's flags and serves this call's levels. A nonzero build_corpus.py or link_corpus.py status raises the same ToolReportUnreadable before report and fill. The commit writes into the corpus under the run's root as it is on disk at commit time, never over it: each summary the run generated is copied onto the node with the same node_id only while that node is still a served gap with the same path and text_excerpt, so a corpus built after a crash survives a resume, an authored summary is never touched, a node or edge is never added or removed, and the report's gaps_filled counts only the summaries written. The corpus is published through scripts/atomic_write.py, so a commit cut short leaves the earlier file whole for the resume. A corpus absent at commit raises ToolReportUnreadable before any write, so the snapshot is kept for a resume after a rebuild. A failed owner status or an unreadable owner list raises scripts/tool_reports.py ToolReportUnreadable before fill or commit; a nonzero structure status without ERROR lines raises the same error before build. An absent, unreadable or malformed corpus raises ToolReportUnreadable before the owner report: node and gap counts are unknown, never zero. IncompleteReply records the declined (node id, path) once in durable state and continues to the next gap; a resume excludes those declined nodes from approval and selection. Visibility-refused gaps are remembered for this invocation, while eligible gaps are checked again before sending and committing. A blank reply raises SummaryRefused and is never stored, so its gap is asked again on the next run.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_index_enforcer_durability.py
@@ -10,12 +10,15 @@ rerun_proof: test:tests/integration/test_index_enforcer_durability.py
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sys
 from dataclasses import dataclass
 
+from agents.tree_runtime import runtime_for
 from models import (
+    IncompleteReply,
     ModelBackend,
     ModelMeter,
     approve_resume,
@@ -31,12 +34,12 @@ from runtimes import (
     FileCheckpointer,
     Plan,
     Step,
-    get_runtime,
 )
 from scripts import config_loader, corpus_level, tool_reports
+from scripts.atomic_write import write_if_changed
 from scripts.resource_limits import run_tool
 
-__all__ = ["enforce", "summarize_gap", "EnforceReport"]
+__all__ = ["enforce", "summarize_gap", "EnforceReport", "SummaryRefused"]
 
 _REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _CORPUS = os.path.join("wiki", "corpus.json")
@@ -45,7 +48,8 @@ _CKPT_DIR = os.path.join("wiki", ".runtime")  # gitignored; durable fill snapsho
 
 @dataclass(frozen=True)
 class EnforceReport:
-    """Convention + coverage + accountability gaps found while indexing."""
+    """Convention, coverage and owner gaps; declined holds (node id, path)
+    pairs the model declined, counted separately from gaps_filled."""
 
     structure_errors: tuple
     structure_warnings: tuple
@@ -55,6 +59,15 @@ class EnforceReport:
     owner_gaps: tuple
     gaps_filled: int
     dry_run: bool
+    declined: tuple = ()  # (node id, path) pairs the model declined
+
+
+class SummaryRefused(RuntimeError):
+    """A reply that is no summary, as report()'s three parts."""
+
+    def __init__(self, what, on, next_step):
+        super().__init__("%s: %s; %s" % (what, on, next_step))
+        self.parts = (what, on, next_step)
 
 
 def _run(args):
@@ -73,9 +86,35 @@ def _run(args):
 def _load_corpus(root):
     path = os.path.join(root, _CORPUS)
     if not os.path.exists(path):
-        return {"nodes": []}
-    with open(path, encoding="utf-8") as fh:
-        return json.load(fh)
+        raise tool_reports.ToolReportUnreadable(
+            "corpus coverage is unknown",
+            "%s is missing; node and gap counts are unknown" % path,
+            "rebuild it with scripts/jobs/build_corpus.py, then rerun",
+        )
+    try:
+        with open(path, encoding="utf-8") as fh:
+            corpus = json.load(fh)
+        config_loader.check_json_depth(corpus)
+    except RecursionError:
+        raise tool_reports.ToolReportUnreadable(
+            "the corpus is nested too deeply",
+            path,
+            "reduce JSON nesting or rebuild it with scripts/jobs/build_corpus.py, then rerun",
+        ) from None
+    except (OSError, ValueError) as exc:
+        raise tool_reports.ToolReportUnreadable(
+            "corpus coverage is unknown",
+            "%s cannot be read as a corpus" % path,
+            "rebuild it with scripts/jobs/build_corpus.py, then rerun",
+        ) from exc
+    fault = corpus_level.shape_fault(corpus)
+    if fault:
+        raise tool_reports.ToolReportUnreadable(
+            "corpus coverage is unknown",
+            "%s: %s; node and gap counts are unknown" % (path, fault),
+            "rebuild it with scripts/jobs/build_corpus.py, then rerun",
+        )
+    return corpus
 
 
 def _system_prompt():
@@ -98,8 +137,17 @@ def _gap_prompt(node):
 def summarize_gap(node: dict, *, backend: ModelBackend) -> str:
     """The agent's one model call: a one-sentence summary of a corpus *node*
     (its title, path and text excerpt) from *backend*, stripped. The plan's
-    fill step and the eval harness (evals/_doers.py) both call it."""
-    return backend.run(_gap_prompt(node)).strip()
+    fill step and the eval harness (evals/_doers.py) both call it. A blank
+    reply raises SummaryRefused: stored, it would hide the gap from every
+    report, across rebuilds too."""
+    summary = backend.run(_gap_prompt(node)).strip()
+    if not summary:
+        raise SummaryRefused(
+            "the model answered a summary gap with nothing",
+            "%s (%s)" % (node.get("node_id", ""), node.get("path", "")),
+            "rerun to ask again from the kept snapshot, or author the summary",
+        )
+    return summary
 
 
 def _ungapped(corpus):
@@ -108,23 +156,47 @@ def _ungapped(corpus):
     return [n for n in corpus.get("nodes", []) if not n.get("summary_source")]
 
 
-def _fillable(corpus, served, root):
-    """The gaps at a level in *served*, in corpus order: the fill work-list.
-    A gap is kept only when config_loader.is_served_now holds over the level
+def _fillable(corpus, served, root, walks, refused):
+    """Yield gaps at a level in *served*, in corpus order, reading only as
+    far as the caller consumes. The run caches one walk per root and exclusion
+    set in *walks*, supplying every alias's README chain;
+    a legacy corpus without exclusions conservatively includes all aliases.
+    *refused* remembers (node id, path) pairs this invocation cannot send,
+    including model declines restored from its checkpoint. Eligible gaps are
+    rechecked at each selection and commit. A gap is kept only when
+    config_loader.is_served_now holds over the level
     its file under *root* states on disk now (scripts/corpus_level.py
-    stated_now, read once per path), so a hidden gap, a corpus row with no
+    stated_now), so a hidden gap, a corpus row with no
     `visibility` field, a file made stricter since the corpus was built and a
     file whose level cannot be read never reach summarize_gap: their text is
     in no prompt, and each stays a reported gap for its owner to author."""
+    try:
+        leave_out = corpus_level.leave_out_from_record(
+            root, corpus.get("leave_out", [])
+        )
+        key = (root, leave_out)
+        if key not in walks:
+            walks[key] = corpus_level.chain_walk(root, leave_out)
+        walked = walks[key]
+    except (OSError, ValueError) as exc:
+        raise tool_reports.ToolReportUnreadable(
+            "gap visibility is unknown",
+            "%s: visibility chain or corpus leave_out cannot be read: %s"
+            % (os.path.join(root, _CORPUS), exc),
+            "repair the unreadable directory or rebuild the corpus, then rerun",
+        ) from exc
     stated = {}
-    fillable = []
     for node in _ungapped(corpus):
+        key = (node.get("node_id"), node.get("path"))
+        if key in refused:
+            continue
         path = node.get("path")
         if path not in stated:
-            stated[path] = corpus_level.stated_now(root, path)
+            stated[path] = corpus_level.stated_now(root, path, walked)
         if config_loader.is_served_now(node, served, stated[path]):
-            fillable.append(node)
-    return fillable
+            yield node
+        else:
+            refused.add(key)
 
 
 # --- plan steps: each returns a dict merged into the run state -----------------
@@ -231,7 +303,7 @@ def _report(state):
     }
 
 
-def _fill_one(state, meter, served):
+def _fill_one(state, meter, served, walks, refused):
     """Model-call: fill the NEXT single missing summary at a level in
     *served*, in memory, from the run's counted backend (*meter*).
 
@@ -242,23 +314,30 @@ def _fill_one(state, meter, served):
     never touched (only nodes lacking summary_source are filled).
     """
     corpus = state["corpus"]
-    todo = _fillable(corpus, served, state["root"])
-    if not todo:
+    node = next(_fillable(corpus, served, state["root"], walks, refused), None)
+    if node is None:
         return {}
-    node = todo[0]
-    node["summary"] = summarize_gap(node, backend=meter.backend())
+    try:
+        summary = summarize_gap(node, backend=meter.backend())
+    except IncompleteReply:
+        # A filtered gap would be selected again forever without advancing the
+        # durable work list; keep it a gap but exclude it from this run.
+        key = (node.get("node_id", ""), node.get("path", ""))
+        refused.add(key)
+        return {"declined": tuple(state.get("declined", ())) + (key,)}
+    node["summary"] = summary
     node["summary_source"] = "generated"  # never "authored"
     return {"corpus": corpus, "gaps_filled": state.get("gaps_filled", 0) + 1}
 
 
-def _filled_onto(disk, run, served, root):
+def _filled_onto(disk, run, served, root, walks, refused):
     """Copy the summaries *run* generated onto the nodes of the corpus *disk*
     (mutated), and return how many were copied. A summary is copied only when
     the disk node with the same node_id is still a served gap
     (`_fillable` over *disk*) whose path and text_excerpt are the ones the
     summary was made from; any other filled summary describes text or a level
     the corpus on disk no longer has, and is dropped."""
-    fillable = {id(n) for n in _fillable(disk, served, root)}
+    fillable = {id(n) for n in _fillable(disk, served, root, walks, refused)}
     by_id = {n.get("node_id"): n for n in disk.get("nodes", [])}
     written = 0
     for node in run.get("nodes", []):
@@ -278,7 +357,7 @@ def _filled_onto(disk, run, served, root):
     return written
 
 
-def _commit(state, served):
+def _commit(state, served, walks, refused):
     """Writes: merge the run's filled summaries into the corpus on disk now,
     never over it. The corpus under the run's root is read at commit time and
     each summary the run generated is copied onto the node with the same
@@ -286,7 +365,9 @@ def _commit(state, served):
     text_excerpt (`_filled_onto`); an authored summary is never touched and no
     node or edge is added or removed, so a corpus built after a crash survives
     a resume. The file is written deterministically (sorted keys), so a second
-    commit of the same inputs writes the same bytes. Returns `gaps_filled`,
+    commit of the same inputs leaves the file untouched. Atomic publication
+    through write_if_changed preserves the old bytes on a failed write.
+    Returns `gaps_filled`,
     the count of summaries written. A corpus absent at commit raises
     ToolReportUnreadable before any write, so the runtime keeps the snapshot
     and the paid summaries in it resume after a rebuild."""
@@ -299,10 +380,9 @@ def _commit(state, served):
             " from the kept snapshot",
         )
     disk = _load_corpus(state["root"])
-    written = _filled_onto(disk, state["corpus"], served, state["root"])
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(disk, fh, indent=2, sort_keys=True)
-        fh.write("\n")
+    written = _filled_onto(disk, state["corpus"], served, state["root"], walks, refused)
+    text = json.dumps(disk, indent=2, sort_keys=True) + "\n"
+    write_if_changed(path, text)
     return {"gaps_filled": written}
 
 
@@ -319,25 +399,34 @@ def _clean(state):
     return not state.get("s_errors")
 
 
-def _wants_fill(state, served):
+def _wants_fill(state, served, walks, refused):
     """True when gap-fill is requested and there is a clean tree with gaps
     at a level in *served*."""
     return (
         bool(state.get("fix_gaps"))
-        and bool(_fillable(state.get("corpus", {}), served, state["root"]))
+        and next(
+            _fillable(state.get("corpus", {}), served, state["root"], walks, refused),
+            None,
+        )
+        is not None
         and not state.get("s_errors")
     )
 
 
-def _more_to_fill(state, served):
+def _more_to_fill(state, served, walks, refused):
     """True when authorized to fill and at least one gap at a level in
     *served* remains (loop guard)."""
-    return bool(state.get("execute")) and bool(
-        _fillable(state.get("corpus", {}), served, state["root"])
+    return (
+        bool(state.get("execute"))
+        and next(
+            _fillable(state.get("corpus", {}), served, state["root"], walks, refused),
+            None,
+        )
+        is not None
     )
 
 
-def _plan(meter, served):
+def _plan(meter, served, walks, refused):
     """The enforce plan, its fill step bound to this run's counted backend
     and the levels *served* it may send: both are the run's own, never values
     a step builds from saved state."""
@@ -349,18 +438,32 @@ def _plan(meter, served):
             Step("build", WRITES, _build),
             Step("link", WRITES, _link),
             Step("report", READ_ONLY, _report),
-            Step("fill", MODEL_CALL, lambda state: _fill_one(state, meter, served)),
-            Step("commit", WRITES, lambda state: _commit(state, served)),
+            Step(
+                "fill",
+                MODEL_CALL,
+                lambda state: _fill_one(state, meter, served, walks, refused),
+            ),
+            Step(
+                "commit", WRITES, lambda state: _commit(state, served, walks, refused)
+            ),
         ),
         edges=(
             Edge("gate", "build", when=_clean),  # clean tree -> rebuild
             Edge("gate", "report"),  # dirty tree -> straight to report
             Edge("build", "link"),
             Edge("link", "report"),
-            Edge("report", "fill", when=lambda state: _wants_fill(state, served)),
+            Edge(
+                "report",
+                "fill",
+                when=lambda state: _wants_fill(state, served, walks, refused),
+            ),
             Edge("report", END),
             # durable loop: one gap per step
-            Edge("fill", "fill", when=lambda state: _more_to_fill(state, served)),
+            Edge(
+                "fill",
+                "fill",
+                when=lambda state: _more_to_fill(state, served, walks, refused),
+            ),
             Edge("fill", "commit"),
             Edge("commit", END),
         ),
@@ -400,6 +503,10 @@ def enforce(
     (any call that passes a checkpointer), on the same model and with no
     more fills left than that count, a fill being a gap whose file under *root* states a served
     level now; otherwise ``models.RunNotApproved`` is raised before any step.
+    It is also resumed only under the ``root`` it was started for (with those
+    flags): under another, ``runtimes.ResumeRefused`` names the field before
+    any step and the snapshot is kept. The run holds its key until it ends, so
+    a second one meanwhile raises ``runtimes.RunBusy`` before any step.
     A nonzero build or link status raises ``ToolReportUnreadable`` before the
     report step.
     """
@@ -416,12 +523,25 @@ def enforce(
     if checkpointer is None and execute and fix_gaps:
         checkpointer = FileCheckpointer(os.path.join(root, _CKPT_DIR))
     init = {"root": root, "model": model, "fix_gaps": fix_gaps, "execute": execute}
-    kwargs = {"execute": execute}
+    # The request a snapshot is resumed for: a resume under another is refused.
+    identity = {"root": root, "execute": execute, "fix_gaps": fix_gaps}
+    # Keep walks out of durable state: a resumed invocation must read its own
+    # tree, while approval, guards, fills and commit share this invocation's walk.
+    walks: dict[tuple[str, tuple[str, ...]], dict[str, list[str]]] = {}
+    refused: set[tuple[str, str]] = set()
+    kwargs = {"execute": execute, "identity": identity}
+    meter = ModelMeter(model, max_model_calls or 0, get_model)
     if checkpointer is not None:
         kwargs["checkpointer"] = checkpointer
         kwargs["run_key"] = run_key
-        saved = checkpointer.load(run_key)
+    # Held from before the snapshot is read: a second run that read it while
+    # the first was still filling would make and pay for the same fills.
+    with (
+        contextlib.nullcontext() if checkpointer is None else checkpointer.hold(run_key)
+    ):
+        saved = None if checkpointer is None else checkpointer.load(run_key)
         if saved is not None:  # a prior run crashed -> resume
+            refused.update(tuple(pair) for pair in saved["state"].get("declined", ()))
             approve_same_flags(
                 where=checkpointer.where(run_key),
                 saved=saved["state"],
@@ -438,13 +558,22 @@ def enforce(
                     # whose file is now stricter or unreadable is no fill.
                     # Levels are read under the saved root, the one the fill
                     # steps read, so the count and the fills cannot disagree.
-                    left=len(_fillable(left.get("corpus", {}), served, left["root"])),
+                    left=sum(
+                        1
+                        for _ in _fillable(
+                            left.get("corpus", {}), served, left["root"], walks, refused
+                        )
+                    ),
                     cap=max_model_calls,
                 )
             kwargs["resume"] = None
-    meter = ModelMeter(model, max_model_calls or 0, get_model)
-    st = get_runtime(runtime).run(_plan(meter, served), init, **kwargs).state
+        st = (
+            runtime_for(runtime, root)
+            .run(_plan(meter, served, walks, refused), init, **kwargs)
+            .state
+        )
     return EnforceReport(
+        declined=tuple(tuple(pair) for pair in st.get("declined", ())),
         structure_errors=st.get("s_errors", ()),
         structure_warnings=st.get("s_warnings", ()),
         corpus_path=_CORPUS,

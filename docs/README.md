@@ -11,7 +11,7 @@ tags: []
 summary: Documentation organized by purpose and audience, not by source file.
 id: docs-readme
 created: 2026-06-17
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: public
 canonical: true
 ---
@@ -50,62 +50,61 @@ mechanical half; `make doc-review` reports the rest.
 ## Repository document map
 
 Every shipped Markdown document is linked below or from an index above.
-The links include directory rules and their tool-specific aliases so either
-filename can be found from the root README.
+The links include each directory's rules file, `AGENTS.md`; the one-line
+`CLAUDE.md` beside it only imports that file and is not listed.
 The guide and decision lists below keep their individual records reachable
 through index links as well as the descriptive rosters.
 
 | Directory | Documents |
 |-----------|-----------|
-| `./` | [AGENT.md](../AGENT.md) · [CHANGELOG.md](../CHANGELOG.md) · [CLAUDE.md](../CLAUDE.md) · [CONTRIBUTING.md](../CONTRIBUTING.md) · [CONVENTIONS.md](../CONVENTIONS.md) · [README.md](../README.md) |
+| `./` | [AGENTS.md](../AGENTS.md) · [CHANGELOG.md](../CHANGELOG.md) · [CONTRIBUTING.md](../CONTRIBUTING.md) · [CONVENTIONS.md](../CONVENTIONS.md) · [README.md](../README.md) |
 | `.claude/` | [README.md](../.claude/README.md) |
 | `.claude/skills/doc-review/` | [SKILL.md](../.claude/skills/doc-review/SKILL.md) |
 | `.claude/skills/practice-refactor/` | [SKILL.md](../.claude/skills/practice-refactor/SKILL.md) |
-| `agents/` | [AGENT.md](../agents/AGENT.md) · [CLAUDE.md](../agents/CLAUDE.md) · [README.md](../agents/README.md) |
-| `agents/doc_reviewer/` | [AGENT.md](../agents/doc_reviewer/AGENT.md) · [CLAUDE.md](../agents/doc_reviewer/CLAUDE.md) · [README.md](../agents/doc_reviewer/README.md) · [prompt.md](../agents/doc_reviewer/prompt.md) · [tools.md](../agents/doc_reviewer/tools.md) |
-| `agents/index_enforcer/` | [AGENT.md](../agents/index_enforcer/AGENT.md) · [CLAUDE.md](../agents/index_enforcer/CLAUDE.md) · [README.md](../agents/index_enforcer/README.md) · [prompt.md](../agents/index_enforcer/prompt.md) · [tools.md](../agents/index_enforcer/tools.md) |
-| `agents/practice_refactor/` | [AGENT.md](../agents/practice_refactor/AGENT.md) · [CLAUDE.md](../agents/practice_refactor/CLAUDE.md) · [README.md](../agents/practice_refactor/README.md) · [prompt.md](../agents/practice_refactor/prompt.md) · [tools.md](../agents/practice_refactor/tools.md) |
-| `agents/tools/` | [AGENT.md](../agents/tools/AGENT.md) · [CLAUDE.md](../agents/tools/CLAUDE.md) · [README.md](../agents/tools/README.md) · [accountability_report.tool.md](../agents/tools/accountability_report.tool.md) · [apply_refactor.tool.md](../agents/tools/apply_refactor.tool.md) · [build_corpus.tool.md](../agents/tools/build_corpus.tool.md) · [link_corpus.tool.md](../agents/tools/link_corpus.tool.md) · [query_corpus.tool.md](../agents/tools/query_corpus.tool.md) · [review_docs.tool.md](../agents/tools/review_docs.tool.md) · [run_make_target.tool.md](../agents/tools/run_make_target.tool.md) · [structure_check.tool.md](../agents/tools/structure_check.tool.md) |
-| `agents/triage/` | [AGENT.md](../agents/triage/AGENT.md) · [CLAUDE.md](../agents/triage/CLAUDE.md) · [README.md](../agents/triage/README.md) |
-| `agents/wiki_navigator/` | [AGENT.md](../agents/wiki_navigator/AGENT.md) · [CLAUDE.md](../agents/wiki_navigator/CLAUDE.md) · [README.md](../agents/wiki_navigator/README.md) · [prompt.md](../agents/wiki_navigator/prompt.md) · [tools.md](../agents/wiki_navigator/tools.md) |
-| `api/` | [AGENT.md](../api/AGENT.md) · [CLAUDE.md](../api/CLAUDE.md) · [README.md](../api/README.md) |
-| `api/rest_fastapi/` | [AGENT.md](../api/rest_fastapi/AGENT.md) · [CLAUDE.md](../api/rest_fastapi/CLAUDE.md) · [README.md](../api/rest_fastapi/README.md) |
-| `api/rest_fastapi/aad/` | [AGENT.md](../api/rest_fastapi/aad/AGENT.md) · [CLAUDE.md](../api/rest_fastapi/aad/CLAUDE.md) · [README.md](../api/rest_fastapi/aad/README.md) |
-| `config/` | [AGENT.md](../config/AGENT.md) · [CLAUDE.md](../config/CLAUDE.md) · [README.md](../config/README.md) |
-| `containers/` | [AGENT.md](../containers/AGENT.md) · [CLAUDE.md](../containers/CLAUDE.md) · [README.md](../containers/README.md) |
-| `demo/` | [AGENT.md](../demo/AGENT.md) · [CLAUDE.md](../demo/CLAUDE.md) · [README.md](../demo/README.md) |
-| `demo/aad_reference_agent/` | [AGENT.md](../demo/aad_reference_agent/AGENT.md) · [CLAUDE.md](../demo/aad_reference_agent/CLAUDE.md) · [README.md](../demo/aad_reference_agent/README.md) |
-| `docs/` | [AGENT.md](AGENT.md) · [CLAUDE.md](CLAUDE.md) |
+| `agents/` | [AGENTS.md](../agents/AGENTS.md) · [README.md](../agents/README.md) |
+| `agents/doc_reviewer/` | [AGENTS.md](../agents/doc_reviewer/AGENTS.md) · [README.md](../agents/doc_reviewer/README.md) · [prompt.md](../agents/doc_reviewer/prompt.md) · [tools.md](../agents/doc_reviewer/tools.md) |
+| `agents/index_enforcer/` | [AGENTS.md](../agents/index_enforcer/AGENTS.md) · [README.md](../agents/index_enforcer/README.md) · [prompt.md](../agents/index_enforcer/prompt.md) · [tools.md](../agents/index_enforcer/tools.md) |
+| `agents/practice_refactor/` | [AGENTS.md](../agents/practice_refactor/AGENTS.md) · [README.md](../agents/practice_refactor/README.md) · [prompt.md](../agents/practice_refactor/prompt.md) · [tools.md](../agents/practice_refactor/tools.md) |
+| `agents/tools/` | [AGENTS.md](../agents/tools/AGENTS.md) · [README.md](../agents/tools/README.md) · [accountability_report.tool.md](../agents/tools/accountability_report.tool.md) · [apply_refactor.tool.md](../agents/tools/apply_refactor.tool.md) · [build_corpus.tool.md](../agents/tools/build_corpus.tool.md) · [link_corpus.tool.md](../agents/tools/link_corpus.tool.md) · [query_corpus.tool.md](../agents/tools/query_corpus.tool.md) · [review_docs.tool.md](../agents/tools/review_docs.tool.md) · [run_make_target.tool.md](../agents/tools/run_make_target.tool.md) · [structure_check.tool.md](../agents/tools/structure_check.tool.md) |
+| `agents/triage/` | [AGENTS.md](../agents/triage/AGENTS.md) · [README.md](../agents/triage/README.md) |
+| `agents/wiki_navigator/` | [AGENTS.md](../agents/wiki_navigator/AGENTS.md) · [README.md](../agents/wiki_navigator/README.md) · [prompt.md](../agents/wiki_navigator/prompt.md) · [tools.md](../agents/wiki_navigator/tools.md) |
+| `api/` | [AGENTS.md](../api/AGENTS.md) · [README.md](../api/README.md) |
+| `api/rest_fastapi/` | [AGENTS.md](../api/rest_fastapi/AGENTS.md) · [README.md](../api/rest_fastapi/README.md) |
+| `api/rest_fastapi/aad/` | [AGENTS.md](../api/rest_fastapi/aad/AGENTS.md) · [README.md](../api/rest_fastapi/aad/README.md) |
+| `config/` | [AGENTS.md](../config/AGENTS.md) · [README.md](../config/README.md) |
+| `containers/` | [AGENTS.md](../containers/AGENTS.md) · [README.md](../containers/README.md) |
+| `demo/` | [AGENTS.md](../demo/AGENTS.md) · [README.md](../demo/README.md) |
+| `demo/aad_reference_agent/` | [AGENTS.md](../demo/aad_reference_agent/AGENTS.md) · [README.md](../demo/aad_reference_agent/README.md) |
+| `docs/` | [AGENTS.md](AGENTS.md) |
 | `docs/adr/` | [README.md](adr/README.md) |
 | `docs/architecture/` | [README.md](architecture/README.md) · [transports.md](architecture/transports.md) |
 | `docs/design/` | [README.md](design/README.md) |
 | `docs/reference/` | [README.md](reference/README.md) · [features.md](reference/features.md) · [settings.md](reference/settings.md) |
 | `docs/specs/` | [README.md](specs/README.md) · [example-feature.md](specs/example-feature.md) |
-| `evals/` | [AGENT.md](../evals/AGENT.md) · [CLAUDE.md](../evals/CLAUDE.md) · [README.md](../evals/README.md) · [README_run.md](../evals/README_run.md) |
-| `mcp/` | [AGENT.md](../mcp/AGENT.md) · [CLAUDE.md](../mcp/CLAUDE.md) · [README.md](../mcp/README.md) |
-| `models/` | [AGENT.md](../models/AGENT.md) · [CLAUDE.md](../models/CLAUDE.md) · [README.md](../models/README.md) |
-| `ops/` | [AGENT.md](../ops/AGENT.md) · [CLAUDE.md](../ops/CLAUDE.md) · [README.md](../ops/README.md) |
-| `ops/scheduled/` | [AGENT.md](../ops/scheduled/AGENT.md) · [CLAUDE.md](../ops/scheduled/CLAUDE.md) · [README.md](../ops/scheduled/README.md) |
-| `playbooks/` | [AGENT.md](../playbooks/AGENT.md) · [CLAUDE.md](../playbooks/CLAUDE.md) · [README.md](../playbooks/README.md) |
-| `runtimes/` | [AGENT.md](../runtimes/AGENT.md) · [CLAUDE.md](../runtimes/CLAUDE.md) · [README.md](../runtimes/README.md) |
-| `scripts/` | [AGENT.md](../scripts/AGENT.md) · [CLAUDE.md](../scripts/CLAUDE.md) · [README.md](../scripts/README.md) |
-| `scripts/hooks/` | [AGENT.md](../scripts/hooks/AGENT.md) · [CLAUDE.md](../scripts/hooks/CLAUDE.md) · [README.md](../scripts/hooks/README.md) |
-| `scripts/jobs/` | [AGENT.md](../scripts/jobs/AGENT.md) · [CLAUDE.md](../scripts/jobs/CLAUDE.md) · [README.md](../scripts/jobs/README.md) |
-| `src/` | [AGENT.md](../src/AGENT.md) · [CLAUDE.md](../src/CLAUDE.md) · [README.md](../src/README.md) |
-| `src/app/` | [AGENT.md](../src/app/AGENT.md) · [CLAUDE.md](../src/app/CLAUDE.md) · [README.md](../src/app/README.md) |
-| `src/backend/` | [AGENT.md](../src/backend/AGENT.md) · [CLAUDE.md](../src/backend/CLAUDE.md) · [README.md](../src/backend/README.md) |
-| `src/frontend/` | [AGENT.md](../src/frontend/AGENT.md) · [CLAUDE.md](../src/frontend/CLAUDE.md) · [README.md](../src/frontend/README.md) |
-| `src/frontend/react-vite/` | [AGENT.md](../src/frontend/react-vite/AGENT.md) · [CLAUDE.md](../src/frontend/react-vite/CLAUDE.md) · [README.md](../src/frontend/react-vite/README.md) |
-| `src/shared/` | [AGENT.md](../src/shared/AGENT.md) · [CLAUDE.md](../src/shared/CLAUDE.md) · [README.md](../src/shared/README.md) |
-| `test-docs/` | [AGENT.md](../test-docs/AGENT.md) · [CLAUDE.md](../test-docs/CLAUDE.md) · [README.md](../test-docs/README.md) · [strategy.md](../test-docs/strategy.md) |
-| `test-docs/coverage/` | [register.md](../test-docs/coverage/register.md) |
+| `evals/` | [AGENTS.md](../evals/AGENTS.md) · [README.md](../evals/README.md) · [README_run.md](../evals/README_run.md) |
+| `mcp/` | [AGENTS.md](../mcp/AGENTS.md) · [README.md](../mcp/README.md) |
+| `models/` | [AGENTS.md](../models/AGENTS.md) · [README.md](../models/README.md) |
+| `ops/` | [AGENTS.md](../ops/AGENTS.md) · [README.md](../ops/README.md) |
+| `ops/scheduled/` | [AGENTS.md](../ops/scheduled/AGENTS.md) · [README.md](../ops/scheduled/README.md) |
+| `runtimes/` | [AGENTS.md](../runtimes/AGENTS.md) · [README.md](../runtimes/README.md) |
+| `scripts/` | [AGENTS.md](../scripts/AGENTS.md) · [README.md](../scripts/README.md) |
+| `scripts/hooks/` | [AGENTS.md](../scripts/hooks/AGENTS.md) · [README.md](../scripts/hooks/README.md) |
+| `scripts/jobs/` | [AGENTS.md](../scripts/jobs/AGENTS.md) · [README.md](../scripts/jobs/README.md) |
+| `src/` | [AGENTS.md](../src/AGENTS.md) · [README.md](../src/README.md) |
+| `src/app/` | [AGENTS.md](../src/app/AGENTS.md) · [README.md](../src/app/README.md) |
+| `src/backend/` | [AGENTS.md](../src/backend/AGENTS.md) · [README.md](../src/backend/README.md) |
+| `src/frontend/` | [AGENTS.md](../src/frontend/AGENTS.md) · [README.md](../src/frontend/README.md) |
+| `src/frontend/react-vite/` | [AGENTS.md](../src/frontend/react-vite/AGENTS.md) · [README.md](../src/frontend/react-vite/README.md) |
+| `src/shared/` | [AGENTS.md](../src/shared/AGENTS.md) · [README.md](../src/shared/README.md) |
+| `test-docs/` | [AGENTS.md](../test-docs/AGENTS.md) · [README.md](../test-docs/README.md) · [strategy.md](../test-docs/strategy.md) |
+| Requirement coverage | `make trace` derives `.evidence/traceability/matrix.json`; [test docs](../test-docs/README.md) |
 | `test-docs/test-plan/` | [README.md](../test-docs/test-plan/README.md) |
-| `tests/` | [AGENT.md](../tests/AGENT.md) · [CLAUDE.md](../tests/CLAUDE.md) · [README.md](../tests/README.md) |
+| `tests/` | [AGENTS.md](../tests/AGENTS.md) · [README.md](../tests/README.md) |
 | `tests/e2e/` | [README.md](../tests/e2e/README.md) |
 | `tests/integration/` | [README.md](../tests/integration/README.md) |
 | `tests/smoke/` | [README.md](../tests/smoke/README.md) |
 | `tests/unit/` | [README.md](../tests/unit/README.md) |
-| `wiki/` | [AGENT.md](../wiki/AGENT.md) · [CLAUDE.md](../wiki/CLAUDE.md) · [README.md](../wiki/README.md) |
+| `wiki/` | [AGENTS.md](../wiki/AGENTS.md) · [README.md](../wiki/README.md) |
 
 ## Guide documents
 
@@ -155,4 +154,5 @@ through index links as well as the descriptive rosters.
 - [ADR-K-0029: a vault playbook copy is skipped by four jobs, keyed to the lock that records it and never to its folder](adr/keel/K-0029-playbook-copies-are-skipped-by-lock-record-not-by-path.md)
 - [ADR-K-0030: a declared git-ignored tree is left out of every walk, by one reader, and only while git ignores it](adr/keel/K-0030-excluded-trees-leave-a-git-ignored-tree-out-of-every-walk.md)
 - [ADR-K-0031: a packaged copy of the child-environment helper, written and verified by keel, is how src/ code reaches the allowlist](adr/keel/K-0031-a-packaged-copy-of-the-child-environment-helper.md)
+- [ADR-K-0032: playbooks reach keel through the public agent-kit repository only, and keel's own vault reader is retired](adr/keel/K-0032-playbooks-come-from-agent-kit-not-the-vault.md)
 - [Template ADRs](adr/keel/README.md)

@@ -17,6 +17,7 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure as cs  # noqa: E402
+import config_loader  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -466,15 +467,15 @@ def test_an_unreachable_policy_doc_hides_the_id_and_the_path(pid, path):
     assert _HIDDEN in line and "SENTINEL" not in line, line
 
 
-def test_the_deferral_note_hides_the_interpreter_spec(monkeypatch):
-    """The one warning a run prints for files it could not parse names
-    layers.backend.python; a spec holding an `@` is hidden there."""
-    project = _load(_PROJECT)
-    project["layers"]["backend"]["python"] = ">=3.11," + _AT
-    monkeypatch.setattr(cs, "_read_json_config", lambda rel: project)
+def test_the_deferral_note_never_quotes_raw_metadata(tmp_path, monkeypatch):
+    """The warning names only the numeric floor derived from project metadata."""
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nrequires-python = ">=3.11,' + _AT + '"\n', encoding="utf-8"
+    )
+    monkeypatch.setattr(cs, "ROOT", str(tmp_path))
     monkeypatch.setattr(cs, "_PARSE_DEFERRED", {"x.py"})
     note = cs._parse_deferral_note()
-    assert "asks for %s --" % _HIDDEN in note and "SENTINEL" not in note, note
+    assert "asks for >=3.11 --" in note and "SENTINEL" not in note, note
 
 
 def _served_tree(monkeypatch, root, letter, block, value):
@@ -841,7 +842,7 @@ def test_a_doc_mechanism_with_no_such_section_hides_the_path():
 @pytest.mark.parametrize("leaf", ["leaf", _AT], ids=["deep", "deep-hidden"])
 def test_a_deep_non_string_mechanism_is_a_finding(monkeypatch, leaf, letter):
     value = leaf
-    for _ in range(sys.getrecursionlimit()):
+    for _ in range(config_loader.JSON_MAX_DEPTH + 1):
         value = [value]
     errors, _ = _run(
         monkeypatch,
@@ -858,11 +859,11 @@ def test_a_deep_non_string_mechanism_is_a_finding(monkeypatch, leaf, letter):
 
 def test_a_deep_practice_id_is_shown_before_policy_reachability_sorts():
     pid = _AT
-    for _ in range(sys.getrecursionlimit()):
+    for _ in range(config_loader.JSON_MAX_DEPTH + 1):
         pid = [pid]
     errors = cs._policy_reachability_findings(
         {"practices": [{"id": pid, "enforced_by": ["doc:docs/target.md"]}]},
-        {"AGENT.md": "# Agent\n", "docs/target.md": "# Target\n"},
+        {"AGENTS.md": "# Agent\n", "docs/target.md": "# Target\n"},
     )
     assert len(errors) == 1 and "config/practices.json" in errors[0]
     assert _HIDDEN in errors[0] and _AT not in errors[0]
@@ -873,7 +874,7 @@ def test_policy_reachability_leaves_a_non_list_to_check_t(refs):
     assert (
         cs._policy_reachability_findings(
             {"practices": [{"id": "probe", "enforced_by": refs}]},
-            {"AGENT.md": "# Agent\n", "docs/target.md": "# Target\n"},
+            {"AGENTS.md": "# Agent\n", "docs/target.md": "# Target\n"},
         )
         == []
     )

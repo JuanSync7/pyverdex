@@ -2,7 +2,7 @@
 title: Unit — structure.excluded_trees, the one answer to which trees a walk leaves out
 kind: tests
 layer: n/a
-summary: changed_cache.left_out_trees returns the confined absolute directories every walker leaves out (the cache and each accepted structure.excluded_trees entry) and, apart, the refusals. Every refusal is proved by name on a real repository: a bad shape, a blank or non-string reason, a tracked file under the path or the path itself, a tree git does not ignore, a symlink out of the checkout, and a checkout outside any work tree. An absent but ignored path is accepted, a refused entry leaves nothing out, and an empty mapping reads no git at all.
+summary: changed_cache.left_out_trees returns the confined absolute directories every walker leaves out (the cache and each accepted structure.excluded_trees entry) and, apart, the refusals. Every refusal is proved by name on a real repository: a bad shape, a blank or non-string reason, a tracked file under the path or the path itself, a tree git does not ignore, a symlink out of the checkout, and a checkout outside any work tree. The declared cache gets the same judgement (a tracked directory, an unignored one, the checkout itself or a link to it are refused, naming tests.cache_dir), except that confirmed repository absence refuses nothing and gives the cache no exemption beyond check_structure.IGNORE_DIRS and corpus_level.WALK_SKIP_DIRS. Both walkers list a file in a custom cache outside those fixed name skips. Missing git refuses the cache inside or outside a repository, and check_H names tests.cache_dir. An absent but ignored path is accepted, a refused entry leaves nothing out, and an empty mapping reads no git at all.
 """
 
 import json
@@ -18,6 +18,8 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests"))
 
 import changed_cache  # noqa: E402
+import check_structure as cs  # noqa: E402
+import corpus_level  # noqa: E402
 import git_tree  # noqa: E402
 
 from hermetic_git import git_env  # noqa: E402
@@ -215,6 +217,10 @@ def test_an_allowlist_that_cannot_be_built_refuses_every_entry(tmp_path, monkeyp
     assert got.dirs == ()
     assert [n for n, _ in got.refused] == ["a", "b"]
     assert "no git child may start" in got.refused[0][1]
+    warnings = []
+    got = changed_cache.left_out_trees(str(root), on_unverified=warnings.append)
+    assert got == changed_cache.LeftOut((), ())
+    assert warnings == ["no allowlist"]
 
 
 def test_a_non_object_declaration_is_one_refusal(tmp_path, monkeypatch):
@@ -260,3 +266,164 @@ def test_one_call_runs_a_bounded_number_of_git_children(tmp_path, monkeypatch):
     monkeypatch.setattr(git_tree, "_run", counting)
     _left(root)
     assert len(calls) <= 2, calls
+
+
+# --- the cache gets the judgement an excluded entry gets ---------------------------
+
+
+def _tracked_src(tmp_path, monkeypatch, cache, ignore=(".pytest_cache/",)):
+    root = _repo(tmp_path, monkeypatch, {}, ignore=ignore, cache=cache)
+    (root / "src").mkdir(exist_ok=True)
+    (root / "src/mod.py").write_text("x = 1\n")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "src")
+    return root
+
+
+def test_a_cache_naming_a_tracked_directory_is_refused_and_not_left_out(
+    tmp_path, monkeypatch
+):
+    root = _tracked_src(tmp_path, monkeypatch, "src")
+    got = _left(root)
+    assert got.dirs == ()
+    assert [name for name, _ in got.refused] == [changed_cache.CACHE_NAME]
+    assert "git tracks a file at or under it" in got.refused[0][1]
+
+
+def test_a_cache_git_does_not_ignore_is_refused(tmp_path, monkeypatch):
+    root = _repo(tmp_path, monkeypatch, {}, ignore=("other/",), cache="visible")
+    got = _left(root)
+    assert got.dirs == ()
+    assert [name for name, _ in got.refused] == [changed_cache.CACHE_NAME]
+    assert "git does not ignore it" in got.refused[0][1]
+
+
+def test_a_cache_that_is_a_link_to_the_checkout_is_refused_by_its_shape(
+    tmp_path, monkeypatch
+):
+    root = _repo(tmp_path, monkeypatch, {}, ignore=("loop",), cache="loop")
+    (root / "loop").symlink_to(".", target_is_directory=True)
+    with pytest.raises(ValueError, match="tests.cache_dir resolves to the checkout"):
+        changed_cache.cache_shape(str(root))
+    got = _left(root)
+    assert got.dirs == ()
+    assert got.refused == ()
+
+
+def test_a_cache_that_is_a_link_to_a_tracked_directory_is_refused(
+    tmp_path, monkeypatch
+):
+    root = _tracked_src(tmp_path, monkeypatch, "alias", ignore=("alias",))
+    (root / "alias").symlink_to("src", target_is_directory=True)
+    got = _left(root)
+    assert got.dirs == ()
+    assert [name for name, _ in got.refused] == [changed_cache.CACHE_NAME]
+
+
+def test_a_cache_that_leaves_the_checkout_by_a_link_is_refused_by_its_shape(
+    tmp_path, monkeypatch
+):
+    root = _repo(tmp_path, monkeypatch, {}, ignore=("up",), cache="up/loop")
+    (root / "up").symlink_to(tmp_path, target_is_directory=True)
+    with pytest.raises(ValueError):
+        changed_cache.cache_shape(str(root))
+    assert _left(root).dirs == ()
+
+
+def test_an_ignored_cache_stays_left_out_present_or_absent(tmp_path, monkeypatch):
+    root = _repo(tmp_path, monkeypatch, {}, ignore=(".cache/",), cache=".cache")
+    assert _left(root) == changed_cache.LeftOut((_real(root, ".cache"),), ())
+    (root / ".cache").mkdir()
+    assert _left(root) == changed_cache.LeftOut((_real(root, ".cache"),), ())
+
+
+@pytest.mark.parametrize(
+    "cache, is_walked", [(".pytest_cache", False), ("custom-cache", True)]
+)
+def test_a_cache_in_no_work_tree_gets_only_the_fixed_name_skips(
+    tmp_path, monkeypatch, cache, is_walked
+):
+    # A render has no repository yet: nothing there can be tracked, so no
+    # error. Only the walkers' fixed name skips apply without git's word.
+    root = tmp_path / "bare"
+    (root / "config").mkdir(parents=True)
+    (root / "config/project.json").write_text(
+        json.dumps({"tests": {"cache_dir": cache}})
+    )
+    (root / cache).mkdir()
+    (root / cache / "kept.md").write_text("# Kept\n")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    assert _left(root) == changed_cache.LeftOut((), ())
+    walked = {
+        os.path.relpath(os.path.join(directory, name), root)
+        for directory, _dirs, names in cs.walk(str(root))
+        for name in names
+    }
+    assert (cache not in cs.IGNORE_DIRS) == is_walked
+    assert (cache + "/kept.md" in walked) == is_walked
+    markdown = corpus_level.walk_markdown(str(root), leave_out=_left(root).dirs)
+    assert (cache not in corpus_level.WALK_SKIP_DIRS) == is_walked
+    assert (cache + "/kept.md" in markdown) == is_walked
+
+
+def test_a_missing_git_program_refuses_a_tracked_cache(tmp_path, monkeypatch):
+    root = _tracked_src(tmp_path, monkeypatch, "src")
+    no_tools = tmp_path / "no-tools"
+    no_tools.mkdir()
+    monkeypatch.setenv("PATH", str(no_tools))
+    got = _left(root)
+    assert got.dirs == ()
+    assert [name for name, _ in got.refused] == [changed_cache.CACHE_NAME]
+    assert "git could not be run" in got.refused[0][1]
+
+
+def test_a_missing_git_program_outside_a_repository_still_refuses_the_cache(
+    tmp_path, monkeypatch
+):
+    root = tmp_path / "bare"
+    root.mkdir()
+    no_tools = tmp_path / "no-tools"
+    no_tools.mkdir()
+    monkeypatch.setenv("PATH", str(no_tools))
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    got = changed_cache.left_out_trees(
+        str(root), {"tests": {"cache_dir": "custom-cache"}}
+    )
+    assert got.dirs == ()
+    assert [name for name, _ in got.refused] == [changed_cache.CACHE_NAME]
+    assert "git could not be run" in got.refused[0][1]
+
+
+def test_check_h_refuses_a_cache_when_git_cannot_run(tmp_path, monkeypatch):
+    root = _tracked_src(tmp_path, monkeypatch, "src")
+    no_tools = tmp_path / "no-tools"
+    no_tools.mkdir()
+    monkeypatch.setenv("PATH", str(no_tools))
+    monkeypatch.setattr(cs, "ROOT", str(root))
+    monkeypatch.setattr(cs, "errors", [])
+    monkeypatch.setattr(cs, "warnings", [])
+    monkeypatch.setattr(cs, "_CONFIG_READ", {})
+    monkeypatch.setattr(cs, "_READ_REPORTED", set())
+    cs.check_H()
+    mine = [error for error in cs.errors if "tests.cache_dir" in error]
+    assert len(mine) == 1, cs.errors
+    assert "git could not be run" in mine[0]
+
+
+def test_a_cache_sharing_an_entry_s_name_is_judged_once(tmp_path, monkeypatch):
+    root = _repo(
+        tmp_path, monkeypatch, {"vendor": "r"}, ignore=("vendor/",), cache="vendor"
+    )
+    assert _left(root) == changed_cache.LeftOut((_real(root, "vendor"),), ())
+
+
+def test_an_allowlist_that_cannot_be_built_refuses_the_cache(tmp_path, monkeypatch):
+    root = _repo(tmp_path, monkeypatch, {}, ignore=(".cache/",), cache=".cache")
+
+    def refuse(*_a, **_k):
+        raise changed_cache.child_env.ChildEnvError("no allowlist")
+
+    monkeypatch.setattr(git_tree, "_run", refuse)
+    got = _left(root)
+    assert got.dirs == ()
+    assert [name for name, _ in got.refused] == [changed_cache.CACHE_NAME]

@@ -3,20 +3,20 @@ schema: keel-doc/1
 title: "ADR-K-0028: a governed document names its format version as one family/n value, and check_A holds the set of versions it knows"
 kind: adr
 layer: n/a
-status: proposed
+status: accepted
 owner: TBD
 tags: [adr, docs, frontmatter, copier, upgrade]
 summary: "Every document check_A governs carries `schema: keel-doc/1` as the first frontmatter key: one value, family and version in the form family/n. check_A refuses it missing, not of the form family/n, with a family it does not know, with a version outside KNOWN_DOC_VERSIONS, written as a quoted `"schema":` key, or written twice, each with its own message. A version moves only when the format's fields change, and a file moves to the new version when it is next edited, so the known versions are a set. scripts/jobs/stamp_docs.py is the one writer, run as a copier migration after the retired-file guard and before the stamp resolver. keel's JSON records keep their two keys until a later decision rules on them."
 id: docs-adr-0028-one-way-to-name-a-document-format-version
 created: 2026-11-25
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
 
 # ADR-K-0028: a governed document names its format version as one family/n value, and check_A holds the set of versions it knows
 
-**Status:** proposed. It edits no other ADR. It reads nothing from the manifest,
+**Status:** accepted 2026-12-08 by the maintainer. It edits no other ADR. It reads nothing from the manifest,
 so it adds no config key ([ADR-K-0022](K-0022-one-config-loader.md)), and its
 writer is a copier job under [ADR-K-0012](K-0012-child-process-environment-allowlist.md)
 and the effect labels of [ADR-K-0011](K-0011-make-target-effect-labels.md).

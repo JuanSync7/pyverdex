@@ -21,6 +21,10 @@ pytestmark = pytest.mark.unit
 _ABSENT = object()
 
 
+def test_cache_documentation_requires_git_for_walk_exemptions():
+    assert "structural walks exclude that cache without git" not in cs.check_H.__doc__
+
+
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
     """An empty root with the gate's module state isolated (as test_check_w)."""

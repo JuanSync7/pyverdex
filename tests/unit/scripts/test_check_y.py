@@ -64,7 +64,7 @@ def repo(tmp_path, monkeypatch):
     _adr(root / "docs/adr/keel/K-0001-theirs.md", "ADR-K-0001: Theirs")
     # Labels and non-.md files are not ADRs: never judged.
     for d in ("docs/adr", "docs/adr/keel"):
-        for name in ("README.md", "AGENT.md", "CLAUDE.md"):
+        for name in ("README.md", "AGENTS.md", "CLAUDE.md"):
             (root / d / name).write_text("# label\n", encoding="utf-8")
         (root / d / "notes.txt").write_text("not an adr\n", encoding="utf-8")
     _isolate(monkeypatch, root)
@@ -410,7 +410,7 @@ def test_adr_width_main_is_one_failure(repo, monkeypatch, capsys, digits):
         pytest.fail("oversized width reached grammar allocation")
 
     monkeypatch.setattr(cs, "_adr_grammars", sentinel)
-    assert cs.main(["--root", str(repo)]) == cs.exit_codes.ExitCode.FAILURE
+    assert cs.main(["--root", str(repo)]) == cs.exit_codes.ExitCode.FAILED
     out, error = capsys.readouterr()
     assert out.count("ERROR ") == 1 and "adr.number_digits" in out
     assert "Traceback" not in out + error and not cs._CONFIG_REFUSALS

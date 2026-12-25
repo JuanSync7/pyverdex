@@ -346,7 +346,7 @@ def test_keels_verify_recipe_runs_the_driver_over_the_goals_check_w_reads():
     ], goals
     assert unresolved == [], unresolved
     assert rule.recursions == goals, rule.recursions
-    assert cs.target_effects(str(_ROOT))["verify"] == (("local",), None)
+    assert cs.target_effects(str(_ROOT))[0]["verify"] == (("local",), None)
     (test_rule,) = [
         r
         for r in cs.make_target_rules((_ROOT / "Makefile").read_text("utf-8"))

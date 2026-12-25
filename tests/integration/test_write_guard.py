@@ -2,7 +2,7 @@
 title: Integration — a [write] target refuses to run unattended
 kind: tests
 layer: n/a
-summary: Keel's Makefile defines `WRITE_GUARD`, the make-level refusal a [write] target opens its recipe with. Driven through real `make`, a demo [write] target that includes keel's Makefile runs when no unattended variable is set and refuses, writing nothing, when any variable config/project.json `make_targets.unattended_vars` names is set in the environment or on the command line. The guard also holds when make ignores recipe errors: under `-i`, `--ignore-errors`, `MAKEFLAGS=i` or a bare `.IGNORE:` it stops make with an error before the write, for an unattended and an attended run alike, while `-k`, `-j2`, `--no-print-directory` and a command-line variable whose value is `i` leave an attended write to run. scripts/run_make_target.py refuses the same target by its label before make runs, refuses `-i` and `--ignore-errors` as arguments, and refuses `-f`, the argument that would point make at another makefile. The attended cases drop make's inherited MAKEFLAGS, and are re-run through the gate runner, so the suite stays green when a gate run is what started it.
+summary: Keel's Makefile defines `WRITE_GUARD`, the make-level refusal a [write] target opens its recipe with. Driven through real `make`, a demo [write] target that includes keel's Makefile runs when no unattended variable is set and refuses, writing nothing, when any variable config/project.json `make_targets.unattended_vars` names is set in the environment or on the command line. The guard also holds when make ignores recipe errors: under `-i`, `--ignore-errors`, `MAKEFLAGS=i` or a bare `.IGNORE:` it stops make with an error before the write, for an unattended and an attended run alike, while `-k`, `-j2`, `--no-print-directory` and a command-line variable whose value is `i` leave an attended write to run. scripts/run_make_target.py refuses the same target by its label before make runs, refuses `-i` and `--ignore-errors` as arguments, and refuses `-f`, the argument that would point make at another makefile. The guard also holds when the environment overrides the Makefile (`make -e`, `--environment-overrides`, MAKEFLAGS=e) with a WRITE_GUARD of its own, because the Makefile defines it with `override`, and an attended write still runs under `-e`. The attended cases drop make's inherited MAKEFLAGS, and are re-run through the gate runner, so the suite stays green when a gate run is what started it.
 """
 
 import json
@@ -112,6 +112,34 @@ def test_the_guard_holds_when_make_ignores_errors(guarded, var, mode):
     assert r.returncode != 0, r.stdout + r.stderr
     assert "refusing 'demo-apply'" in r.stderr, r.stderr
     assert not (guarded / "applied.txt").exists(), r.stdout + r.stderr
+
+
+# `make -e` and MAKEFLAGS=e let an environment variable replace a Makefile
+# assignment. An environment WRITE_GUARD that did so would empty the guard, so
+# the Makefile defines it with `override` (KEEL-GUARDOVERRIDE-1).
+_ENV_WINS = {
+    "dash-e": ({}, ["-e"]),
+    "environment-overrides": ({}, ["--environment-overrides"]),
+    "makeflags-env": ({"MAKEFLAGS": "e"}, []),
+}
+
+
+@pytest.mark.parametrize("var", _POLICY["unattended_vars"])
+@pytest.mark.parametrize("mode", sorted(_ENV_WINS))
+def test_the_guard_holds_when_the_environment_overrides_the_makefile(
+    guarded, var, mode
+):
+    env_over, args = _ENV_WINS[mode]
+    r = _make(guarded, dict(env_over, WRITE_GUARD="@true", **{var: "1"}), *args)
+    assert r.returncode != 0, r.stdout + r.stderr
+    assert "refusing 'demo-apply'" in r.stderr, r.stderr
+    assert not (guarded / "applied.txt").exists(), r.stdout + r.stderr
+
+
+def test_an_attended_write_still_runs_under_environment_overrides(guarded):
+    r = _make(guarded, {}, "-e")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (guarded / "applied.txt").is_file()
 
 
 @pytest.mark.parametrize(

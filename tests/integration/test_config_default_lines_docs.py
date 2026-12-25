@@ -2,7 +2,7 @@
 title: Integration — the docs show the lines the config loader writes
 kind: tests
 layer: n/a
-summary: The settings reference and the limits guide quote what scripts/config_loader.py writes to stderr, and this test holds them to it. The lines come from the loader itself, run in a fresh process (its default line prints once per process) over an empty config and an empty environment: a `[using default]` line for each KEYS row with a default, a `[not set]` line for each row without one. config/project.json `doc_drift.settings_reference` must hold, in a row for each defaulted key (the key's own row, or a row under it), the line's `[using default] <key> = <value>` part as a code span, and each code span there that opens `[using default] ` or `[not set] ` must be a line, or a line's part before its reason, the loader writes, so a restated default carries the loader's value. config/project.json `doc_drift.limits_guide` must hold both line shapes as code spans with `<key>`, `<value>` and `<config file>` in place of a real row's text, and each other code span there that opens `[using default] ` or `[not set] ` must be a line, or a line's part before its reason, the loader writes for a real row; at least one of each kind is required. A table with no defaulted row, no required row or no quoted example is a failure, never a pass.
+summary: The settings reference and the limits guide quote what scripts/config_loader.py writes to stderr, and this test holds them to it. The lines come from the loader itself, run in a fresh process (its default line prints once per process) over an empty config and an empty environment: a `[using default]` line for each KEYS row with a default, a `[not set]` line for each row without one. config/project.json `doc_drift.settings_reference` must hold, in a row for each defaulted key (the key's own row, or a row under it), the line's `[using default] <key> = <value>` part as a code span, and each code span there that opens `[using default] ` or `[not set] ` must be a line, or a line's part before its reason, the loader writes, so a restated default carries the loader's value. config/project.json `doc_drift.limits_guide` must hold both line shapes as code spans with `<key>`, `<value>` and `<config file>` in place of a real row's text, and each other code span there that opens `[using default] ` or `[not set] ` must be a line, or a line's part before its reason, the loader writes for a real row; at least one of each kind is required. `.env.example` names, once each and with no value, every environment variable a KEYS row reads, and in the template no other, so a name nothing reads (LOG_LEVEL was one) cannot return; a project's own file may name its own variables too. A table with no defaulted row, no required row or no quoted example is a failure, never a pass.
 """
 
 import json
@@ -34,6 +34,7 @@ import io, json, sys
 sys.path.insert(0, "scripts")
 import config_loader as cl
 out = {"defaults": [], "not_set": []}
+out["variables"] = sorted(key.env for key in cl.KEYS if key.env is not None)
 for key in cl.KEYS:
     where = key.file or cl.CONFIG_FILE
     if key.required:
@@ -223,3 +224,64 @@ def test_a_dropped_default_or_a_stale_example_is_red(written, docs):
     where, text = docs["limits_guide"]
     stale = text + "\n`%s`\n" % (_fact(first["line"]) + " (stale)")
     assert any("(stale)" in f for f in guide_findings(where, stale, written))
+
+
+def env_example_findings(text, variables, *, closed):
+    """One line per variable the loader reads that *text* does not name, per
+    name it gives twice or, for a variable the loader reads, with a value.
+    *closed* also refuses a name the loader does not read."""
+    lines = [
+        line.partition("=")
+        for line in text.splitlines()
+        if line.strip() and not line.startswith("#")
+    ]
+    names = [name for name, _, _ in lines]
+    out = [
+        ".env.example: %s is missing; add `%s=`" % (v, v)
+        for v in variables
+        if v not in names
+    ]
+    out += [
+        ".env.example: %s holds a value; leave it empty" % name
+        for name, _, value in lines
+        if value.strip() and (closed or name in variables)
+    ]
+    out += [
+        ".env.example: %s is named %d times" % (name, names.count(name))
+        for name in sorted(set(names))
+        if names.count(name) > 1
+    ]
+    if closed:
+        out += [
+            ".env.example: no scripts/config_loader.py KEYS row reads %s; remove "
+            "it, or declare the row" % name
+            for name in names
+            if name not in variables
+        ]
+    return out
+
+
+def test_the_env_example_names_the_variables_the_loader_reads(written):
+    assert written["variables"], "no KEYS row reads a variable -- zero items"
+    path = _ROOT / ".env.example"
+    template = (_ROOT / "copier.yml").is_file()
+    if not template and not path.is_file():
+        pytest.skip("this project ships no .env.example")
+    findings = env_example_findings(
+        path.read_text("utf-8"), written["variables"], closed=template
+    )
+    assert not findings, "\n".join(findings)
+
+
+def test_each_way_the_env_example_can_drift_is_a_finding():
+    text = "# head\nA=\nB=x\nC=\nC=\nOLD=\n"
+    assert env_example_findings("# A\nA=\n", ["A"], closed=True) == []
+    assert env_example_findings(text, ["A", "B", "C", "D"], closed=True) == [
+        ".env.example: D is missing; add `D=`",
+        ".env.example: B holds a value; leave it empty",
+        ".env.example: C is named 2 times",
+        ".env.example: no scripts/config_loader.py KEYS row reads OLD; remove it, "
+        "or declare the row",
+    ]
+    own = "A=\nPORT=8080\n"
+    assert env_example_findings(own, ["A"], closed=False) == []

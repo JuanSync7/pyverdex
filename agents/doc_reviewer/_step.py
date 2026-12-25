@@ -7,7 +7,9 @@ summary: propose(rules, chunk, backend=b) is the doc reviewer's one model call, 
 
 from __future__ import annotations
 
-from models import ModelBackend
+import logging
+
+from models import IncompleteReply, ModelBackend
 
 from ._brain import _parse_spec, _propose_prompt
 
@@ -19,5 +21,10 @@ def propose(rules: list[dict], chunk: dict, *, backend: ModelBackend) -> dict | 
     is about) under the guide's *rules* (corpus nodes), from *backend*; None
     when the model declines, the reply does not parse, or it names its own
     gate."""
-    spec: dict | None = _parse_spec(backend.run(_propose_prompt(rules, chunk)))
+    try:
+        reply = backend.run(_propose_prompt(rules, chunk))
+    except IncompleteReply as exc:
+        logging.getLogger(__name__).warning("Declined chunk %s: %s", chunk["path"], exc)
+        return None
+    spec: dict | None = _parse_spec(reply)
     return spec

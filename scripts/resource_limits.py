@@ -2,7 +2,27 @@
 title: resource_limits — a bounded child process, and a server's memory cap and stop
 kind: script
 layer: n/a
-summary: The one supervisor for a child process, which scripts/run_make_target.py and `run_bounded` both run on. `start_child` starts a program through the child-process allowlist (scripts/child_env.py build_child_env, called inside the spawn so check_X sees it) in a session of its own, and on POSIX starts a watcher beside it: a stdlib one-liner holding a pipe only this process writes to, so when this process dies without unwinding (SIGKILL included) the pipe reaches end of file and the watcher sends SIGKILL to every process group in the child's session. `supervised` holds one run: a SIGCHLD the caller ignores is set to its default for the run and put back afterwards (ChildSignalIgnored off the main thread, where Python cannot change it, before anything starts); a SIGTERM or SIGHUP the caller neither ignores nor gives to a ShutdownOwner ends the child's session and then this process as it would have ended; a stop signal that lands while the child is being started is deferred until its pid is known, then acts. `ChildSession` holds the child as a zombie (os.waitid WNOWAIT) until its session is ended, so no signal goes to an id that could pass to another process, lists the session's members through /proc (`session_members`), and ends them SIGTERM-then-SIGKILL after its grace; a child another waiter reaped is ChildReaped. `PipeReader` reads a pipe in a thread up to an optional byte cap, and names the processes still holding it open (`pipe_holders`). `run_bounded` feeds a program the caller's stdin text and returns a subprocess.CompletedProcess with its status and its output decoded as UTF-8. It waits on the child's own exit; what the child left running in its session after a short settle is sent SIGKILL and named in a log warning by pid and program name, never by its arguments; its pipes then get one shared drain window of _DRAIN_S (2) seconds, a module constant rather than a config key, since it bounds only how long output a stray process still writes is waited for, so the call returns within its limit plus that window. A process outside the session that still holds a pipe after the window is named in a log warning the same way and is not signalled; what it writes after the window is not read, every pipe is closed, every thread the call started has ended, and the child's own status and output are returned. A child still running when the caller's time limit passes has its session sent SIGKILL and is refused as ChildTimedOut; a child that writes more than the caller's byte cap to either stream has its session ended the same way and is refused as ChildOutputTooLarge. Both are RuntimeError subclasses whose message names the program by its file name only (never its arguments, which may carry a prompt), the limit, and the config key the caller says sets it. A limit below or equal to zero, a time limit past threading.TIMEOUT_MAX (where a thread wait overflows), and a byte cap that is no whole number or past sys.maxsize (the longest bytes object) are a ValueError before anything starts; an exception while the child runs (KeyboardInterrupt included) ends its session before it propagates; a program that does not exist is the FileNotFoundError the spawn raises. Off POSIX there is no session, process group or watcher, so only the child itself is ended, and a pipe a stray process holds is left open with its thread until the process ends. run_bounded reads no configuration of its own. For an agent's tool child and the MCP action server's doer, tool_limits reads config/project.json `agents.tool_timeout_seconds` and `agents.tool_max_output_bytes` through scripts/config_loader.py, and refuses as config_loader.WrongValue a time limit below `make_targets.gate_timeout_seconds` plus twice `make_targets.gate_stop_grace_seconds` plus `agents.tool_gate_margin_seconds`, since a tool child can be the gate runner, whose timed-out run waits its grace once for make's session and once more for make's output, and a SIGKILL to it first would cut make's SIGTERM grace short, lose its structured result and leave an applied edit not rolled back, and refuses a margin that puts that sum past `agents.tool_timeout_seconds`'s own ceiling, threading.TIMEOUT_MAX, naming the margin and the most it can be; run_tool is run_bounded under those two limits, with this checkout's allowlisted environment and no credential, its refusals naming the key. For a server entry point, serve_limits reads config/project.json `transports.serve` (memory_cap_mb, shutdown_grace_seconds) through scripts/config_loader.py; cap_memory sets RLIMIT_AS to that many mebibytes (MiB) and returns a line naming what it set and what it does not cover (a file in a memory-backed directory, the processes the server starts, resident memory), or that it set nothing (null, or no setrlimit on this platform); shutdown_owner owns SIGTERM and SIGINT while a server runs: the first writes `<name>: stopping on <signal>` to stderr and calls the server's stop, or raises ShutdownRequested, a BaseException, where the server waits idle; once the server returns after a stop signal, every supervised child still running has its session sent SIGKILL, so a request thread waiting on one cannot hold the exit for that child's whole limit; and a second signal sends that SIGKILL at once, then ends the process by that signal's default action, so its exit status names the signal (128 plus its number in a shell). A child that dies in the instant between its own spawn and its watcher's, a process a child moved to a session of its own with setsid, and a process that inherited the watcher's pipe through a fork with no exec are not reached. It writes no file.
+summary: The one supervisor for a child process, which scripts/run_make_target.py and `run_bounded` both run on. `start_child` starts a program through the child-process allowlist (scripts/child_env.py build_child_env, bound locally so check_X verifies its uses) in a session of its own, and on POSIX starts a watcher beside it: a stdlib one-liner holding a pipe only this process writes to, so when this process dies without unwinding (SIGKILL included) the pipe reaches end of file and the watcher sends SIGKILL to every process group in the child's session. `supervised` holds one run: a SIGCHLD the caller ignores is set to its default for the run and put back afterwards (ChildSignalIgnored off the main thread, where Python cannot change it, before anything starts); a SIGTERM or SIGHUP the caller neither ignores nor gives to a ShutdownOwner ends the child's session and then this process as it would have ended; a stop signal that lands while the child is being started is deferred until its pid is known, then acts. `ChildSession` holds the child as a zombie (os.waitid WNOWAIT) until its session is ended, so no signal goes to an id that could pass to another process, lists the session's members through /proc (`session_members`), and ends them SIGTERM-then-SIGKILL after its grace; a child another waiter reaped is ChildReaped. `PipeReader` reads a pipe in a thread up to an optional byte cap, and names the processes still holding it open (`pipe_holders`). `run_bounded` feeds a program the caller's stdin text and returns a subprocess.CompletedProcess with its status and its output decoded as UTF-8. It waits on the child's own exit; with /proc and os.waitid, what the child left running in its session after a short settle is sent SIGKILL and named in a log warning by pid and program name, never by its arguments; without /proc or os.waitid, leftovers may be reported but left running because their session identity is no longer held; its pipes then get one shared drain window of _DRAIN_S (2) seconds, a module constant rather than a config key, since it bounds only how long output a stray process still writes is waited for, so the call returns within its limit plus that window. A process outside the session that still holds a pipe after the window is named in a log warning the same way and is not signalled; what it writes after the window is not read, every pipe is closed, every thread the call started has ended, and the child's own status and output are returned. A child still running when the caller's time limit passes has its session sent SIGKILL and is refused as ChildTimedOut; a child that writes more than the caller's byte cap to either stream has its session ended the same way and is refused as ChildOutputTooLarge. Both are RuntimeError subclasses whose message names the program by its file name only (never its arguments, which may carry a prompt), the limit, and the config key the caller says sets it. A limit below or equal to zero, a time limit past threading.TIMEOUT_MAX (where a thread wait overflows), and a byte cap that is no whole number or past sys.maxsize (the longest bytes object) are a ValueError before anything starts; an exception while the child runs (KeyboardInterrupt included) ends its session before it propagates; a program that does not exist is the FileNotFoundError the spawn raises. Off POSIX there is no session, process group or watcher, so only the child itself is ended, and a pipe a stray process holds is left open with its thread until the process ends. run_bounded reads no configuration of its own. For an agent's tool child and the MCP action server's doer, tool_limits reads config/project.json `agents.tool_timeout_seconds` and `agents.tool_max_output_bytes` through scripts/config_loader.py, and refuses as config_loader.WrongValue a time limit below `make_targets.gate_timeout_seconds` plus twice `make_targets.gate_stop_grace_seconds` plus `agents.tool_gate_margin_seconds`, since a tool child can be the gate runner, whose timed-out run waits its grace once for make's session and once more for make's output, and a SIGKILL to it first would cut make's SIGTERM grace short, lose its structured result and leave an applied edit not rolled back, and refuses a margin that puts that sum past `agents.tool_timeout_seconds`'s own ceiling, threading.TIMEOUT_MAX, naming the margin and the most it can be; run_tool is run_bounded under those two limits, with this checkout's allowlisted environment and no credential, its refusals naming the key. For a server entry point, serve_limits reads config/project.json `transports.serve` (memory_cap_mb, shutdown_grace_seconds) through scripts/config_loader.py; cap_memory sets RLIMIT_AS to that many mebibytes (MiB) and returns a line naming what it set and what it does not cover (a file in a memory-backed directory, the processes the server starts, resident memory), or that it set nothing (null, or no setrlimit on this platform); shutdown_owner owns SIGTERM and SIGINT while a server runs: the first writes `<name>: stopping on <signal>` to stderr and calls the server's stop, or raises ShutdownRequested, a BaseException, where the server waits idle; once the server returns after a stop signal, every supervised child still running has its session sent SIGKILL, so a request thread waiting on one cannot hold the exit for that child's whole limit; and a second signal sends that SIGKILL at once, then ends the process by that signal's default action, so its exit status names the signal (128 plus its number in a shell). A process a child moved to a session of its own with setsid, and a process that inherited a control pipe through a fork with no exec, are not reached. It writes no file.
+Without /proc, an unreaped exited leader makes group membership unknown, not
+empty: a signal-0 probe also sees its zombie. Queries send no stop signal.
+After the settle, that leader is reaped and the group probed again: an absent
+group is clean; a remaining group is reported unlisted and cannot safely be
+ended after its leader's id was released. During end, unknown membership keeps
+the SIGTERM grace and the final SIGKILL, with the leader unreaped throughout.
+After the reader thread stops, the final nonblocking drain reads at most one
+_CHUNK (65536-byte) block and one byte for an EOF probe per pipe.
+On POSIX the spawned child is an isolated Python bootstrap, blocked on a
+runner-owned pipe until its watcher starts. EOF without a complete release
+message exits without executing the target; a complete message carries the
+runner's filesystem bytes for argv and the exact allowlisted environment,
+avoiding Python's locale coercion and filesystem re-encoding at exec.
+An exec-error pipe preserves synchronous OSError subclasses and filenames;
+EOF before its about-to-exec marker raises RuntimeError for a failed bootstrap.
+The bootstrap adds tens of milliseconds per child.
+An uncatchable death between the about-to-exec marker and successful exec
+cannot be distinguished from an immediate target death; the watcher already
+owns the session throughout that interval.
+The target inherits the same stdin, stdout, stderr, session and signal defaults.
 """
 
 # NB: stdlib only, no `from __future__ import annotations`, no f-strings, no walrus,
@@ -11,7 +31,10 @@ summary: The one supervisor for a child process, which scripts/run_make_target.p
 # tests/integration/test_gate_scope.py holds to the oldest interpreter a hook runs.
 
 import contextlib
+import errno
+import json
 import logging
+import math
 import os
 import select
 import signal
@@ -34,6 +57,9 @@ from typing import (
 
 from scripts import config_loader
 from scripts.child_env import build_child_env
+
+if os.name == "posix":
+    import fcntl
 
 try:
     import resource
@@ -156,6 +182,40 @@ for group in sorted(groups):
         os.killpg(group, signal.SIGKILL)
     except OSError:
         pass
+"""
+
+# Popen returns before a watcher can be started. The target must not execute
+# in that interval: only the runner holds the gate's write end, so its death
+# makes the bootstrap exit on EOF, even before the watcher exists. A separate
+# close-on-exec pipe preserves Popen's synchronous exec-error contract.
+_GATED_EXEC = r"""
+import errno, json, os, signal, sys
+gate, errors = int(sys.argv[1]), int(sys.argv[2])
+os.set_inheritable(errors, False)
+with os.fdopen(gate, "rb") as stream:
+    ready = stream.read()
+try:
+    arguments, variables = json.loads(ready.decode("ascii"))
+    argv = [arg.encode("latin-1") for arg in arguments]
+    environment = {key.encode("latin-1"): value.encode("latin-1")
+                   for key, value in variables.items()}
+except ValueError:
+    sys.exit(0)
+for name in ("SIGPIPE", "SIGXFZ", "SIGXFSZ"):
+    if hasattr(signal, name):
+        signal.signal(getattr(signal, name), signal.SIG_DFL)
+os.write(errors, b"exec\n")
+try:
+    if not argv[0]:
+        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), argv[0])
+    os.execvpe(argv[0], argv, environment)
+except OSError as exc:
+    with os.fdopen(errors, "w") as stream:
+        json.dump([exc.errno, exc.strerror], stream)
+    sys.exit(1)
+except BaseException:
+    os.write(errors, b"bootstrap\n")
+    sys.exit(1)
 """
 
 
@@ -347,37 +407,50 @@ class ChildSession:
         assert self.proc is not None
         return session_members(self.proc.pid)
 
-    def members(self) -> Tuple[bool, List[Tuple[int, str]]]:
-        """(alive, the members it could list). Without /proc, alive comes from
-        signal 0 to the child's group, which a zombie also answers, the list
-        is empty, and a process that left the group is not seen."""
+    def members(self) -> Tuple[Optional[bool], List[Tuple[int, str]]]:
+        """(alive, the members it could list), None for unknown membership.
+        Without /proc a signal-0 probe sees a group, but cannot distinguish
+        an unreaped exited leader alone from one with surviving members.
+        No stop signal is sent and no leader is reaped by this query."""
         assert self.proc is not None
         listed = self._listed()
         if listed is not None:
             return bool(listed), [(pid, command) for pid, _g, command in listed]
-        if self.lost:
-            # The child's pid is free, so signal 0 to it says nothing.
-            return False, []
-        self.proc.poll()
         if not hasattr(os, "killpg"):
             return self.proc.returncode is None, []
         try:
             os.killpg(self.proc.pid, 0)
         except ProcessLookupError:  # noqa: DROP001 -- no process group is not alive, as documented
             return False, []
-        except PermissionError:  # noqa: DROP001 -- a group it may not signal is alive, as documented
-            return True, []
+        except PermissionError:  # noqa: DROP001 -- the group exists, but an unreaped zombie alone can cause this answer too
+            pass
+        if self.lost:
+            return None, []
+        if self.held() and hasattr(os, "waitid") and self.exit_status() is not None:
+            return None, []
         return True, []
 
     def settled(self) -> Tuple[bool, List[Tuple[int, str]]]:
         """members(), re-read for up to _SETTLE_S while any remain, so a
-        background job that is exiting as the child exits is not a leftover."""
+        background job that is exiting as the child exits is not a leftover.
+        Unknown membership is resolved after settling by reaping the exited
+        leader and probing again: a group still present is unlisted, and is
+        reported rather than signalled because its id is no longer held."""
         deadline = time.monotonic() + _SETTLE_S
         alive, listed = self.members()
-        while alive and time.monotonic() < deadline:
+        while alive is not False and time.monotonic() < deadline:
             time.sleep(_POLL_S)
             alive, listed = self.members()
-        return alive, listed
+        if alive is None and not self.lost:
+            self.release()
+            alive, listed = self.members()
+            if alive is not False:
+                _LOG.warning(
+                    "group membership is unverified without /proc: a group remains "
+                    "after the exited leader was reaped; not ended because its id "
+                    "is no longer held"
+                )
+        return alive is not False, listed
 
     def signal(self, sig: int) -> None:
         """*sig* to the child's group, then to each other group a session
@@ -419,25 +492,27 @@ class ChildSession:
             if self.grace > 0:
                 self.signal(signal.SIGTERM)
                 deadline = time.monotonic() + self.grace
-                while self.members()[0] and time.monotonic() < deadline:
+                while self.members()[0] is not False and time.monotonic() < deadline:
                     time.sleep(_POLL_S)
         finally:
-            if self.members()[0]:
+            if self.members()[0] is not False:
                 self.kill()
 
     def release(self) -> None:
-        """Reap the child, after which no signal goes to its ids. Called last,
-        once the session has been ended or found empty, so it does not block."""
+        """Reap the child, after which no stop signal goes to its ids. Called
+        after cleanup, or for an exited leader to resolve unknown membership
+        in settled; the child has exited in both cases, so it does not block."""
         if self.proc is not None:
             self.proc.wait()
 
 
-def _ready(fd: int, *, for_write: bool) -> bool:
+def _ready(fd: int, *, for_write: bool, wait: float = _POLL_S) -> bool:
     if not _SELECTABLE:
         return True
-    if for_write:
-        return bool(select.select([], [fd], [], _POLL_S)[1])
-    return bool(select.select([fd], [], [], _POLL_S)[0])
+    poller = select.poll()
+    poller.register(fd, select.POLLOUT if for_write else select.POLLIN)
+    # poll has no FD_SETSIZE ceiling; round up so a short wait still waits.
+    return bool(poller.poll(int(math.ceil(wait * 1000))))
 
 
 class PipeReader:
@@ -497,16 +572,28 @@ class PipeReader:
             self._keep(chunk)
 
     def _drain(self) -> None:
-        """What the pipe holds now, read without waiting; end of file is set
-        when the last writer has closed it since the thread stopped."""
-        while _SELECTABLE and not self._eof.is_set():
-            if not select.select([self._fd], [], [], 0)[0]:
+        """Read at most one chunk and an EOF-probe byte after the thread stops.
+
+        A writer outside the session can keep the descriptor ready forever,
+        so readiness alone cannot bound the final read.
+        """
+        if _SELECTABLE and not self._eof.is_set():
+            if not _ready(self._fd, for_write=False, wait=0):
                 return
             chunk = os.read(self._fd, _CHUNK)
             if not chunk:
                 self._eof.set()
                 return
             self._keep(chunk)
+
+            if _ready(self._fd, for_write=False, wait=0):
+                # EOF is ready too: one byte distinguishes a closed writer
+                # from a held pipe without reopening an unbounded drain.
+                last = os.read(self._fd, 1)
+                if last:
+                    self._keep(last)
+                else:
+                    self._eof.set()
 
     def finish(self, wait: float) -> bytes:
         """The bytes kept, after up to *wait* seconds for end of file; a
@@ -647,6 +734,21 @@ def _watch(pid: int) -> "subprocess.Popen[bytes]":
     )
 
 
+def _control_pipe(stack: contextlib.ExitStack) -> Tuple[IO[bytes], IO[bytes]]:
+    """A close-on-exec pipe above stdio, closed by *stack* on every path."""
+    streams = []
+    read_fd, write_fd = os.pipe()
+    # Popen rewires descriptors 0-2 for stdio, including any pass_fds there.
+    # Register both originals before duplicating so a failed duplication leaks none.
+    with contextlib.ExitStack() as originals:
+        originals.callback(os.close, read_fd)
+        originals.callback(os.close, write_fd)
+        for descriptor, mode in ((read_fd, "rb"), (write_fd, "wb")):
+            safe_fd = fcntl.fcntl(descriptor, fcntl.F_DUPFD_CLOEXEC, 3)
+            streams.append(stack.enter_context(os.fdopen(safe_fd, mode)))
+    return streams[0], streams[1]
+
+
 def start_child(
     session: ChildSession,
     argv: Sequence[str],
@@ -660,27 +762,93 @@ def start_child(
     allowlisted environment (plus *credentials_for*'s credential names, read
     from *root*'s config), stdout a pipe, *stdin* and *stderr* as Popen takes
     them, in a session of its own. A stop signal while it starts is deferred
-    until session.proc is set. On POSIX a watcher process follows it, which
-    ends the session if this process dies without unwinding. The session is
+    until session.proc is set. On POSIX the child waits on a pipe before exec;
+    only after its watcher starts does the runner release it. Runner death
+    before that release closes the pipe and the child exits without exec.
+    Afterwards the watcher ends the session on runner death. The session is
     registered for a server's stop until supervised(session) ends. Whatever
     the spawn raises (FileNotFoundError, ChildEnvError) propagates; a watcher
     that cannot start is the OSError its spawn raises, with the child ended
-    by the caller's teardown."""
+    by the caller's teardown. EOF on the exec-error channel before the
+    about-to-exec marker, or a caught non-OSError at exec, raises RuntimeError,
+    rather than returning a bootstrap failure as the target's status; EOF after
+    the marker acknowledges exec (the header names its uncatchable-death gap)."""
     with _deferred_while_starting(session):
-        session.proc = subprocess.Popen(  # noqa: S603 — argv list, never a shell string
-            list(argv),
-            cwd=cwd,
-            stdin=stdin,
-            stdout=subprocess.PIPE,
-            stderr=stderr,
-            env=build_child_env(credentials_for=credentials_for, root=root),
-            # Its own session and group, so an end reaches what the child
-            # started and not just the child.
-            start_new_session=True,
-        )
-        _RUNNING[session.proc.pid] = session
-        if os.name == "posix":
-            session.watcher = _watch(session.proc.pid)
+        command = list(argv)
+        if not command:
+            raise IndexError("list index out of range")
+        if any(b"\0" in os.fsencode(arg) for arg in command):
+            raise ValueError("embedded null byte")
+        # ExitStack closes all runner copies on every failure, including a
+        # watcher spawn failure: EOF then releases the blocked bootstrap.
+        with contextlib.ExitStack() as stack:
+            inherited = ()  # type: Tuple[int, ...]
+            gate_writer = None  # type: Optional[IO[bytes]]
+            error_reader = None  # type: Optional[IO[bytes]]
+            if os.name == "posix":
+                gate_reader, gate_writer = _control_pipe(stack)
+                error_reader, error_writer = _control_pipe(stack)
+                gate_read, errors_write = gate_reader.fileno(), error_writer.fileno()
+                inherited = (gate_read, errors_write)
+                command = [
+                    sys.executable,
+                    "-I",
+                    "-S",
+                    "-c",
+                    _GATED_EXEC,
+                    str(gate_read),
+                    str(errors_write),
+                ]
+            environment = build_child_env(credentials_for=credentials_for, root=root)
+            try:
+                session.proc = subprocess.Popen(  # noqa: S603 — argv list, never a shell string
+                    command,
+                    cwd=cwd,
+                    stdin=stdin,
+                    stdout=subprocess.PIPE,
+                    stderr=stderr,
+                    env=environment,
+                    # Its own session and group, so an end reaches what the child
+                    # started and not just the child.
+                    start_new_session=True,
+                    pass_fds=inherited,
+                )
+            except OSError as exc:
+                if os.name == "posix" and exc.errno == errno.E2BIG:
+                    raise OSError(exc.errno, exc.strerror, os.fspath(argv[0])) from exc
+                raise
+            session.proc.args = list(argv)
+            _RUNNING[session.proc.pid] = session
+            if os.name == "posix":
+                gate_reader.close()
+                error_writer.close()
+                session.watcher = _watch(session.proc.pid)
+                assert gate_writer is not None and error_reader is not None
+                # The isolated bootstrap can have a different filesystem codec.
+                # Latin-1 wraps bytes losslessly; exec never re-encodes text.
+                try:
+                    gate_writer.write(
+                        json.dumps(
+                            [
+                                [os.fsencode(arg).decode("latin-1") for arg in argv],
+                                {
+                                    os.fsencode(key).decode("latin-1"): os.fsencode(
+                                        value
+                                    ).decode("latin-1")
+                                    for key, value in environment.items()
+                                },
+                            ]
+                        ).encode("ascii")
+                    )
+                    gate_writer.close()
+                except BrokenPipeError:
+                    raise RuntimeError("child bootstrap died before exec") from None
+                error = error_reader.read()
+                if not error.startswith(b"exec\n") or error[5:] == b"bootstrap\n":
+                    raise RuntimeError("child bootstrap died before exec")
+                if error[5:]:
+                    number, message = json.loads(error[5:])
+                    raise OSError(number, message, os.fspath(argv[0]))
     return session.proc
 
 
@@ -817,8 +985,10 @@ def run_bounded(
     keeping at most *max_output_bytes* of each stream; *timeout_source* and
     *output_source* name where the caller configures each limit, for the
     refusal. The child runs supervised (see supervised): the call waits on its
-    exit, sends SIGKILL to what it left in its session after a short settle,
-    then gives its pipes one _DRAIN_S window together; a process outside the
+    exit and, with /proc and os.waitid, sends SIGKILL to what it left in its
+    session after a short settle. Without either capability, leftovers may
+    be reported but left running because their session identity is no longer
+    held. It then gives its pipes one _DRAIN_S window together; a process outside the
     session still holding a pipe after that is named in a log warning, never
     signalled, and what it writes after the window is not read. ChildTimedOut,
     ChildOutputTooLarge, ChildReaped, ChildSignalIgnored, ValueError for a
@@ -861,11 +1031,16 @@ def run_bounded(
                 session.wait_exit(float("inf"))
             alive, leftovers = session.settled()
             if alive:
+                held = session.held()
                 session.kill()
                 _LOG.warning(
-                    "%s left %s running in its session; each was sent SIGKILL",
+                    "%s left %s running in its session; %s",
                     program,
                     _named(leftovers) or "processes /proc could not list",
+                    "each was sent SIGKILL"
+                    if held
+                    else "not ended because the leader was reaped"
+                    + ("" if leftovers else "; group membership is unverified"),
                 )
             drain_by = time.monotonic() + _DRAIN_S
             if writer is not None:

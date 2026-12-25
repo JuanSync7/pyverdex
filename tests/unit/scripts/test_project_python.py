@@ -16,6 +16,7 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests"))
 
 import config_loader  # noqa: E402
+import project_python  # noqa: E402
 from child_env import build_child_env, load_policy  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 from jobs.conflict_guard import job_closure  # noqa: E402
@@ -93,7 +94,7 @@ def test_current_tree_venv_wins_over_main_checkout(project):
     nested = tree / "nested"
     nested.mkdir()
     result = _run(nested, "script.py")
-    assert result.returncode == ExitCode.SUCCESS, result.stderr
+    assert result.returncode == ExitCode.OK, result.stderr
     assert result.stdout == "local\nscript.py\n"
 
 
@@ -102,7 +103,7 @@ def test_linked_tree_uses_main_checkout_venv(project):
     tree = _worktree(project)
     _python(root, "main")
     result = _run(tree, "script.py")
-    assert result.returncode == ExitCode.SUCCESS, result.stderr
+    assert result.returncode == ExitCode.OK, result.stderr
     assert result.stdout == "main\nscript.py\n"
 
 
@@ -127,7 +128,7 @@ def test_child_sees_only_allowlisted_variables(project, tmp_path):
         timeout=_TIMEOUT,
     )
 
-    assert result.returncode == ExitCode.SUCCESS, result.stderr
+    assert result.returncode == ExitCode.OK, result.stderr
     recorded_names = set(recorded_env.read_text(encoding="utf-8").splitlines())
     assert planted_name not in recorded_names
     assert len(recorded_names) > 0
@@ -148,6 +149,9 @@ def test_missing_venvs_refuse_with_both_paths_and_remedy(project):
     assert str(tree / ".venv/bin/python") in result.stderr
     assert str(root / ".venv/bin/python") in result.stderr
     assert "build" in result.stderr and ".venv" in result.stderr
+    # A refused commit shows this and nothing else, so it carries the command.
+    assert "python3 -m venv .venv" in result.stderr
+    assert "pip install -e '.[dev]'" in result.stderr
 
 
 @pytest.mark.parametrize("status", [0, 7, 130])
@@ -232,3 +236,68 @@ def test_launcher_and_transitive_script_imports_parse_on_python36():
         _ROOT / "scripts/exit_codes.py",
         *entries,
     } <= checked
+
+
+def test_a_repository_git_cannot_read_is_not_reported_as_no_work_tree(project):
+    root, _ = project
+    (root / ".git" / "config").write_text("[core\n\tbroken", encoding="utf-8")
+    result = _run(root, "script.py")
+    assert result.returncode == ExitCode.USAGE
+    assert "no work tree" not in result.stderr
+    assert "git failed in a repository" in result.stderr
+
+
+def test_a_directory_in_no_repository_is_still_no_work_tree(tmp_path):
+    # Compatibility test, green before and after: it holds the "no repository"
+    # message in place beside the failed-read test above, which is the one that
+    # discriminates.
+    bare = tmp_path / "plain"
+    bare.mkdir()
+    result = subprocess.run(
+        [sys.executable, str(_LAUNCHER), "script.py"],
+        cwd=bare,
+        env=build_child_env(extra={"GIT_CEILING_DIRECTORIES": str(tmp_path)}),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=_TIMEOUT,
+    )
+    assert result.returncode == ExitCode.USAGE
+    assert "no work tree" in result.stderr
+
+
+@pytest.mark.parametrize("stage", ["first-read", "fallback-read", "exec"])
+def test_git_and_exec_refusals_redact_urls(monkeypatch, capsys, stage):
+    source = "https://user:sample-token@example.invalid/template.git"
+
+    def git(*args):
+        if stage == "first-read" or args != ("rev-parse", "--show-toplevel"):
+            raise subprocess.CalledProcessError(128, ["git", source], stderr=source)
+        return "/project"
+
+    def failed_exec(*args, **kwargs):
+        raise OSError(source)
+
+    monkeypatch.setattr(project_python, "_git", git)
+    monkeypatch.setattr(project_python, "_repository_present", lambda exc: True)
+    monkeypatch.setattr(project_python, "_executable", lambda path: stage == "exec")
+    monkeypatch.setattr(project_python.os, "execve", failed_exec)
+    assert project_python.main(["script.py"]) == ExitCode.USAGE
+    stderr = capsys.readouterr().err
+    assert "sample-token" not in stderr
+    assert "<hidden: it holds an @>" in stderr
+
+
+@pytest.mark.parametrize("suffix", [b" ", b"\t", b"\n", b"\xff"])
+def test_git_metadata_preserves_filesystem_bytes(
+    project: tuple[Path, dict[str, str]], monkeypatch: pytest.MonkeyPatch, suffix: bytes
+) -> None:
+    import os
+
+    import project_python
+
+    root, _ = project
+    renamed = Path(os.fsdecode(os.fsencode(root) + suffix))
+    root.rename(renamed)
+    monkeypatch.chdir(renamed)
+    assert project_python._git("rev-parse", "--show-toplevel") == str(renamed)

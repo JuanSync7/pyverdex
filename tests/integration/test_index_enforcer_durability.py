@@ -7,6 +7,7 @@ summary: A crash mid-fill resumes via the checkpointer; already-filled gaps are 
 
 import importlib
 import json
+import resource
 import sys
 from pathlib import Path
 
@@ -15,10 +16,12 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT))
 
-from agents.index_enforcer import enforce  # noqa: E402
+from agents.index_enforcer import SummaryRefused, enforce  # noqa: E402
 from models import CallCapReached, RunNotApproved  # noqa: E402
 from runtimes import FileCheckpointer  # noqa: E402
 from scripts.tool_reports import ToolReportUnreadable  # noqa: E402
+
+import optional_deps  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
@@ -132,14 +135,10 @@ def test_unreadable_owner_report_fails(tmp_path, monkeypatch, execute, rc, out):
 
 
 def _deep_report():
-    """Build the shallowest nesting this parser refuses without changing its limit."""
-    text = "0"
-    while True:
-        text = "[" + text + "]"
-        try:
-            json.loads(text)
-        except RecursionError:
-            return text
+    """A report beyond the shared reader's limit on every interpreter."""
+    from scripts.config_loader import JSON_MAX_DEPTH
+
+    return "[" * (JSON_MAX_DEPTH + 1) + "0" + "]" * (JSON_MAX_DEPTH + 1)
 
 
 @pytest.mark.parametrize("execute", [False, True])
@@ -208,14 +207,9 @@ def test_real_absent_corpus_report_feeds_a_write_free_dry_run(
     (tmp_path / "config").mkdir()
     config = tmp_path / "config/project.json"
     config.write_text("{}")
-    report = enforce(root=str(tmp_path), fix_gaps=True)
-    assert report.owner_gaps == () and report.nodes == 0
-    assert calls[-1] == [
-        "scripts/accountability_report.py",
-        "--corpus",
-        str(corpus),
-        "--json",
-    ]
+    with pytest.raises(ToolReportUnreadable, match="unknown"):
+        enforce(root=str(tmp_path), fix_gaps=True)
+    assert not any(args[0] == "scripts/accountability_report.py" for args in calls)
     assert list(tmp_path.iterdir()) == [tmp_path / "config"]
     assert list(config.parent.iterdir()) == [config] and config.read_text() == "{}"
 
@@ -223,7 +217,7 @@ def test_real_absent_corpus_report_feeds_a_write_free_dry_run(
 @pytest.mark.parametrize("engine", ["inprocess", "langgraph"])
 def test_crash_mid_fill_resumes_without_refilling(engine, tmp_path, monkeypatch):
     if engine == "langgraph":
-        pytest.importorskip("langgraph")
+        optional_deps.importorskip("langgraph", extra="langgraph")
     _project(tmp_path, _corpus())
 
     calls = {"n": 0}
@@ -273,6 +267,50 @@ def test_crash_mid_fill_resumes_without_refilling(engine, tmp_path, monkeypatch)
     # the authored summary is never touched
     assert by_id["keep"]["summary"] == "AUTHORED"
     assert by_id["keep"]["summary_source"] == "authored"
+
+
+def test_a_saved_fill_is_not_resumed_under_another_root(tmp_path, monkeypatch):
+    """A caller's own checkpointer holds one snapshot per run key, whatever
+    the root: a crashed fill of one checkout was resumed by a request for
+    another, which then read and filled the first checkout's corpus. The
+    saved root is part of the request a resume continues; another root is
+    refused naming it, with the snapshot kept and no model call."""
+    import runtimes
+
+    one, two = tmp_path / "one", tmp_path / "two"
+    for root in (one, two):
+        root.mkdir()
+        _project(root, _corpus())
+    store = FileCheckpointer(str(tmp_path / "store"))
+    prompts = []
+
+    class Crashy:
+        name = "fake"
+
+        def run(self, prompt):
+            prompts.append(prompt)
+            raise RuntimeError("crash mid-fill")
+
+    monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: Crashy())
+    monkeypatch.setattr(_BRAIN + "._run", _fake_run)
+    asked = {
+        "execute": True,
+        "fix_gaps": True,
+        "run_key": "job",
+        "checkpointer": store,
+        "max_model_calls": 3,
+    }
+    with pytest.raises(RuntimeError, match="crash mid-fill"):
+        enforce(root=str(one), **asked)
+    kept = Path(store.where("job")).read_bytes()
+    before = list(prompts)
+
+    with pytest.raises(runtimes.ResumeRefused, match="root") as raised:
+        enforce(root=str(two), **asked)
+
+    assert str(one) in raised.value.parts[0] and str(two) in raised.value.parts[0]
+    assert prompts == before and Path(store.where("job")).read_bytes() == kept
+    assert json.loads((two / "wiki" / "corpus.json").read_text()) == _corpus()
 
 
 @pytest.fixture
@@ -614,8 +652,34 @@ def test_committing_twice_writes_the_same_bytes(tmp_path, counted):
     first = path.read_bytes()
     state = {"root": str(tmp_path), "corpus": json.loads(first)}
     served = frozenset({"internal"})
-    assert brain._commit(state, served) == {"gaps_filled": 0}
+    assert brain._commit(state, served, {}, set()) == {"gaps_filled": 0}
     assert path.read_bytes() == first
+
+
+def test_a_commit_cut_short_leaves_the_earlier_corpus_whole(tmp_path, counted):
+    """Reproduced before the fix: the commit opened the corpus for writing, so
+    one that ended part way left a cut-off file the resume could not read. A
+    file size limit, which stops the write as a full disk does, stands in."""
+    path = tmp_path / "wiki" / "corpus.json"
+    before = path.read_bytes()
+    brain = importlib.import_module(_BRAIN)
+    filled = json.loads(before)
+    for node in filled["nodes"][:3]:
+        node.update(summary="GEN", summary_source="generated")
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (100, hard))
+    try:
+        with pytest.raises(OSError):
+            brain._commit(
+                {"root": str(tmp_path), "corpus": filled},
+                frozenset({"internal"}),
+                {},
+                set(),
+            )
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+    assert path.read_bytes() == before
+    assert [entry.name for entry in path.parent.iterdir()] == ["corpus.json"]
 
 
 def test_a_resume_that_finds_no_corpus_at_commit_fails_and_keeps_its_snapshot(
@@ -666,3 +730,100 @@ def test_a_saved_run_resumed_with_other_flags_is_refused_and_kept(
     assert _snapshot(tmp_path).read_bytes() == snapshot
     assert (tmp_path / "wiki" / "corpus.json").read_bytes() == corpus
     assert len(prompts) == sent
+
+
+@pytest.mark.parametrize("engine", ["inprocess", "langgraph"])
+def test_unsaved_build_reaches_engine_refusal_through_public_entry(
+    tmp_path, monkeypatch, engine
+):
+    from runtimes import ResumeRefused
+
+    if engine == "langgraph":
+        optional_deps.importorskip("langgraph", extra="langgraph")
+    _project(tmp_path, _corpus())
+    cp = FileCheckpointer(str(tmp_path / "checkpoints"))
+    calls = []
+
+    def run(args):
+        calls.append(args[0])
+        return _fake_run(args)
+
+    def unsaveable_build(state):
+        run(["build"])
+        return {"bad_result": {1, 2}}
+
+    monkeypatch.setattr(_BRAIN + "._run", run)
+    monkeypatch.setattr(_BRAIN + "._build", unsaveable_build)
+    kwargs = {
+        "root": str(tmp_path),
+        "execute": True,
+        "fix_gaps": False,
+        "runtime": engine,
+        "checkpointer": cp,
+    }
+    with pytest.raises(TypeError):
+        enforce(**kwargs)
+    snapshot = cp.load("index_enforce")
+    # The public entry validates saved flags before handing control to the engine.
+    assert snapshot is not None and snapshot["state"]["execute"] is True
+    before = list(calls)
+    with pytest.raises(
+        ResumeRefused, match="finished.*inspect what the step wrote or spent"
+    ):
+        enforce(**kwargs)
+    assert calls == before
+
+
+def test_a_second_fill_is_refused_while_the_first_runs(tmp_path, monkeypatch):
+    """A second --execute read the first one's snapshot and paid for its fills
+    again. The first fill starts the second run here, so the two overlap."""
+    import runtimes
+
+    _project(tmp_path, _corpus())
+    calls, refusals = [], []
+
+    class Overlapping:
+        name = "fake"
+
+        def run(self, prompt):
+            calls.append(prompt)
+            if len(calls) == 1:
+                try:
+                    _fill(tmp_path, max_model_calls=3)
+                except runtimes.ResumeRefused as exc:
+                    refusals.append(exc.parts)
+            return "GEN"
+
+    monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: Overlapping())
+    monkeypatch.setattr(_BRAIN + "._run", _fake_run)
+    report = _fill(tmp_path, max_model_calls=3)
+    assert [parts[1] for parts in refusals] == [str(_snapshot(tmp_path))]
+    assert "another run" in refusals[0][0]
+    assert report.gaps_filled == 3 and len(calls) == 3
+    assert not _snapshot(tmp_path).exists()
+
+
+@pytest.mark.parametrize("reply", ["", "  \n\t "])
+def test_a_blank_reply_is_no_summary_and_resumes_at_its_gap(
+    tmp_path, monkeypatch, counted, reply
+):
+    """Stored as "generated", a blank summary hid the gap from
+    every report. The run stops instead, with the fills before it kept."""
+    prompts, _ = counted
+    answers = ["GEN", reply]
+
+    class Blank:
+        name = "fake"
+
+        def run(self, prompt):
+            prompts.append(prompt)
+            return answers.pop(0) if answers else "GEN"
+
+    monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: Blank())
+    with pytest.raises(SummaryRefused, match="docs/n2.md") as caught:
+        _fill(tmp_path, max_model_calls=3)
+    assert all(part.strip() for part in caught.value.parts)
+    assert "summary_source" not in _stored(tmp_path)["n2"]
+
+    assert _fill(tmp_path, max_model_calls=2).gaps_filled == 3
+    assert len(prompts) == 4 and _stored(tmp_path)["n2"]["summary"] == "GEN"

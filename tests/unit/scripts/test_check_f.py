@@ -2,7 +2,7 @@
 title: Unit — check_structure check_F (tool spec body contract and owner roll-up)
 kind: tests
 layer: n/a
-summary: check_F pinned. The owner half: config/project.json `accountability.default_owner` is read through scripts/config_loader.py's KEYS row (null, or a string that is one owner token never TBD or the word null in any case; null by default, and its refusal line puts that bound on the string, not on null) on every run, so a refused value is an error with no TBD document in the tree; a `kind: tool` or `agent` document whose frontmatter owner is `TBD` in any letter case inherits it, and with no default, or a refused one, is an error naming the document and the key; an owner outside the CONVENTIONS §12 grammar (a quoted or commented placeholder) is an error naming the document and the grammar; a written null (`null` in any letter case, or `~`) is an error the default does not cover, where an empty or missing owner stays a warning; build_corpus takes neither TBD nor a null spelling as a real owner; any other owner is never judged. The body half: a `kind: tool` spec's body is the seven sections CONVENTIONS §10 names, in that order; its `## Side effects` opens with the word that matches `tool_effect` (READ-ONLY / WRITES / MODEL-CALL); and its `## When to use` carries at least one `- NOT` bullet — the negative-scope line that says what the tool is not for and names the sibling that is. Seven specs complied by discipline (six carried the NOT line); this makes the discipline a rule so the eighth cannot quietly skip it. The tool spec owner file: `tool_spec.schema` names config/tool_spec/tool-spec.schema.json, whose `required`, `kind` const and `tool_effect` enum are the only owners of the spec contract; a spec is judged against it, a word it adds or drops moves the verdict, and an absent, unreadable or malformed file, or one whose `required` list drops `kind`, `public_api`, `tool_command` or `tool_effect`, is one error naming the key, once for many specs, with no built-in list behind it.
+summary: check_F pinned. The owner half: config/project.json `accountability.default_owner` is read through scripts/config_loader.py's KEYS row (null, or a string that is one owner token never TBD or the word null in any case; null by default, and its refusal line puts that bound on the string, not on null) on every run, so a refused value is an error with no TBD document in the tree; a `kind: tool` or `agent` document whose frontmatter owner is `TBD` in any letter case inherits it, and with no default, or a refused one, is an error naming the document and the key; an owner outside the CONVENTIONS §12 grammar (a quoted or commented placeholder) is an error naming the document and the grammar; a written null (`null` in any letter case, or `~`) is an error the default does not cover, where an empty or missing owner stays a warning; build_corpus takes neither TBD nor a null spelling as a real owner; any other owner is never judged. The body half: a `kind: tool` spec's body is the seven sections CONVENTIONS §10 names, in that order; its `## Side effects` opens with the word that matches `tool_effect` (READ-ONLY / WRITES / MODEL-CALL); and its `## When to use` carries at least one `- NOT` bullet — the negative-scope line that says what the tool is not for and names the sibling that is. Seven specs complied by discipline (six carried the NOT line); this makes the discipline a rule so the eighth cannot quietly skip it. The tool spec owner file: `tool_spec.schema` names config/tool_spec/tool-spec.schema.json, whose `required`, `kind` const and `tool_effect` enum are the only owners of the spec contract; a spec is judged against it, a word it adds or drops moves the verdict, and an absent, unreadable or malformed file, or one whose `required` list drops `kind`, `public_api`, `tool_command` or `tool_effect`, is one error naming the key, once for many specs, with no built-in list behind it. A tool spec's `tool_command` runs the `public_api` script in a supported shape: an interpreter named python, python3 or python3.N followed by the script path, the same interpreter with `-m` and the script's module, or the script path itself as the program. A command that only names the path in an argument, an `echo`, a `-c` string or a second script's arguments, or that does not split into words, is an error that lists the accepted shapes.
 """
 
 import sys
@@ -352,14 +352,13 @@ _AGENT_FM = (
 
 
 def _labelled(root, name, kind, owner="me"):
-    import os
 
     d = root / name
     d.mkdir(parents=True, exist_ok=True)
     slug = name.replace("/", "-")
     (d / "README.md").write_text(_AGENT_FM % (name, kind, slug + "-readme", owner))
-    (d / "AGENT.md").write_text(_AGENT_FM % (name, "rules", slug + "-rules", "me"))
-    os.symlink("AGENT.md", str(d / "CLAUDE.md"))
+    (d / "AGENTS.md").write_text(_AGENT_FM % (name, "rules", slug + "-rules", "me"))
+    (d / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
 
 
 def _agent_tree(root, manifest, agents_owner="TBD"):
@@ -667,3 +666,81 @@ def test_the_shipped_owner_file_names_itself_the_only_owner():
     assert "only owner" in effect["description"]
     assert effect["enum"] == _SPEC_EFFECTS
     assert sorted(schema["required"]) == sorted(_SPEC_REQUIRED)
+
+
+# --- tool_command: the script sits where the program runs, not anywhere in the text
+
+_COMMAND_LINE = "tool_command: python3 scripts/x.py"
+
+
+def _with_command(monkeypatch, command):
+    """Make the fixture's spec carry *command* as its tool_command, written
+    plain: the frontmatter reader keeps a quoted value's quotes."""
+    plain = _spec_text
+
+    def spec(effect, extra=""):
+        return plain(effect, extra).replace(_COMMAND_LINE, "tool_command: " + command)
+
+    monkeypatch.setattr(sys.modules[__name__], "_spec_text", spec)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "python3 scripts/x.py",
+        "python scripts/x.py --json",
+        "python3.11 ./scripts/x.py QUERY --corpus wiki/corpus.json",
+        "/usr/bin/python3 scripts/x.py",
+        "python3 -B scripts/x.py",
+        "python3 -m scripts.x --json",
+        "scripts/x.py --help",
+        "./scripts/x.py",
+    ],
+)
+def test_a_command_that_runs_the_script_in_a_supported_shape_passes(
+    _spec_tree, monkeypatch, command
+):
+    _with_command(monkeypatch, command)
+    assert _spec_tree("writes") == []
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "echo scripts/x.py",
+        "cat scripts/x.py",
+        "python3 scripts/y.py scripts/x.py",
+        "python3 scripts/y.py --config=scripts/x.py",
+        "python3 -c 'scripts/x.py'",
+        "python3 -m scripts.y scripts/x.py",
+        "python3 scripts/x.pyc",
+        "python3 xscripts/x.py",
+        "python3 scripts/x.py; rm -rf .",
+        "python3 'scripts/x.py",
+        "python3",
+        "make scripts/x.py",
+    ],
+)
+def test_a_command_that_only_mentions_the_script_is_an_error(
+    _spec_tree, monkeypatch, command
+):
+    _with_command(monkeypatch, command)
+    errs = _spec_tree("writes")
+    assert len(errs) == 1, errs
+    assert "tool_command" in errs[0] and "scripts/x.py" in errs[0], errs
+    assert "agents/tools/x.tool.md" in errs[0], errs
+    assert "accepted" in errs[0] and "python3 -m" in errs[0], errs
+
+
+@pytest.mark.parametrize("replacement", ["", "kind:\n"])
+def test_a_missing_tool_kind_is_reported_once(_spec_tree, monkeypatch, replacement):
+    original = _spec_text
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "_spec_text",
+        lambda effect, extra="": original(effect, extra).replace(
+            "kind: tool\n", replacement
+        ),
+    )
+    errs = _spec_tree("read-only")
+    assert errs == ["agents/tools/x.tool.md: tool spec missing 'kind'"]

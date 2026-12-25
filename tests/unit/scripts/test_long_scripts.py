@@ -80,3 +80,31 @@ def test_proposals_are_unlisted_keys_over_the_threshold_and_zero_records_is_not_
         cfg, dict(unmeasured, **{"make lint": _record("succeeded", 1)})
     )
     assert (mixed.verdict, mixed.judged, len(mixed.unjudged)) == ("none", 1, 3)
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_long_scripts_json_depth_boundary(tmp_path, monkeypatch, capsys, extra):
+    from exit_codes import ExitCode
+
+    cfg = _cfg()
+    monkeypatch.setattr(long_scripts.config_loader, "read", lambda *args: {})
+    monkeypatch.setattr(long_scripts, "load_launcher_config", lambda *args: cfg)
+    monkeypatch.setattr(long_scripts, "_unsafe", lambda *args: None)
+    path = tmp_path / cfg.durations_file
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pad = 0
+    for _ in range(launch.config_loader.JSON_MAX_DEPTH - 1 + extra):
+        pad = [pad]
+    path.write_text(json.dumps({"probe": _record("succeeded", 1), "pad": pad}))
+    status = long_scripts.main(["--root", str(tmp_path)])
+    err = capsys.readouterr().err
+    if extra:
+        assert status == ExitCode.USAGE
+        assert (
+            err
+            == "long_scripts: refused before judging: the durations file %s is unreadable or not JSON (RecursionError); delete it; scripts/launch.py writes a new one on its next run\n"
+            % cfg.durations_file
+        )
+    else:
+        assert status == ExitCode.OK
+        assert err == ""

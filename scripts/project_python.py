@@ -14,23 +14,46 @@ from typing import List, Optional
 
 # Running by path puts scripts/ on sys.path; mypy's configured path is src/ only.
 import config_loader  # type: ignore[import-not-found]
+import git_tree  # type: ignore[import-not-found]
 from child_env import ChildEnvError, build_child_env  # type: ignore[import-not-found]
 from exit_codes import ExitCode, finish, report  # type: ignore[import-not-found]
 
 __all__ = ["main"]
 
 _USAGE = "usage: python3 scripts/project_python.py SCRIPT [ARG ...]"
-_BUILD = "build .venv in the current work tree or main checkout, then run again"
+_BUILD = (
+    "build .venv in the current work tree or main checkout "
+    "(python3 -m venv .venv && .venv/bin/python -m pip install -e '.[dev]'), "
+    "then run again"
+)
 
 
 def _git(*args: str) -> str:
     """Read repository metadata from Git in the session's current directory."""
-    return subprocess.check_output(
+    raw = subprocess.check_output(
         ["git"] + list(args),
         env=build_child_env(),
         stderr=subprocess.PIPE,
-        universal_newlines=True,
-    ).strip()
+    )
+    return os.fsdecode(raw[:-1] if raw.endswith(b"\n") else raw)
+
+
+def _repository_present(exc: Exception) -> bool:
+    """True when git failed although a .git entry is at or above the directory:
+    a broken repository, not the wrong directory. Git being absent is not."""
+    if isinstance(exc, FileNotFoundError):
+        return False
+    return git_tree.inside_a_repository(os.getcwd())
+
+
+def _first_line(exc: Exception) -> str:
+    """The first line git wrote to stderr, else the exception's own text."""
+    text = os.fsdecode(getattr(exc, "stderr", None) or str(exc))
+    return (
+        config_loader.shown(text.strip().splitlines()[0], bare=True)
+        if text.strip()
+        else "no message"
+    )
 
 
 def _executable(path: str) -> bool:
@@ -50,12 +73,20 @@ def main(argv: Optional[List[str]] = None) -> ExitCode:
         )
     if args == ["--help"]:
         print(_USAGE)
-        return ExitCode.SUCCESS
+        return ExitCode.OK
 
     try:
         try:
             tree = _git("rev-parse", "--show-toplevel")
-        except (OSError, subprocess.CalledProcessError):
+        except (OSError, subprocess.CalledProcessError) as exc:
+            if _repository_present(exc):
+                return report(
+                    ExitCode.USAGE,
+                    "project_python: git failed in a repository (USAGE)",
+                    os.getcwd(),
+                    "read git's own message (%s), repair the repository, then run again"
+                    % _first_line(exc),
+                )
             return report(
                 ExitCode.USAGE,
                 "project_python: no work tree (USAGE)",
@@ -110,11 +141,11 @@ def main(argv: Optional[List[str]] = None) -> ExitCode:
         return report(
             ExitCode.USAGE,
             "project_python: cannot locate or start the project interpreter (USAGE)",
-            str(exc),
+            config_loader.shown(str(exc), bare=True),
             _BUILD,
         )
     # The exit gate requires an explicit ending; a successful exec never returns.
-    return ExitCode.SUCCESS  # type: ignore[unreachable]
+    return ExitCode.OK  # type: ignore[unreachable]
 
 
 if __name__ == "__main__":

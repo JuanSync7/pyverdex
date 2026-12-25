@@ -10,7 +10,7 @@ tags: []
 summary: Server / domain / services.
 id: src-backend-readme
 created: 2026-06-17
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -27,6 +27,7 @@ The worked exemplar of the conventions. Structure:
 | `contracts.py` | ABCs / Protocols (the cross-package interfaces) |
 | `example_feature/` | a sample feature package (rename me) |
 | `shared/` | domain-shared types/models |
+| `showcase/` | read model; Markdown sections end at top-level ATX headings or the first text line of setext headings after complete reference definitions, excluding tables and other nonparagraph blocks; definitions preserve paragraph boundaries; link scanning respects escaped image markers, and comment indexing plus joined edits avoid repeated whole-document work |
 | `util/` | generic, domain-agnostic helpers |
 
 Note how `example_feature/__init__.py` re-exports `do_thing` and

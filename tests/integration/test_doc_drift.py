@@ -36,6 +36,7 @@ import exit_code_table  # noqa: E402
 import review_docs  # noqa: E402
 import traceability  # noqa: E402
 from child_env import build_child_env  # noqa: E402
+from exit_codes import ExitCode  # noqa: E402
 from scripts.bounded_match import match_spans  # noqa: E402
 from test_e2e_coverage import EXEMPT_KEY  # noqa: E402
 
@@ -839,6 +840,38 @@ def layout_tree(text, heading):
     return names if fenced else None
 
 
+def taxonomy_findings(text, taxonomy, extra=()):
+    """Require every gate taxonomy name and allow declared project rows."""
+    heading = re.search(r"(?m)^## 2\. Directory taxonomy[ \t]*$", text)
+    if heading is None:
+        return ["CONVENTIONS.md: no section 2 directory taxonomy"]
+    section = re.split(r"(?m)^## ", text[heading.end() :], maxsplit=1)[0]
+    table = cs._pipe_table(section, ("Dir", "kind", "What goes in", "What does NOT"))
+    if table is None or not table[1]:
+        return ["CONVENTIONS.md: no non-empty directory taxonomy table in section 2"]
+    header, rows = table
+    names = set()
+    for row in rows:
+        cell = row[header.index("dir")]
+        path = re.fullmatch(r"`([^`/\\]+(?:/[^`/\\]+)*)`", cell)
+        if path is None or any(
+            part in (".", "..") for part in path.group(1).split("/")
+        ):
+            return ["CONVENTIONS.md: invalid directory taxonomy cell %r" % cell]
+        names.add(path.group(1).split("/", 1)[0])
+    expected = set(taxonomy)
+    table_only = names - expected - set(extra)
+    gate_only = expected - names
+    return (
+        [
+            "CONVENTIONS.md: taxonomy table and check_structure.TAXONOMY disagree: "
+            "table only %s; gate only %s" % (sorted(table_only), sorted(gate_only))
+        ]
+        if table_only or gate_only
+        else []
+    )
+
+
 def shipping_toplevel_dirs(root, manifest):
     """The top-level directories a reader of this tree meets: every taxonomy
     directory present, every `structure.extra_toplevel` name, and every
@@ -1130,14 +1163,25 @@ def exit_code_findings(guide, text, root, scripts):
 
 def _command_items(command):
     """(scripts, removed paths) one `_tasks`/`_migrations` command names: a
-    list command runs its `.py`; a string command is `rm` over the paths after
+    list command runs its `.py` and removes the paths each `--prune` names; a string command is `rm` over the paths after
     its flags (yaml folds a multi-line string, so whitespace splits it)."""
     if isinstance(command, dict):
         command = command.get("command")
     if isinstance(command, list):
-        scripts = [c for c in command if isinstance(c, str) and c.endswith(".py")]
+        # `--prune PATH` is how keep_edited_retired.py retires a path; the path
+        # is a removed path even when it ends in `.py`, never a script.
+        pruned = [
+            command[i + 1]
+            for i, c in enumerate(command[:-1])
+            if c == "--prune" and isinstance(command[i + 1], str)
+        ]
+        scripts = [
+            c
+            for c in command
+            if isinstance(c, str) and c.endswith(".py") and c not in pruned
+        ]
         if scripts:
-            return scripts, []
+            return scripts, pruned
     if isinstance(command, str):
         words = command.split()
         if words and words[0] == "rm":
@@ -3119,6 +3163,93 @@ def test_the_readme_layout_tree_lists_every_shipping_top_level_directory(
     assert not findings, "\n".join(findings)
 
 
+def test_the_conventions_taxonomy_matches_the_gate(markdown, manifest):
+    findings = taxonomy_findings(
+        markdown["CONVENTIONS.md"],
+        cs.TAXONOMY,
+        manifest["structure"]["extra_toplevel"],
+    )
+    assert not findings, "\n".join(findings)
+
+
+@pytest.mark.parametrize("taxonomy", [["src"], ["src", "missing"], []])
+def test_taxonomy_parity_reads_nested_rows_and_names_absent_from_disk(taxonomy):
+    text = (
+        "## 2. Directory taxonomy\n\n"
+        "| Dir | kind | What goes in | What does NOT |\n"
+        "|-----|------|--------------|---------------|\n"
+        "| `src/backend` | package | domain | UI |\n"
+        "| `src/frontend` | package | UI | domain |\n"
+        "\n## 3. Other table\n\n"
+        "| Dir | kind | What goes in | What does NOT |\n"
+        "|-----|------|--------------|---------------|\n"
+        "| `unrelated` | doc | other | code |\n"
+    )
+    findings = taxonomy_findings(text, taxonomy)
+    if taxonomy == ["src"]:
+        assert findings == []
+    else:
+        assert len(findings) == 1
+        assert "table only" in findings[0] and "gate only" in findings[0]
+        assert ("missing" if taxonomy else "src") in findings[0]
+
+
+@pytest.mark.parametrize(
+    "rows, extra, passes",
+    [
+        (["src", "project-data"], ["project-data"], True),
+        (["src", "project-data"], [], False),
+        (["project-data"], ["project-data"], False),
+        (["project-data"], ["project-data", "src"], False),
+        (["src"], ["project-data"], True),
+    ],
+    ids=["declared", "undeclared", "missing-member", "member-in-extra", "unused-extra"],
+)
+def test_taxonomy_parity_allows_declared_project_rows(rows, extra, passes):
+    text = (
+        "## 2. Directory taxonomy\n\n"
+        "| Dir | kind | What goes in | What does NOT |\n"
+        "|-----|------|--------------|---------------|\n"
+        + "".join("| `%s` | doc | project | template |\n" % name for name in rows)
+    )
+    findings = taxonomy_findings(text, ["src"], extra)
+    assert (not findings) == passes, findings
+
+
+@pytest.mark.parametrize(
+    "name", ["ProjectData", "2-data", "project.data", "project data", "project_data"]
+)
+def test_taxonomy_parity_accepts_declared_directory_spellings(name):
+    text = (
+        "## 2. Directory taxonomy\n\n"
+        "| Dir | kind | What goes in | What does NOT |\n"
+        "|-----|------|--------------|---------------|\n"
+        "| `src` | package | code | docs |\n"
+        "| `%s/nested` | doc | project | template |\n" % name
+    )
+    assert taxonomy_findings(text, ["src"], [name]) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "## 2. Directory taxonomy\n",
+        "## 3. Other\n",
+        "## 2. Directory taxonomy\n\n"
+        "| Dir | kind | What goes in | What does NOT |\n"
+        "|-----|------|--------------|---------------|\n",
+        "## 2. Directory taxonomy\n\n"
+        "| Dir | kind | What goes in | What does NOT |\n"
+        "|-----|------|--------------|---------------|\n"
+        "| unquoted | doc | prose | code |\n",
+    ],
+    ids=["no-section", "no-table", "wrong-section", "empty-table", "malformed-cell"],
+)
+def test_a_missing_taxonomy_table_cannot_pass(text):
+    assert taxonomy_findings(text, [])
+
+
 def test_every_guide_roster_row_names_its_audience(entry, markdown):
     roster = entry["roster"]
     assert roster in markdown, "%s does not exist" % roster
@@ -3215,6 +3346,14 @@ def test_dropping_a_waivers_row_reds_it_though_the_guide_names_it_elsewhere(
         assert len(findings) == 1 and waiver in findings[0], (waiver, findings)
 
 
+def test_the_openapi_guide_states_the_status_when_fastapi_is_absent(markdown):
+    text = markdown["docs/guides/deterministic-checks.md"]
+    section = text.split("### 3. OpenAPI drift", 1)[1].split("### 4.", 1)[0]
+    assert "exit 0" not in section
+    for status in (ExitCode.FAILED, ExitCode.NOTHING_JUDGED, ExitCode.CONFIG):
+        assert "%s (exit %d)" % (status.name, status.value) in section
+
+
 def test_the_limits_guide_names_every_gate_exit_code(entry, markdown):
     guide = entry["limits_guide"]
     assert guide in markdown, "%s does not exist" % guide
@@ -3295,18 +3434,18 @@ def test_exit_codes_follows_a_named_member_and_reads_no_code_from_an_unknown_nam
         head + "def main(flag):\n"
         "    code = report(ExitCode.USAGE, 'a', 'b', 'c')\n"
         "    if flag:\n        return code\n"
-        "    kind = ExitCode.FAILURE if flag is None else ExitCode.RED_RECORD\n"
+        "    kind = ExitCode.FAILED if flag is None else ExitCode.RED_RECORD\n"
         "    if flag == 0:\n        return report(kind, 'a', 'b', 'c')\n"
-        "    return ExitCode.SUCCESS\n"
+        "    return ExitCode.OK\n"
     )
-    assert exit_codes(script) == ({member("SUCCESS"), member("USAGE")}, False)
+    assert exit_codes(script) == ({member("OK"), member("USAGE")}, False)
     script.write_text(
         head + "def main(flag):\n"
         "    return report(\n"
-        "        ExitCode.FAILURE if flag else ExitCode.RED_RECORD, 'a', 'b', 'c'\n"
+        "        ExitCode.FAILED if flag else ExitCode.RED_RECORD, 'a', 'b', 'c'\n"
         "    )\n"
     )
-    assert exit_codes(script) == ({member("FAILURE"), member("RED_RECORD")}, False)
+    assert exit_codes(script) == ({member("FAILED"), member("RED_RECORD")}, False)
     script.write_text(head + "def main():\n    return UNKNOWN\n")
     assert exit_codes(script) == (set(), False)
     script.write_text(
@@ -3571,3 +3710,14 @@ def test_forbidden_match_then_backtrack_refuses_within_deadline(tmp_path: Path) 
             timeout=0.5,
         )
     assert time.monotonic() - started < 5
+
+
+def test_gate_interpreter_usage_stays_out_of_the_accepted_adr() -> None:
+    """The interpreter rule is usage guidance added after the accepted decision."""
+    adr = (_ROOT / "docs/adr/keel/K-0011-make-target-effect-labels.md").read_text(
+        encoding="utf-8"
+    )
+    decision = adr.split("## Decision\n", 1)[1].split("## Consequences\n", 1)[0]
+    assert "requires-python" not in decision
+    guide = (_ROOT / "docs/guides/dev-loops.md").read_text(encoding="utf-8")
+    assert "requires-python" in guide and "-I -S -c" in guide

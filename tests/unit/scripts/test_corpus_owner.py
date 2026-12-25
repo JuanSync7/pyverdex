@@ -2,7 +2,7 @@
 title: Unit — the corpus's owner resolution and the configured default owner
 kind: tests
 layer: n/a
-summary: build_corpus resolves each node's owner finest-wins then inherit, and fills config/project.json `accountability.default_owner`, read through scripts/config_loader.py, where and only where the resolution ends on a `TBD` (in any letter case) in frontmatter, a marker or a package README, recording `owner_source: default` and the place the TBD stands as `owner_origin`. A real owner anywhere on the chain beats the default; a package README that cannot be read stops the walk, so a module and its symbols that name no owner of their own have owner and owner_source null, unknown; a node that names no owner, or a null spelling, stays `none`; with the default null or no config file every TBD stays `none`; a refused default raises, and the job exits CONFIG. check_corpus accepts `default` and still refuses an unknown source, and the accountability report, which lists a row missing a field with that field missing and never tracebacks, counts the default as its own line, apart from the owned and the unowned, while `--json` still lists the unowned only; a corpus with no `nodes` list is refused by the report and by each bucket a library caller asks for.
+summary: build_corpus resolves each node's owner finest-wins then inherit, and fills config/project.json `accountability.default_owner`, read through scripts/config_loader.py, where and only where the resolution ends on a `TBD` (in any letter case) in frontmatter, a marker or a package README, recording `owner_source: default` and the place the TBD stands as `owner_origin`. A real owner anywhere on the chain beats the default; a package README that cannot be read stops the walk, so a module and its symbols that name no owner of their own have owner and owner_source null, unknown; a node that names no owner, or a null spelling, stays `none`; with the default null or no config file every TBD stays `none`; a refused default raises, and the job exits CONFIG. check_corpus accepts `default` and still refuses an unknown source, and the accountability report, which lists a row missing a field with that field missing and never tracebacks, counts the default as its own line, apart from the owned and the unowned, while `--json` still lists the unowned only; a corpus with no `nodes` list is refused by the report and by each bucket a library caller asks for. Listed unreadable sources refuse the build before publication, while the owner helpers retain unknown ownership.
 """
 
 import json
@@ -31,7 +31,7 @@ def test_absent_corpus_is_success_with_a_readable_json_report(
 ):
     path = tmp_path / "absent.json"
     args = ["--corpus", str(path)] + (["--json"] if as_json else [])
-    assert ar.main(args) == ExitCode.SUCCESS
+    assert ar.main(args) == ExitCode.OK
     captured = capsys.readouterr()
     if as_json:
         assert captured.out == "[]\n"
@@ -93,6 +93,38 @@ def _nodes(root):
 
 def _owner(node):
     return node["owner"], node["owner_source"], node["owner_origin"]
+
+
+@pytest.mark.parametrize("h1", ["# New scope", "New scope\n==="])
+def test_h1_ends_h2_parent_and_owner_scope(tmp_path, h1):
+    _write(
+        tmp_path,
+        "guide.md",
+        _fm("guide", "doc-owner")
+        + "## Earlier\n<!-- owner: section-owner -->\n\n### Inside\nBody.\n\n"
+        + h1
+        + "\n\n### Outside\nBody.\n",
+    )
+    nodes = _nodes(tmp_path)
+    assert nodes["guide#inside"]["parent"] == "guide#earlier"
+    assert nodes["guide#inside"]["owner"] == "section-owner"
+    assert nodes["guide#outside"]["parent"] == "guide"
+    assert _owner(nodes["guide#outside"]) == ("doc-owner", "inherited", "guide.md")
+
+
+@pytest.mark.parametrize("h1", ["# New scope", "New scope\n==="])
+def test_body_rule_does_not_hide_h1_scope_boundary(tmp_path, h1):
+    _write(
+        tmp_path,
+        "guide.md",
+        _fm("guide", "doc-owner")
+        + "---\n## Earlier\n<!-- owner: section-owner -->\n\n"
+        + h1
+        + "\n---\n\n### Outside\nBody.\n",
+    )
+    nodes = _nodes(tmp_path)
+    assert nodes["guide#outside"]["parent"] == "guide"
+    assert _owner(nodes["guide#outside"]) == ("doc-owner", "inherited", "guide.md")
 
 
 @pytest.fixture(autouse=True)
@@ -379,19 +411,25 @@ _UNDECODABLE = b"---\ntitle: P\nowner: zed\n\xff---\n"
 def test_an_unreadable_readme_stops_the_owner_walk_at_unknown(tmp_path):
     """An unreadable README.md may name any owner, so nothing below it
     inherits the owner above it: the module and its symbols have owner and
-    owner_source null, and the accountability report counts them unknown."""
+    owner_source null, and the accountability report counts them unknown.
+    The build also refuses the listed unreadable source before publication."""
     root = _tree(tmp_path)
     _write(root, "src/README.md", _readme("src-readme", "alice", "public"))
     (root / "src" / "pkg").mkdir()
     (root / "src" / "pkg" / "README.md").write_bytes(_UNDECODABLE)
     _write(root, "src/pkg/m.py", _module())
-    corpus = bc.build_corpus(str(root))
-    nodes = {n["node_id"]: n for n in corpus["nodes"]}
+    with pytest.raises(config_loader.ConfigUnreadable, match="src/pkg/README.md"):
+        bc.build_corpus(str(root))
+    found = []
+    bc._module_and_symbols(
+        str(root / "src/pkg/m.py"), str(root), {}, found, bc._default_owner(str(root))
+    )
+    corpus = {"nodes": found}
+    nodes = {n["node_id"]: n for n in found}
     for node_id in ("src/pkg/m-py", "src/pkg/m-py::f", "src/pkg/m-py::g"):
         assert _owner(nodes[node_id]) == _UNKNOWN, (node_id, _owner(nodes[node_id]))
     blind = {n["node_id"] for n in ar.unknown(corpus)}
     assert {"src/pkg/m-py", "src/pkg/m-py::f", "src/pkg/m-py::g"} <= blind, blind
-    assert nodes["src-readme"]["owner"] == "alice"
 
 
 def test_an_unreadable_readme_above_a_tbd_readme_leaves_the_owner_unknown(tmp_path):
@@ -402,7 +440,13 @@ def test_an_unreadable_readme_above_a_tbd_readme_leaves_the_owner_unknown(tmp_pa
     (root / "src" / "README.md").write_bytes(_UNDECODABLE)
     _write(root, "src/pkg/README.md", _readme("pkg-readme", "TBD", None))
     _write(root, "src/pkg/m.py", _module(symbol_marker="TBD"))
-    nodes = _nodes(root)
+    with pytest.raises(config_loader.ConfigUnreadable, match="src/README.md"):
+        _nodes(root)
+    found = []
+    bc._module_and_symbols(
+        str(root / "src/pkg/m.py"), str(root), {}, found, bc._default_owner(str(root))
+    )
+    nodes = {n["node_id"]: n for n in found}
     assert _owner(nodes["src/pkg/m-py"]) == _UNKNOWN
     assert _owner(nodes["src/pkg/m-py::f"]) == _UNKNOWN
 
@@ -433,7 +477,13 @@ def test_a_module_s_own_owner_stands_under_an_unreadable_readme(tmp_path):
     (root / "src" / "pkg").mkdir(parents=True)
     (root / "src" / "pkg" / "README.md").write_bytes(_UNDECODABLE)
     _write(root, "src/pkg/m.py", _module("bob", symbol_marker="carol"))
-    nodes = _nodes(root)
+    with pytest.raises(config_loader.ConfigUnreadable, match="src/pkg/README.md"):
+        _nodes(root)
+    found = []
+    bc._module_and_symbols(
+        str(root / "src/pkg/m.py"), str(root), {}, found, bc._default_owner(str(root))
+    )
+    nodes = {n["node_id"]: n for n in found}
     assert _owner(nodes["src/pkg/m-py"]) == ("bob", "frontmatter", "src/pkg/m.py")
     assert _owner(nodes["src/pkg/m-py::g"])[:2] == ("bob", "inherited")
     assert _owner(nodes["src/pkg/m-py::f"])[:2] == ("carol", "marker")
@@ -534,7 +584,7 @@ def test_the_report_prints_one_line_each_for_unowned_default_and_owned(
     root = _tree(tmp_path)
     out = tmp_path / "corpus.json"
     out.write_text(json.dumps(_report_corpus(root)))
-    assert ar.main(["--corpus", str(out)]) == ExitCode.SUCCESS
+    assert ar.main(["--corpus", str(out)]) == ExitCode.OK
     text = capsys.readouterr().out
     assert "accountability: 1 of 4 nodes have no resolved owner" in text
     assert (
@@ -551,7 +601,7 @@ def test_the_json_report_still_lists_the_unowned_only(tmp_path, capsys):
     root = _tree(tmp_path)
     out = tmp_path / "corpus.json"
     out.write_text(json.dumps(_report_corpus(root)))
-    assert ar.main(["--corpus", str(out), "--json"]) == ExitCode.SUCCESS
+    assert ar.main(["--corpus", str(out), "--json"]) == ExitCode.OK
     listed = json.loads(capsys.readouterr().out)
     assert [n["node_id"] for n in listed] == ["f"]
 
@@ -581,7 +631,7 @@ def test_the_report_prints_the_unknown_apart_and_never_counts_it_owned(
 ):
     out = tmp_path / "corpus.json"
     out.write_text(json.dumps(_with_unknown(_report_corpus(_tree(tmp_path)))))
-    assert ar.main(["--corpus", str(out)]) == ExitCode.SUCCESS
+    assert ar.main(["--corpus", str(out)]) == ExitCode.OK
     text = capsys.readouterr().out
     assert "accountability: 1 of 8 nodes have no resolved owner" in text
     assert "accountability: 4 of 8 nodes name no owner source" in text
@@ -645,7 +695,7 @@ def test_a_row_missing_its_kind_and_path_is_listed_with_them_missing(tmp_path, c
     row is still listed, the missing field reads as missing, and the report
     keeps its documented exit 0."""
     code, text = _report(tmp_path, capsys, {"nodes": [{"node_id": "x", "owner": "a"}]})
-    assert code == ExitCode.SUCCESS
+    assert code == ExitCode.OK
     assert "accountability: 1 of 1 nodes name no owner source" in text
     assert "  %-9s x  (%s)" % (ar.MISSING, ar.MISSING) in text, text
 
@@ -666,7 +716,7 @@ def test_rows_missing_the_fields_each_bucket_reads_are_listed(tmp_path, capsys):
         ]
     }
     code, text = _report(tmp_path, capsys, corpus)
-    assert code == ExitCode.SUCCESS
+    assert code == ExitCode.OK
     assert "accountability: 2 of 5 nodes have no resolved owner" in text
     assert "  %-9s %s  (%s)" % (ar.MISSING, ar.MISSING, ar.MISSING) in text, text
     assert "from 2 TBD:" in text and "  %s\n" % ar.MISSING in text, text
@@ -697,7 +747,7 @@ def test_the_json_report_shows_a_missing_field_as_null(tmp_path, capsys):
     code, out = _report(
         tmp_path, capsys, {"nodes": [{"owner_source": "none", "kind": "doc"}]}, "--json"
     )
-    assert code == ExitCode.SUCCESS
+    assert code == ExitCode.OK
     assert json.loads(out) == [{"kind": "doc", "node_id": None, "path": None}]
 
 
@@ -787,3 +837,25 @@ def test_a_library_caller_s_corpus_without_a_nodes_list_is_refused(bucket, corpu
     an empty bucket that reads as every node owned."""
     with pytest.raises(ValueError, match=why):
         getattr(ar, bucket)(corpus)
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_accountability_json_depth_boundary(tmp_path, capsys, extra):
+    depth = config_loader.JSON_MAX_DEPTH + extra
+    text = '{"nodes":[],"pad":' + "[" * (depth - 1) + "0" + "]" * (depth - 1) + "}"
+    path = tmp_path / "corpus.json"
+    path.write_text(text)
+    if extra:
+        with pytest.raises(ValueError) as caught:
+            ar._read_corpus(str(path))
+        assert str(caught.value) == "it is not JSON (JSON nesting exceeds keel's limit)"
+        assert ar.main(["--corpus", str(path)]) == ExitCode.USAGE
+        output = capsys.readouterr()
+        assert output.out == ""
+        assert (
+            output.err
+            == "accountability: the corpus has no `nodes` list to count, since it is not JSON (JSON nesting exceeds keel's limit): %s; rebuild it with scripts/jobs/build_corpus.py (`make site-data`), or pass --corpus a file build_corpus wrote\n"
+            % path
+        )
+    else:
+        assert ar._read_corpus(str(path)) == json.loads(text)

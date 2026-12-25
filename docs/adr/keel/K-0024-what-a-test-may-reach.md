@@ -9,7 +9,7 @@ tags: [adr, tests, isolation, scratch, guard]
 summary: "A test's rule for the network, writes and stores is a row of config/project.json tests.isolation.tiers, picked by the test's closest tier marker, and tests/isolation_guard.py, which tests/conftest.py installs as a Python audit hook, fails a test that reaches past it, even when the test caught the error. A reach a test needs is a per-test exemption with a reason, and an unused one is red. Test scratch lives in a per-user memory directory, tests.memory_scratch_root, when the host can hold it, else under tests.scratch_root, never the system temporary directory or the checkout. Defence-in-depth, not a sandbox: a child process is not audited."
 id: docs-adr-0024-what-a-test-may-reach
 created: 2026-10-18
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -23,7 +23,7 @@ sandbox, and says so.
 
 ## Context
 
-`tests/AGENT.md` said that a unit test touches no network, disk or process,
+`tests/AGENTS.md` said that a unit test touches no network, disk or process,
 and nothing in the suite refused one that did. A unit test that reaches a live
 database changes it, and nothing stops it. keel ships its `tests/` scaffolding into every generated project,
 so a guard keel lacks, every generated project lacks too.
@@ -102,7 +102,22 @@ under its own `tmp_path`, so the suite ships with no exemption.
      inherits its caller's root, and keeps the checkout outside it: of the
      roots and the checkout, the deepest that holds a path decides.
    - `pyproject.toml` keeps a failed test's directory and removes a passed
-     one's.
+     one's. Failed directories stay on the root the session ran under, in
+     memory too, for at most `tmp_path_retention_count` sessions, which is 3.
+     They are evidence for the person who reads the failure, not scratch the
+     run still needs. The count is not lower in memory, because checkouts of
+     one project share the root, and a neighbour's session would then remove a
+     failure before anyone read it. They are not moved to disk, because the
+     paths in the failure output would stop resolving. They cannot starve a
+     session: what they hold is subtracted from the free space the floor is
+     read against, so the next session takes the disk root, and its `scratch:`
+     line then names the memory directory to remove.
+   - Only the test suite chooses a tier. Every other temporary directory a
+     script makes goes through `tempfile`, so it follows the caller's
+     `TMPDIR`, and holds no installed dependencies. The release
+     canary's `canary.scratch_root` stays on disk: it holds whole rendered
+     projects with their installed dependencies, which would take the memory
+     the test sessions inside those projects choose for themselves.
    - `child_env.names` carries `KEEL_TEST_SCRATCH`, so a nested pytest keeps
      its caller's root.
 

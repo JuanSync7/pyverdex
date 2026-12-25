@@ -2,7 +2,7 @@
 title: Unit — apply_refactor (edit application and its default gate)
 kind: tests
 layer: n/a
-summary: apply_one applies a search/replace only when the target text occurs EXACTLY once, so a refactor edit is unambiguous — zero or multiple matches raise before anything is written. plan_edits refuses, before any write and so in a dry run too, an edit to a path the root's config/project.json `agents` block protects (a protected path covers everything under it, a protected name or glob covers each file name it matches anywhere, an editable name carves a README.md back out), judged on the path as written and on its realpath, case-folded, so a symlink, a directory link, a case variant, a new file and a full `content` replacement are refused alike; git's own state, a nested .gitignore, .gitattributes, the secret scanner's own ignore file and config, the frontend tests and configs the default stack ships, a root conftest.py, the .jinja twins of .gitignore and .copier-answers.yml and make check-openapi's checker are each refused; every template twin of a protected file is itself protected, derived from git's own list, with a fault-injection twin; a file git does not track (.venv, node_modules, an untracked source file, git's state even with its entry removed) and a root outside a git work tree are refused before any write; `src/m.py` and `./src/m.py` compose as one file; an absolute path, a `..` part and a hard-linked file are refused outright; removing an entry from the config lets that edit apply, so the config and not a literal drives the refusal; and an unusable policy (no file, no block, an empty map, a blank reason, a `..` key, a map that leaves config/project.json uncovered) is a config fault the CLI returns as ExitCode.CONFIG. The default gate is scripts/run_make_target.py, so a refused gate (a target labelled wider than a gate may run) and a gate that changed the tree are both red and roll the edit back, and so is a gate that raises any exception. The gate is the caller's: a spec that names a gate, or holds any key outside its closed vocabulary, is refused before any write, an empty gate is refused rather than defaulted, and the CLI's --gate defaults to verify; repeated --allow binds a run to those files, so an edit to any other is refused and an empty binding refuses every edit. Restore write failures raise RollbackError naming every unrestored file after trying the others; the CLI reports ExitCode.FAILURE in text and JSON, including when the gate raised, and a later failed restore preserves earlier restorations.
+summary: apply_one applies a search/replace only when the target text occurs EXACTLY once, so a refactor edit is unambiguous — zero or multiple matches raise before anything is written. plan_edits refuses, before any write and so in a dry run too, an edit to a path the root's config/project.json `agents` block protects (a protected path covers everything under it, a protected name or glob covers each file name it matches anywhere, an editable name carves a README.md back out), judged on the path as written and on its realpath, case-folded, so a symlink, a directory link, a case variant, a new file and a full `content` replacement are refused alike; git's own state, a nested .gitignore, .gitattributes, the secret scanner's own ignore file and config, the frontend tests and configs the default stack ships, a root conftest.py, the .jinja twins of .gitignore and .copier-answers.yml and make check-openapi's checker are each refused; every template twin of a protected file is itself protected, derived from git's own list, with a fault-injection twin; a file git does not track (.venv, node_modules, an untracked source file, git's state even with its entry removed) and a root outside a git work tree are refused before any write; `src/m.py` and `./src/m.py` compose as one file; an absolute path, a `..` part and a hard-linked file are refused outright; removing an entry from the config lets that edit apply, so the config and not a literal drives the refusal; and an unusable policy (no file, no block, an empty map, a blank reason, a `..` key, a map that leaves config/project.json uncovered) is a config fault the CLI returns as ExitCode.CONFIG. The default gate is scripts/run_make_target.py, so a refused gate (a target labelled wider than a gate may run) and a gate that changed the tree are both red and roll the edit back, and so is a gate that raises any exception. The gate is the caller's: a spec that names a gate, or holds any key outside its closed vocabulary, is refused before any write, an empty gate is refused rather than defaulted, and the CLI's --gate defaults to verify; repeated --allow binds a run to those files, so an edit to any other is refused and an empty binding refuses every edit. Restore write failures raise RollbackError naming every unrestored file after trying the others; the CLI reports ExitCode.FAILED in text and JSON, including when the gate raised, and a later failed restore preserves earlier restorations.
 """
 
 import json
@@ -25,6 +25,92 @@ from exit_codes import ExitCode  # noqa: E402
 import hermetic_git  # noqa: E402
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize(
+    "flags, message",
+    [
+        (["--timeout", "0"], "--timeout"),
+        (["--root", "missing"], "root"),
+        (["--discard-journal"], "confirmation"),
+        (["--yes"], "confirmation"),
+        (["--timeout", "abc"], "--timeout"),
+        (["--recover", "--dry-run"], "--dry-run"),
+        (["--unknown"], "--unknown"),
+        (["--root"], "--root"),
+    ],
+)
+def test_early_usage_refusals_emit_json_with_applied_false(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    flags: list[str],
+    message: str,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert ar.main(["--json", *flags]) == ExitCode.USAGE
+    output = capsys.readouterr()
+    result = json.loads(output.out)
+    assert message in result["error"]
+    assert result["recovered"] == []
+    assert result["applied"] is False
+    assert output.err
+
+
+def test_early_usage_refusal_does_not_inherit_an_outer_tree_verdict(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    token = ar._REFUSAL_STATE.set(ar._RefusalState(settled=True))
+    try:
+        assert (
+            ar.main(["--root", str(tmp_path), "--timeout", "0", "--json"])
+            == ExitCode.USAGE
+        )
+        assert json.loads(capsys.readouterr().out)["applied"] is False
+        assert ar._REFUSAL_STATE.get().settled is True
+    finally:
+        ar._REFUSAL_STATE.reset(token)
+
+
+def test_json_flag_abbreviations_are_refused(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert ar.main(["--js", "--bogus"]) == ExitCode.USAGE
+    output = capsys.readouterr()
+    assert not output.out
+    assert "--js" in output.err
+
+
+def test_json_flag_with_a_value_emits_a_usage_refusal(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert ar.main(["--json=1"]) == ExitCode.USAGE
+    output = capsys.readouterr()
+    result = json.loads(output.out)
+    assert "--json" in result["error"]
+    assert result["applied"] is False
+    assert result["recovered"] == []
+
+
+@pytest.mark.parametrize("module", ["child_env", "spawn_env"])
+def test_json_child_environment_refusal_emits_the_object(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    module: str,
+) -> None:
+    def refused(*args: object, **kwargs: object) -> None:
+        raise getattr(ar.run_make_target, module).ChildEnvError(
+            "child_env.names: refused"
+        )
+
+    monkeypatch.setattr(ar, "_run", refused)
+    assert ar.main(["--root", str(tmp_path), "--json"]) == ExitCode.CONFIG
+    output = capsys.readouterr()
+    result = json.loads(output.out)
+    assert result["error"] == "child_env.names: refused"
+    assert result["recovered"] == []
+    assert output.err
 
 
 @pytest.fixture(autouse=True)
@@ -63,6 +149,21 @@ def test_apply_one_raises_when_not_present():
 def test_apply_one_raises_on_ambiguous_match():
     with pytest.raises(ar.RefactorError):
         ar.apply_one("pass\npass\n", "pass", "return")
+
+
+@pytest.mark.parametrize("text", ["", "a = 1\n"])
+def test_apply_one_refuses_an_empty_anchor(text):
+    """An empty string is found once in an empty file, so it read as unique."""
+    with pytest.raises(ar.RefactorError, match="empty"):
+        ar.apply_one(text, "", "x = 1\n")
+
+
+@pytest.mark.parametrize(
+    "text, find", [("aaa", "aa"), ("--\n--\n--\n", "--\n--\n"), ("abababa", "aba")]
+)
+def test_apply_one_counts_matches_that_overlap(text, find):
+    with pytest.raises(ar.RefactorError, match="ambiguous"):
+        ar.apply_one(text, find, "x")
 
 
 def test_apply_one_preserves_the_rest_of_the_text():
@@ -259,7 +360,7 @@ def test_cli_restore_write_failure_reports_failure(
     attempted = _fail_restore_writes(monkeypatch, [f], gate_raises=gate_raises)
     argv = ["--spec", str(spec_file), "--root", str(tmp_path)]
     code = ar.main(argv + (["--json"] if json_output else []))
-    assert code is ExitCode.FAILURE
+    assert code is ExitCode.FAILED
     captured = capsys.readouterr()
     assert "RollbackError" in captured.err and "m.py" in captured.err
     assert "restore write denied" in captured.err
@@ -268,7 +369,9 @@ def test_cli_restore_write_failure_reports_failure(
     assert "nothing was changed" not in captured.err
     assert attempted == [str(f)]
     if json_output:
-        error = json.loads(captured.out)["error"]
+        result = json.loads(captured.out)
+        assert "applied" not in result
+        error = result["error"]
         assert "RollbackError" in error and "m.py" in error
 
 
@@ -391,13 +494,13 @@ def _case_adr(root):
 
 
 def _case_agent_md(root):
-    _plant(root, "AGENT.md")
-    return _edit("AGENT.md"), "agents.protected_names.AGENT.md"
+    _plant(root, "AGENTS.md")
+    return _edit("AGENTS.md"), "agents.protected_names.AGENTS.md"
 
 
 def _case_claude_symlink(root):
-    _plant(root, "AGENT.md")
-    os.symlink("AGENT.md", str(root / "CLAUDE.md"))
+    _plant(root, "AGENTS.md")
+    os.symlink("AGENTS.md", str(root / "CLAUDE.md"))
     return _edit("CLAUDE.md"), "agents.protected_names.CLAUDE.md"
 
 
@@ -814,7 +917,7 @@ _UNUSABLE = {
         "agents.protected_paths",
     ),
     "blank-reason": (
-        _broken(lambda a: a["protected_names"].update({"AGENT.md": " "})),
+        _broken(lambda a: a["protected_names"].update({"AGENTS.md": " "})),
         "agents.protected_names",
     ),
     "parent-part-key": (
@@ -1194,10 +1297,21 @@ def test_failed_commit_fsync_and_restore_recover_originals(tmp_path, monkeypatch
     assert not journal.exists()
 
 
+def _child_policy(root, *names):
+    """Give the project at *root* the template's child_env block, which a gate
+    child's environment is built from, with *names* added."""
+    config = root / "config" / "project.json"
+    policy = ar.config_loader.read(str(_ROOT))["child_env"]
+    policy["names"] = sorted([*policy["names"], *names])
+    manifest = json.loads(config.read_text(encoding="utf-8"))
+    config.write_text(json.dumps({**manifest, "child_env": policy}), encoding="utf-8")
+
+
 def test_gate_never_starts_when_process_group_save_fails(tmp_path, monkeypatch):
     import time
 
     _spec(tmp_path)
+    _child_policy(tmp_path)
     marker = tmp_path / "gate-started"
     saves = []
 
@@ -1219,6 +1333,51 @@ def test_gate_never_starts_when_process_group_save_fails(tmp_path, monkeypatch):
         )
     assert len(saves) == 1 and saves[0] > 0
     assert not marker.exists(), "gate ran before its process group was durable"
+
+
+def test_the_gate_runs_on_the_one_make_runner(tmp_path, monkeypatch):
+    """The gate held a copy of run_make_target's runner, so a fix to one left
+    the other as it was."""
+    journal: dict = {"state": "applied"}
+    seen = []
+
+    def runner(cmd, cwd, timeout, grace, *, before_exec):
+        before_exec(4242)
+        seen.append((list(cmd), cwd, timeout, grace))
+        return 7, "ran"
+
+    monkeypatch.setattr(ar.run_make_target, "_default_runner", runner)
+    _spec(tmp_path)
+    _journal(tmp_path).parent.mkdir()
+    got = ar._gate_process(
+        ["make", "x"], str(tmp_path), 10, path=_journal(tmp_path), journal=journal
+    )
+    assert got == (7, "ran")
+    grace = ar.run_make_target.gate_limits(ar.config_loader.read(str(tmp_path)), 10)[1]
+    assert seen == [(["make", "x"], str(tmp_path), 10, grace)]
+    assert json.loads(_journal(tmp_path).read_bytes())["gate_pgid"] == 4242
+
+
+def test_the_gate_gets_the_edited_projects_child_environment(tmp_path, monkeypatch):
+    """The copied runner built make's environment from this checkout's
+    child_env policy, whatever project --root named."""
+    _spec(tmp_path)
+    _journal(tmp_path).parent.mkdir()
+    _child_policy(tmp_path, "ONLY_THAT_PROJECT")
+    monkeypatch.setenv("ONLY_THAT_PROJECT", "named there")
+    code, output = ar._gate_process(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            "import os; print(os.environ.get('ONLY_THAT_PROJECT'))",
+        ],
+        str(tmp_path),
+        60,
+        path=_journal(tmp_path),
+        journal={"state": "applied"},
+    )
+    assert (code, output) == (0, "named there\n")
 
 
 def test_replay_removes_orphan_temp(tmp_path, monkeypatch):
@@ -1247,7 +1406,7 @@ def test_second_run_cannot_take_the_lock(tmp_path, capsys):
     with open(str(journal) + ".lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         code = ar.main(["--root", str(tmp_path), "--spec", str(specfile), "--json"])
-    assert code is ExitCode.FAILURE
+    assert code is ExitCode.FAILED
     captured = capsys.readouterr()
     assert "lock" in captured.err
     assert json.loads(captured.out)["lock_busy"] is True
@@ -1262,7 +1421,7 @@ def test_dry_run_creates_no_lock_or_dir(tmp_path, capsys):
         ar.main(
             ["--root", str(tmp_path), "--spec", str(specfile), "--dry-run", "--json"]
         )
-        is ExitCode.SUCCESS
+        is ExitCode.OK
     )
     result = json.loads(capsys.readouterr().out)
     assert result["pending_recovery"] is False
@@ -1312,7 +1471,7 @@ def test_journal_conflict_preserves_evidence(tmp_path, monkeypatch, capsys, faul
     specfile.write_text(json.dumps(spec))
     assert (
         ar.main(["--root", str(tmp_path), "--spec", str(specfile), "--json"])
-        is ExitCode.FAILURE
+        is ExitCode.FAILED
     )
     result = json.loads(capsys.readouterr().out)
     assert result["journal_conflict"] is True
@@ -1367,7 +1526,7 @@ def test_dry_run_pending_journal_reads_no_spec_and_changes_nothing(
 
     monkeypatch.setattr(ar, "_load_spec", unread)
     before = _snapshot(tmp_path)
-    assert ar.main(["--root", str(tmp_path), "--dry-run", "--json"]) is ExitCode.SUCCESS
+    assert ar.main(["--root", str(tmp_path), "--dry-run", "--json"]) is ExitCode.OK
     assert json.loads(capsys.readouterr().out)["pending_recovery"] is True
     assert _snapshot(tmp_path) == before
     assert f.read_bytes() == b"keep = 2\n"
@@ -1391,6 +1550,7 @@ def test_recovery_precedes_spec_read_and_error_keeps_recovered(
     result = json.loads(captured.out)
     assert "recovered: m.py" in captured.err
     assert result["recovered"] == ["m.py"] and "bad next spec" in result["error"]
+    assert result["applied"] is False
     assert f.read_bytes() == b"keep = 1\n" and not _journal(tmp_path).exists()
 
 
@@ -1487,7 +1647,7 @@ def test_explicit_recover_reads_no_spec(tmp_path, monkeypatch, capsys, seam):
 
     monkeypatch.setattr(ar, "_load_spec", no_spec)
     code = _main_status(["--root", str(tmp_path), "--recover", "--json"])
-    assert code == ExitCode.SUCCESS
+    assert code == ExitCode.OK
     result = json.loads(capsys.readouterr().out)
     assert result["recovered"] == (["m.py"] if seam == "target:0" else [])
     assert f.read_bytes() == (b"keep = 2\n" if seam == "committed" else b"keep = 1\n")
@@ -1509,7 +1669,7 @@ def test_human_discard_requires_yes_and_preserves_targets(
     if confirmed:
         args.append("--yes")
     code = _main_status(args)
-    assert code == (ExitCode.SUCCESS if confirmed else ExitCode.USAGE)
+    assert code == (ExitCode.OK if confirmed else ExitCode.USAGE)
     assert f.read_bytes() == target
     if confirmed:
         assert json.loads(capsys.readouterr().out)["discarded_journal"] is True
@@ -1525,7 +1685,7 @@ def test_conflict_names_confirmed_discard_remedy(tmp_path, monkeypatch, capsys):
     with pytest.raises(_Crash):
         ar.apply_and_gate(spec, str(tmp_path), gate="none")
     f.write_bytes(b"human change\n")
-    assert ar.main(["--root", str(tmp_path), "--json"]) == ExitCode.FAILURE
+    assert ar.main(["--root", str(tmp_path), "--json"]) == ExitCode.FAILED
     result = json.loads(capsys.readouterr().out)
     assert str(_journal(tmp_path)) in result["error"]
     assert "--discard-journal --yes" in result["error"]
@@ -1601,7 +1761,7 @@ def test_failed_resave_and_partial_restore_refuses_recovery(
     if explicit:
         args.append("--recover")
     code = ar.main(args)
-    assert code == ExitCode.FAILURE
+    assert code == ExitCode.FAILED
     assert journal.read_bytes() == evidence
     result = json.loads(capsys.readouterr().out)
     assert result["journal_conflict"] is True
@@ -1620,7 +1780,145 @@ def test_committed_recovery_cleans_only_matching_targets(tmp_path, monkeypatch, 
     assert json.loads(journal.read_bytes())["state"] == "committed"
     assert [p.read_bytes() for p in (f, b)] == [b"keep = 2\n"] * 2
 
-    assert ar.main(["--root", str(tmp_path), "--recover", "--json"]) == ExitCode.SUCCESS
+    assert ar.main(["--root", str(tmp_path), "--recover", "--json"]) == ExitCode.OK
     assert json.loads(capsys.readouterr().out)["recovered"] == []
     assert not journal.exists()
     assert [p.read_bytes() for p in (f, b)] == [b"keep = 2\n"] * 2
+
+
+@pytest.mark.parametrize("extra", [0, 1], ids=["at-limit", "past-limit"])
+def test_journal_depth_boundary(tmp_path, monkeypatch, extra):
+    depth = config_loader.JSON_MAX_DEPTH + extra
+    monkeypatch.setattr(ar, "_identity", lambda root: {})
+    data = {
+        "schema": 1,
+        "checkout": {},
+        "state": "prepared",
+        "temp_prefix": ".refactor-tmp-",
+        "directories": ["."],
+        "targets": [
+            {
+                "path": "missing.py",
+                "prior": None,
+                "prior_sha256": ar._hash(None),
+                "mode": 0o644,
+                "intended_sha256": None,
+            }
+        ],
+    }
+    path = tmp_path / "journal.json"
+    path.write_text(
+        json.dumps(data)[:-1]
+        + ', "extra":'
+        + "[" * (depth - 1)
+        + "0"
+        + "]" * (depth - 1)
+        + "}",
+        encoding="utf-8",
+    )
+    if extra:
+        with pytest.raises(ar.JournalConflict) as caught:
+            ar._validated(path, str(tmp_path))
+        assert str(caught.value) == (
+            f"{path}: JSON nesting exceeds keel's limit; preserve the journal and "
+            "reconcile the evidence before retrying; a human may abandon recovery "
+            "with --discard-journal --yes (keeps current targets)"
+        )
+    else:
+        assert ar._validated(path, str(tmp_path))["targets"] == data["targets"]
+
+
+@pytest.mark.parametrize("extra", [0, 1, 10000])
+def test_edit_spec_json_depth_boundary(tmp_path, monkeypatch, capsys, extra):
+    depth = config_loader.JSON_MAX_DEPTH + extra
+    text = '{"pad":' + "[" * (depth - 1) + "0" + "]" * (depth - 1) + "}"
+    path = tmp_path / "spec.json"
+    path.write_text(text)
+    if extra:
+        with pytest.raises(ar.RefactorError) as caught:
+            ar._load_spec(str(path))
+        assert str(caught.value) == "spec JSON is nested too deeply"
+        monkeypatch.setattr(ar, "_journal_path", lambda root: tmp_path / "journal.json")
+        assert (
+            ar.main(["--root", str(tmp_path), "--spec", str(path), "--json"])
+            == ExitCode.USAGE
+        )
+        output = capsys.readouterr()
+        refusal = json.loads(output.out)
+        assert refusal["error"] == "spec JSON is nested too deeply"
+        assert refusal["recovered"] == []
+        assert (
+            output.err
+            == "apply_refactor: the edit spec was refused after startup recovery: spec JSON is nested too deeply; correct the spec and run it again\n"
+        )
+    else:
+        assert ar._load_spec(str(path)) == json.loads(text)
+
+
+def test_main_does_not_mislabel_internal_recursion(tmp_path, monkeypatch):
+    def run(*args, **kwargs):
+        raise RecursionError("internal recursion")
+
+    monkeypatch.setattr(ar, "_run", run)
+    with pytest.raises(RecursionError, match="internal recursion"):
+        ar.main(["--root", str(tmp_path), "--json"])
+
+
+# --- the same spec twice leaves one edit ----------------------------------------
+
+
+def _edits(*pairs):
+    return {"edits": [{"file": "src/m.py", "find": f, "replace": r} for f, r in pairs]}
+
+
+@pytest.mark.parametrize(
+    "before, pairs",
+    [
+        ("import os\n", [("import os\n", "import os\nimport sys\n")]),
+        ("def f():\n    pass\n", [("def f():", "@cached\ndef f():")]),
+        ("x = 1\n", [("x = 1", "if a:\n    x = 1\n")]),
+        # The first edit's own replacement is changed by the second, so neither
+        # edit alone shows that the pair already landed.
+        ("x\n", [("x", "x y"), ("y", "z")]),
+        ("a\r\nb\r\n", [("a\n", "a\nnew\n")]),
+    ],
+    ids=["after", "before", "around", "chained", "crlf"],
+)
+def test_the_same_spec_twice_leaves_one_edit(tmp_path, before, pairs):
+    _policy_tree(tmp_path)
+    root = tmp_path
+    target = root / "src" / "m.py"
+    target.parent.mkdir(exist_ok=True)
+    target.write_bytes(before.encode())
+    _track(root, "src/m.py")
+    spec = _edits(*pairs)
+
+    ((path, _old, new),) = ar.plan_edits(spec, str(root))
+    target.write_text(new, encoding="utf-8")
+
+    with pytest.raises(ar.RefactorError, match="already"):
+        ar.plan_edits(spec, str(root))
+
+
+@pytest.mark.parametrize(
+    "before, pairs, after",
+    [
+        # A swap's output reads as its own input, and it is a first apply.
+        ("a b\n", [("a", "t"), ("b", "a"), ("t", "b")], "b a\n"),
+        ("x = 1\ny = 2\n", [("x = 1", "x = 1\nz = 3")], "x = 1\nz = 3\ny = 2\n"),
+        # The replacement stands elsewhere and not around the anchor.
+        ("log(b)\nb = 1\n", [("b = 1", "log(b)")], "log(b)\nlog(b)\n"),
+        # A longer anchor repeats an insertion on purpose.
+        ("add(1)\n", [("add(1)\n", "add(1)\nadd(1)\n")], "add(1)\nadd(1)\n"),
+    ],
+    ids=["swap", "insert", "elsewhere", "repeat"],
+)
+def test_a_first_apply_is_never_taken_for_a_second(tmp_path, before, pairs, after):
+    _policy_tree(tmp_path)
+    root = tmp_path
+    target = root / "src" / "m.py"
+    target.parent.mkdir(exist_ok=True)
+    target.write_text(before, encoding="utf-8")
+    _track(root, "src/m.py")
+    ((_path, _old, new),) = ar.plan_edits(_edits(*pairs), str(root))
+    assert new == after

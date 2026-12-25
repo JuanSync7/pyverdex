@@ -35,7 +35,7 @@ _HELPER_SOURCE = (
     "\n"
     "class ExitCode(enum.IntEnum):\n"
     "    LATE = (7, 'it was late', 'start earlier')\n"
-    "    SUCCESS = (0, 'fine', 'nothing')\n"
+    "    OK = (0, 'fine', 'nothing')\n"
     "    USAGE = (2, 'refused', 'fix the call')\n"
 )
 _TOOL = (
@@ -44,11 +44,22 @@ _TOOL = (
     "def main():\n"
     "    if __doc__:\n"
     "        return report(ExitCode.USAGE, 'tool: no', 'x', 'drop it')\n"
-    "    return ExitCode.SUCCESS\n"
+    "    return ExitCode.OK\n"
     "\n"
     "if __name__ == '__main__':\n"
     "    finish(main())\n"
 )
+
+
+@pytest.mark.parametrize("source", ["", "value = 1\n", _TOOL.split("if __name__")[0]])
+def test_dropped_results_skips_the_reader_without_an_entry_block(monkeypatch, source):
+    tree = ast.parse(source)
+
+    def unread(*args):
+        raise AssertionError("an entryless module needs no status analysis")
+
+    monkeypatch.setattr(et, "_Reader", unread)
+    assert et.dropped_results(tree) == []
 
 
 def _project(tmp_path, helper=_HELPER_SOURCE, tool=_TOOL, newline="\n"):
@@ -72,6 +83,47 @@ def _project(tmp_path, helper=_HELPER_SOURCE, tool=_TOOL, newline="\n"):
 
 def _bytes(root):
     return (root / _GUIDE).read_bytes()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a mode-0200 file")
+def test_publication_replaces_an_unreadable_green_output(tmp_path):
+    target = tmp_path / "guide.md"
+    target.write_text("old green table\n", encoding="utf-8")
+    target.chmod(0o200)
+    try:
+        et._write(str(tmp_path), target.name, "red table\n")
+        assert target.stat().st_mode & 0o7777 == 0o200
+    finally:
+        target.chmod(0o600)
+    assert target.read_text(encoding="utf-8") == "red table\n"
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+@pytest.mark.parametrize("linked", [False, True])
+def test_publication_leaves_a_fixed_temp_sibling_untouched(
+    tmp_path: Path, newline: str, *, linked: bool
+) -> None:
+    target = tmp_path / "guide.md"
+    sibling = tmp_path / "guide.md.tmp"
+    unrelated = tmp_path / "unrelated"
+    unrelated.write_text("unrelated contents\n", encoding="utf-8")
+    if linked:
+        sibling.symlink_to(unrelated)
+    else:
+        sibling.write_text("unrelated contents\n", encoding="utf-8")
+    text = "guide" + newline
+
+    et._write(str(tmp_path), target.name, text)
+
+    assert sibling.read_text(encoding="utf-8") == "unrelated contents\n"
+    assert unrelated.read_text(encoding="utf-8") == "unrelated contents\n"
+    assert sibling.is_symlink() is linked
+    assert target.read_bytes() == text.encode("utf-8")
+    before = target.stat()
+    et._write(str(tmp_path), target.name, text)
+    after = target.stat()
+    assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
+    assert set(tmp_path.iterdir()) == {target, sibling, unrelated}
 
 
 def test_a_conflict_hunk_exits_2(tmp_path, capsys):
@@ -106,7 +158,7 @@ def test_read_members_reads_the_shipped_enum_and_agrees_with_the_import():
 
 def test_read_members_sorts_by_value(tmp_path):
     root = _project(tmp_path)
-    assert [m.name for m in et.read_members(str(root))] == ["SUCCESS", "USAGE", "LATE"]
+    assert [m.name for m in et.read_members(str(root))] == ["OK", "USAGE", "LATE"]
 
 
 @pytest.mark.parametrize(
@@ -141,6 +193,13 @@ def test_read_members_refuses_an_enum_it_cannot_tabulate(tmp_path, helper, said)
     assert caught.value.on and caught.value.next_step
 
 
+def test_read_members_reads_a_helper_with_a_byte_order_mark(tmp_path):
+    root = _project(tmp_path)
+    helper = root / et.HELPER
+    helper.write_text("\ufeff" + helper.read_text(encoding="utf-8"), encoding="utf-8")
+    assert [m.name for m in et.read_members(str(root))] == ["OK", "USAGE", "LATE"]
+
+
 def test_read_members_refuses_a_missing_helper(tmp_path):
     root = _project(tmp_path)
     os.remove(str(root / et.HELPER))
@@ -163,15 +222,15 @@ def _reading(tmp_path, body):
 @pytest.mark.parametrize(
     "entry",
     [
-        "    main(); finish(ExitCode.SUCCESS)\n",
-        "    status = main()\n    finish(ExitCode.SUCCESS)\n",
-        "    status: ExitCode = main()\n    finish(ExitCode.SUCCESS)\n",
-        "    status = main()\n    print(status)\n    finish(ExitCode.SUCCESS)\n",
-        "    status: ExitCode = main()\n    print(status)\n    finish(ExitCode.SUCCESS)\n",
-        "    a = b = main()\n    finish(ExitCode.SUCCESS)\n",
-        "    a, b = main()\n    finish(ExitCode.SUCCESS)\n",
-        "    [a, *b] = main()\n    finish(ExitCode.SUCCESS)\n",
-        "    a = (b, c) = main()\n    finish(ExitCode.SUCCESS)\n",
+        "    main(); finish(ExitCode.OK)\n",
+        "    status = main()\n    finish(ExitCode.OK)\n",
+        "    status: ExitCode = main()\n    finish(ExitCode.OK)\n",
+        "    status = main()\n    print(status)\n    finish(ExitCode.OK)\n",
+        "    status: ExitCode = main()\n    print(status)\n    finish(ExitCode.OK)\n",
+        "    a = b = main()\n    finish(ExitCode.OK)\n",
+        "    a, b = main()\n    finish(ExitCode.OK)\n",
+        "    [a, *b] = main()\n    finish(ExitCode.OK)\n",
+        "    a = (b, c) = main()\n    finish(ExitCode.OK)\n",
     ],
     ids=[
         "expression",
@@ -191,8 +250,8 @@ def test_read_tree_keeps_codes_from_a_dropped_result_beside_finish(entry):
         "    return report(ExitCode.USAGE, 'bad', 'input', 'fix it')\n"
         "if __name__ == '__main__':\n" + entry
     )
-    reading = et.read_tree(tree, "tool.py", frozenset({"SUCCESS"}))
-    assert reading.names == {"SUCCESS", "USAGE"}, reading
+    reading = et.read_tree(tree, "tool.py", frozenset({"OK"}))
+    assert reading.names == {"OK", "USAGE"}, reading
     assert not reading.passes, reading
     assert reading.findings == [], reading
     assert [(node.lineno, name) for node, name in et.dropped_results(tree)] == [
@@ -209,8 +268,8 @@ def test_read_tree_keeps_codes_from_a_dropped_result_beside_finish(entry):
         "    status: ExitCode = main()\n    finish(status)\n",
         "    a = b = main()\n    finish(a)\n",
         "    a = b = main()\n    finish(b)\n",
-        "    print(main())\n    finish(ExitCode.SUCCESS)\n",
-        "    if main():\n        print('used')\n    finish(ExitCode.SUCCESS)\n",
+        "    print(main())\n    finish(ExitCode.OK)\n",
+        "    if main():\n        print('used')\n    finish(ExitCode.OK)\n",
     ],
     ids=[
         "forwarded",
@@ -226,12 +285,12 @@ def test_read_tree_keeps_codes_from_a_dropped_result_beside_finish(entry):
 def test_dropped_results_leaves_used_values_and_no_value_calls_alone(entry):
     tree = ast.parse(
         _PRELUDE + "def setup():\n    return None\n"
-        "def main():\n    return ExitCode.SUCCESS\n"
+        "def main():\n    return ExitCode.OK\n"
         "if __name__ == '__main__':\n" + entry
     )
     assert et.dropped_results(tree) == []
-    reading = et.read_tree(tree, "tool.py", frozenset({"SUCCESS"}))
-    assert reading == et.Reading(frozenset({"SUCCESS"}), passes=False, findings=[])
+    reading = et.read_tree(tree, "tool.py", frozenset({"OK"}))
+    assert reading == et.Reading(frozenset({"OK"}), passes=False, findings=[])
 
 
 @pytest.mark.parametrize(
@@ -260,14 +319,14 @@ def test_read_script_leaves_ordinary_results_out_of_exit_codes(
     tmp_path, setup, entry, drops
 ):
     source = (
-        _PRELUDE + setup + "def main(*args):\n    return ExitCode.SUCCESS\n"
+        _PRELUDE + setup + "def main(*args):\n    return ExitCode.OK\n"
         "if __name__ == '__main__':\n" + entry
     )
     root = _project(tmp_path, tool=source)
     reading = et.read_script(
         str(root / "scripts/tool.py"), "scripts/tool.py", et.read_members(str(root))
     )
-    assert reading == et.Reading(frozenset({"SUCCESS"}), passes=False, findings=[])
+    assert reading == et.Reading(frozenset({"OK"}), passes=False, findings=[])
     assert [name for _node, name in et.dropped_results(ast.parse(source))] == drops
 
 
@@ -284,24 +343,24 @@ def test_read_script_leaves_ordinary_results_out_of_exit_codes(
 def test_binding_an_ordinary_result_counts_as_using_it(binding):
     tree = ast.parse(
         _PRELUDE + "def helper():\n    return ('text', 'other')\n"
-        "def main():\n    return ExitCode.SUCCESS\n"
+        "def main():\n    return ExitCode.OK\n"
         "if __name__ == '__main__':\n    "
         + binding
         + "\n    print(value)\n    finish(main())\n"
     )
     assert et.dropped_results(tree) == []
-    assert et.read_tree(tree, "tool.py", frozenset({"SUCCESS"})).findings == []
+    assert et.read_tree(tree, "tool.py", frozenset({"OK"})).findings == []
 
 
 @pytest.mark.parametrize(
     ("body", "drops"),
     [
-        ("    return ExitCode.SUCCESS\n", ["helper"]),
+        ("    return ExitCode.OK\n", ["helper"]),
         ("    return ExitCode.USAGE\n", ["helper"]),
         ("    return report(ExitCode.USAGE, 'bad', 'input', 'fix')\n", ["helper"]),
         ("    return passthrough(child())\n", ["helper"]),
         ("    status = leaf()\n    return status\n", ["helper"]),
-        ("    return leaf() if ready else ExitCode.SUCCESS\n", ["helper"]),
+        ("    return leaf() if ready else ExitCode.OK\n", ["helper"]),
         ("    def inner():\n        return leaf()\n    return inner()\n", ["helper"]),
         ("    if ready:\n        return leaf()\n    return {}\n", []),
         ("    return leaf() if ready else {}\n", []),
@@ -328,8 +387,8 @@ def test_binding_an_ordinary_result_counts_as_using_it(binding):
 )
 def test_only_status_returning_helpers_can_drop_a_bound_result(body, drops):
     tree = ast.parse(
-        _PRELUDE + "def leaf():\n    return ExitCode.SUCCESS\n"
-        "def helper():\n" + body + "def main():\n    return ExitCode.SUCCESS\n"
+        _PRELUDE + "def leaf():\n    return ExitCode.OK\n"
+        "def helper():\n" + body + "def main():\n    return ExitCode.OK\n"
         "if __name__ == '__main__':\n"
         "    status = helper()\n    print(status)\n    finish(main())\n"
     )
@@ -345,14 +404,14 @@ def test_an_entry_function_is_a_status_even_when_its_return_is_invalid():
     assert [name for _node, name in et.dropped_results(tree)] == ["run"]
     assert (
         "not an exit code"
-        in et.read_tree(tree, "tool.py", frozenset({"SUCCESS"})).findings[0]
+        in et.read_tree(tree, "tool.py", frozenset({"OK"})).findings[0]
     )
 
 
 @pytest.mark.parametrize(
     ("body", "names", "passes"),
     [
-        ("def main():\n    return ExitCode.SUCCESS\n", {"SUCCESS"}, False),
+        ("def main():\n    return ExitCode.OK\n", {"OK"}, False),
         (
             "def main():\n    return report(ExitCode.LATE, 'a', 'b', 'c')\n",
             {"LATE"},
@@ -366,8 +425,8 @@ def test_an_entry_function_is_a_status_even_when_its_return_is_invalid():
         ),
         (
             "def main():\n"
-            "    return ExitCode.SUCCESS if x else report(ExitCode.USAGE, 'a', 'b', 'c')\n",
-            {"SUCCESS", "USAGE"},
+            "    return ExitCode.OK if x else report(ExitCode.USAGE, 'a', 'b', 'c')\n",
+            {"OK", "USAGE"},
             False,
         ),
         ("def main():\n    return passthrough(run())\n", set(), True),
@@ -384,8 +443,8 @@ def test_an_entry_function_is_a_status_even_when_its_return_is_invalid():
             "def main():\n"
             "    if x:\n"
             "        return _refuse()\n"
-            "    return ExitCode.SUCCESS\n",
-            {"SUCCESS", "USAGE"},
+            "    return ExitCode.OK\n",
+            {"OK", "USAGE"},
             False,
         ),
         (
@@ -393,16 +452,13 @@ def test_an_entry_function_is_a_status_even_when_its_return_is_invalid():
             "    fail(ExitCode.LATE, 'a', 'b', 'c')\n\n"
             "def main():\n"
             "    _load()\n"
-            "    return ExitCode.SUCCESS\n",
-            {"SUCCESS", "LATE"},
+            "    return ExitCode.OK\n",
+            {"OK", "LATE"},
             False,
         ),
         (
-            "def main():\n"
-            "    def inner():\n"
-            "        return 5\n"
-            "    return ExitCode.SUCCESS\n",
-            {"SUCCESS"},
+            "def main():\n    def inner():\n        return 5\n    return ExitCode.OK\n",
+            {"OK"},
             False,
         ),
     ],
@@ -418,23 +474,23 @@ def test_read_script_follows_the_grammar_to_members(tmp_path, body, names, passe
     [
         ("def main():\n    return 1\n", "scripts/tool.py:4"),
         ("def main():\n    return ExitCode.USAGE\n", "scripts/tool.py:4"),
-        ("def main():\n    return int(ExitCode.SUCCESS)\n", "scripts/tool.py:4"),
+        ("def main():\n    return int(ExitCode.OK)\n", "scripts/tool.py:4"),
         ("def main():\n    return other.main()\n", "scripts/tool.py:4"),
         (
-            "def main():\n    if x:\n        return ExitCode.SUCCESS\n",
+            "def main():\n    if x:\n        return ExitCode.OK\n",
             "scripts/tool.py",
         ),
         ("def main():\n    pass\n", "scripts/tool.py"),
         (
-            "def main():\n    return report(ExitCode.SUCCESS, 'a', 'b', 'c')\n",
+            "def main():\n    return report(ExitCode.OK, 'a', 'b', 'c')\n",
             "has nothing to report",
         ),
         (
-            "def main():\n    rc = ExitCode.SUCCESS\n    rc, out = pair()\n    return rc\n",
+            "def main():\n    rc = ExitCode.OK\n    rc, out = pair()\n    return rc\n",
             "scripts/tool.py:6: returns `rc`",
         ),
         (
-            "def main():\n    rc = ExitCode.SUCCESS\n    rc += 5\n    return rc\n",
+            "def main():\n    rc = ExitCode.OK\n    rc += 5\n    return rc\n",
             "scripts/tool.py:6: returns `rc`",
         ),
         ("def main(rc=7):\n    return rc\n", "scripts/tool.py:4: returns `rc`"),
@@ -453,7 +509,7 @@ def test_read_script_reports_a_return_outside_the_grammar_and_reads_no_code_from
     assert said in reading.findings[0]
     # A failure member returned without `report` is still the code the
     # process exits with; no other unreadable return yields a name.
-    assert reading.names <= {"SUCCESS", "USAGE"} and not reading.passes
+    assert reading.names <= {"OK", "USAGE"} and not reading.passes
     assert ("USAGE" in reading.names) == ("return ExitCode.USAGE" in body)
 
 
@@ -479,7 +535,6 @@ _OWN_STATUS = "passthrough wraps a wrapped tool's status, never this script's ow
             "def main():\n    return passthrough(_check())\n",
             7,
         ),
-        ("def main():\n    rc = rc\n    return passthrough(rc)\n", 5),
         ("def main():\n    return passthrough(-1)\n", 4),
         ("def main():\n    return passthrough(int(main()))\n", 4),
         ("def main():\n    return passthrough(int(str(main())))\n", 4),
@@ -499,7 +554,6 @@ _OWN_STATUS = "passthrough wraps a wrapped tool's status, never this script's ow
         "a literal",
         "a name bound to literals",
         "a module function returning a member",
-        "a name bound to itself",
         "a negative literal",
         "the entry function through a builtin",
         "the entry function through two builtins",
@@ -554,17 +608,20 @@ def test_finish_of_passthrough_is_refused(tmp_path, entry):
         "import subprocess\n\n"
         "def _run():\n    return subprocess.run(['x']).returncode\n\n"
         "def main():\n    return passthrough(_run())\n",
-        # A function that turns another process's status into an int: one of
-        # its returns reads that status, so it is not the script's own choice.
-        "def _status(code):\n    if code is None:\n        return 0\n"
-        "    return code & 255\n\n"
+        # Every return converts the tool's status; no branch chooses a code.
+        "def _status(code):\n    if code < 0:\n        return code & 255\n"
+        "    return int(code)\n\n"
         "def main():\n    try:\n        run()\n    except SystemExit as stop:\n"
         "        return passthrough(_status(stop.code))\n"
-        "    return ExitCode.SUCCESS\n",
+        "    return ExitCode.OK\n",
         "import subprocess\n\n"
         "def main():\n    return passthrough(int(subprocess.call(['x'])))\n",
         "import subprocess\n\n"
-        "def main():\n    return passthrough(subprocess.call(['x']) or 0)\n",
+        "def main():\n    return passthrough(subprocess.call(['x']) or subprocess.call(['y']))\n",
+        "import subprocess\n\n"
+        "def main():\n    return passthrough(subprocess.call(['x']) + subprocess.call(['y']))\n",
+        "import subprocess\n\n"
+        "def main():\n    return passthrough(max(subprocess.call(['x']), subprocess.call(['y'])))\n",
         # A builtin the module rebinds is the module's own function, followed
         # to its returns like any other.
         "import subprocess\n\n"
@@ -577,7 +634,9 @@ def test_finish_of_passthrough_is_refused(tmp_path, entry):
         "a helper that runs the tool",
         "a helper that converts the tool's status",
         "a child's status through a builtin",
-        "a child's status or a literal",
+        "a choice of two tool statuses",
+        "arithmetic over tool statuses",
+        "a builtin over tool statuses",
         "a module function that shadows a builtin",
     ],
 )
@@ -585,6 +644,96 @@ def test_passthrough_of_a_wrapped_status_reads(tmp_path, body):
     reading = _reading(tmp_path, body)
     assert reading.findings == []
     assert reading.passes
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def _run():\n    rc = subprocess.call(['x'])\n"
+        "    rc = int(rc)\n    return rc\n",
+        "def _run(n):\n    if n:\n        return _run(0)\n"
+        "    return subprocess.call(['x'])\n",
+        "def _run():\n    return _other()\n"
+        "def _other():\n    if again:\n        return _run()\n"
+        "    return subprocess.call(['x'])\n",
+    ],
+    ids=["reassigned-name", "recursive-function", "mutual-recursion"],
+)
+def test_passthrough_cycles_add_no_script_chosen_status(
+    tmp_path: Path, body: str
+) -> None:
+    reading = _reading(
+        tmp_path,
+        "import subprocess\n"
+        + body
+        + "\ndef main():\n    return passthrough(_run())\n",
+    )
+    assert reading.findings == []
+    assert reading.passes
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def _run():\n    if bad:\n        return 1\n"
+        "    return subprocess.call(['x'])\n",
+        "def _run():\n    return 0 if skipped else subprocess.call(['x'])\n",
+        "def _run():\n    rc = subprocess.call(['x'])\n"
+        "    if bad:\n        rc = 1\n    return rc\n",
+        "def _inner():\n    if bad:\n        return 1\n"
+        "    return subprocess.call(['x'])\n"
+        "def _run():\n    return _inner()\n",
+        "def _run():\n    def inner():\n        if bad:\n            return 1\n"
+        "        return subprocess.call(['x'])\n    return inner()\n",
+        "def _run():\n    return subprocess.call(['x']) or 1\n",
+        "def _run():\n    return subprocess.call(['x']) and 1\n",
+        "def _run():\n    return 1 or subprocess.call(['x'])\n",
+        "def _run():\n    return 1 and subprocess.call(['x'])\n",
+        "def _run():\n    return subprocess.call(['x']) or 0\n",
+        "def _run():\n    return max(subprocess.call(['x']), 1)\n",
+        "def _run():\n    return min(1, subprocess.call(['x']))\n",
+        "def _run():\n    return subprocess.call(['x']) + 1\n",
+        "def _run():\n    rc = subprocess.call(['x'])\n    rc |= 1\n    return rc\n",
+        "def _run():\n    rc = subprocess.call(['x'])\n    rc += 1\n    return rc\n",
+        "def _run():\n    rc: int = subprocess.call(['x'])\n"
+        "    rc |= 1\n    other = rc\n    return other\n",
+        "def _run():\n    return max(subprocess.call(['x']), default=1)\n",
+        "def _run(n):\n    if n:\n        return _run(0)\n"
+        "    if bad:\n        return 1\n    return subprocess.call(['x'])\n",
+    ],
+    ids=[
+        "returns",
+        "conditional",
+        "assigned",
+        "indirect",
+        "nested",
+        "tool-or-literal",
+        "tool-and-literal",
+        "literal-or-tool",
+        "literal-and-tool",
+        "tool-or-zero",
+        "max",
+        "min",
+        "addition",
+        "augmented",
+        "augmented-addition",
+        "augmented-indirect",
+        "builtin-keyword",
+        "recursive-mix",
+    ],
+)
+def test_passthrough_of_mixed_helper_returns_is_refused(
+    tmp_path: Path, body: str
+) -> None:
+    source = (
+        "import subprocess\n" + body + "\ndef main():\n    return passthrough(_run())\n"
+    )
+    reading = _reading(tmp_path, source)
+    line = len((_PRELUDE + source).splitlines())
+    assert any(
+        finding.startswith("scripts/tool.py:%d: " % line) and _OWN_STATUS in finding
+        for finding in reading.findings
+    ), reading.findings
 
 
 def test_exit_codes_maps_names_to_values_by_the_given_root(tmp_path):
@@ -640,14 +789,14 @@ def test_exit_cell_sorts_the_values_and_names_a_passed_through_status():
 
 
 def test_render_is_sorted_and_does_not_depend_on_the_order_it_is_given():
-    members = [et.Member("SUCCESS", 0, "fine", "nothing"), et.Member("B", 2, "m", "a")]
+    members = [et.Member("OK", 0, "fine", "nothing"), et.Member("B", 2, "m", "a")]
     rows = [("scripts/b.py", {2, 0}, False), ("scripts/a.py", {0}, True)]
     text = et.render(members, rows)
     assert text == et.render(members, list(reversed(rows)))
     assert text.splitlines() == [
         "| Exit | Name | Meaning | What to do |",
         "|------|------|---------|------------|",
-        "| 0 | `SUCCESS` | fine | nothing |",
+        "| 0 | `OK` | fine | nothing |",
         "| 2 | `B` | m | a |",
         "",
         "| Script | Exit |",
@@ -695,12 +844,12 @@ def test_main_writes_the_region_only_and_a_second_run_changes_nothing(
 ):
     root = _project(tmp_path, newline=newline)
     before = _bytes(root)
-    assert et.main(["--check"], root=str(root)) == ExitCode.FAILURE
+    assert et.main(["--check"], root=str(root)) == ExitCode.FAILED
     assert _bytes(root) == before, "--check wrote"
     err = capsys.readouterr().err
     assert "the exit-code table is stale" in err and "make exit-codes" in err
 
-    assert et.main([], root=str(root)) is ExitCode.SUCCESS
+    assert et.main([], root=str(root)) is ExitCode.OK
     first = _bytes(root)
     head, _region, tail = et.split_region(before.decode("utf-8"), _GUIDE)
     text = first.decode("utf-8")
@@ -711,10 +860,10 @@ def test_main_writes_the_region_only_and_a_second_run_changes_nothing(
     assert (newline == "\r\n") == (b"\r\n" in first)
     assert first.count(b"\n") == first.count(newline.encode())
 
-    assert et.main([], root=str(root)) is ExitCode.SUCCESS
+    assert et.main([], root=str(root)) is ExitCode.OK
     assert _bytes(root) == first
-    assert et.main(["--check"], root=str(root)) is ExitCode.SUCCESS
-    assert not os.path.exists(str(root / _GUIDE) + ".tmp")
+    assert et.main(["--check"], root=str(root)) is ExitCode.OK
+    assert [n for n in os.listdir((root / _GUIDE).parent) if n.endswith(".tmp")] == []
     assert "unchanged" in capsys.readouterr().out
 
 
@@ -729,6 +878,26 @@ def test_main_refuses_a_guide_reached_through_a_symlink_and_writes_nothing(
     assert et.main([], root=str(root)) == ExitCode.USAGE
     assert outside.read_bytes() == before
     assert "symlink" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("shell", [False, True])
+def test_a_fixed_temp_symlink_does_not_refuse_publication(
+    tmp_path: Path, *, shell: bool
+) -> None:
+    root = _project(tmp_path)
+    target = _helper_sh(root) if shell else root / _GUIDE
+    sibling = target.with_name(target.name + ".tmp")
+    unrelated = tmp_path / "unrelated"
+    unrelated.write_text("unrelated contents\n", encoding="utf-8")
+    sibling.symlink_to(unrelated)
+    argv = ["--shell"] if shell else []
+
+    assert et.main(argv, root=str(root)) is ExitCode.OK
+    first = target.read_bytes()
+    assert et.main(argv + ["--check"], root=str(root)) is ExitCode.OK
+    assert target.read_bytes() == first
+    assert sibling.is_symlink()
+    assert unrelated.read_text(encoding="utf-8") == "unrelated contents\n"
 
 
 @pytest.mark.parametrize(
@@ -832,13 +1001,13 @@ def test_render_shell_names_every_member_in_value_order_with_its_meaning(tmp_pat
     text = et.render_shell(et.read_members(str(_project(tmp_path))))
     assert text.startswith("#!/bin/sh\n# title: ")
     assignments = [ln for ln in text.splitlines() if ln.startswith("EXIT_")]
-    assert assignments == ["EXIT_SUCCESS=0", "EXIT_USAGE=2", "EXIT_LATE=7"]
+    assert assignments == ["EXIT_OK=0", "EXIT_USAGE=2", "EXIT_LATE=7"]
     assert "# it was late -- start earlier\nEXIT_LATE=7\n" in text
     assert "exit_fail() {" in text and "exit_passthrough() {" in text
     assert "\r" not in text and text.endswith("}\n")
 
 
-@pytest.mark.parametrize("missing", ["SUCCESS", "USAGE"])
+@pytest.mark.parametrize("missing", ["OK", "USAGE"])
 def test_render_shell_refuses_an_enum_without_a_member_the_helper_uses(
     tmp_path, missing
 ):
@@ -853,34 +1022,34 @@ def test_main_shell_writes_the_helper_and_a_second_run_changes_nothing(
 ):
     root = _shell_project(tmp_path)
     guide = _bytes(root)
-    assert et.main(["--shell", "--check"], root=str(root)) == ExitCode.FAILURE
+    assert et.main(["--shell", "--check"], root=str(root)) == ExitCode.FAILED
     assert not _helper_sh(root).exists(), "--check wrote"
     err = capsys.readouterr().err
     assert et.HELPER_SH in err and "make exit-codes-sh" in err
 
-    assert et.main(["--shell"], root=str(root)) is ExitCode.SUCCESS
+    assert et.main(["--shell"], root=str(root)) is ExitCode.OK
     first = _helper_sh(root).read_bytes()
     assert first == et.render_shell(et.read_members(str(root))).encode("utf-8")
     assert "wrote" in capsys.readouterr().out
 
-    assert et.main(["--shell"], root=str(root)) is ExitCode.SUCCESS
+    assert et.main(["--shell"], root=str(root)) is ExitCode.OK
     assert _helper_sh(root).read_bytes() == first
     assert "unchanged" in capsys.readouterr().out
-    assert et.main(["--shell", "--check"], root=str(root)) is ExitCode.SUCCESS
+    assert et.main(["--shell", "--check"], root=str(root)) is ExitCode.OK
     assert "up to date" in capsys.readouterr().out
-    assert not os.path.exists(str(_helper_sh(root)) + ".tmp")
+    assert [n for n in os.listdir(_helper_sh(root).parent) if n.endswith(".tmp")] == []
     assert _bytes(root) == guide, "--shell touched the guide"
 
 
 def test_main_shell_check_fails_a_helper_the_enum_has_moved_past(tmp_path, capsys):
     root = _shell_project(tmp_path)
-    assert et.main(["--shell"], root=str(root)) is ExitCode.SUCCESS
+    assert et.main(["--shell"], root=str(root)) is ExitCode.OK
     (root / et.HELPER).write_text(
         _HELPER_SOURCE.replace("(7,", "(8,"), encoding="utf-8"
     )
     before = _helper_sh(root).read_bytes()
     capsys.readouterr()
-    assert et.main(["--shell", "--check"], root=str(root)) == ExitCode.FAILURE
+    assert et.main(["--shell", "--check"], root=str(root)) == ExitCode.FAILED
     assert "is stale" in capsys.readouterr().err
     assert _helper_sh(root).read_bytes() == before
 
@@ -889,11 +1058,11 @@ def test_main_shell_writes_and_judges_the_helper_with_shell_off(tmp_path, capsys
     """`shell.enabled` switches the shell tools only: the helper ships and is
     judged whatever it says, so turning shell on later is that one key."""
     root = _shell_project(tmp_path, enabled=False)
-    assert et.main(["--shell", "--check"], root=str(root)) == ExitCode.FAILURE
+    assert et.main(["--shell", "--check"], root=str(root)) == ExitCode.FAILED
     assert "absent" in capsys.readouterr().err
-    assert et.main(["--shell"], root=str(root)) is ExitCode.SUCCESS
+    assert et.main(["--shell"], root=str(root)) is ExitCode.OK
     assert _helper_sh(root).is_file()
-    assert et.main(["--shell", "--check"], root=str(root)) is ExitCode.SUCCESS
+    assert et.main(["--shell", "--check"], root=str(root)) is ExitCode.OK
     assert "up to date" in capsys.readouterr().out
 
 
@@ -908,7 +1077,7 @@ def test_main_shell_refuses_a_helper_reached_through_a_symlink(tmp_path, capsys)
 
 
 def test_the_shipped_shell_helper_is_current(capsys):
-    assert et.main(["--shell", "--check"], root=str(_ROOT)) is ExitCode.SUCCESS
+    assert et.main(["--shell", "--check"], root=str(_ROOT)) is ExitCode.OK
     assert "up to date" in capsys.readouterr().out
 
 
@@ -1080,8 +1249,8 @@ def _run_sh(tmp_path, body, shell):
             14,
             "x: bad: a.json; fix it\n",
         ),
-        ('exit_fail "$EXIT_FAILURE" one two three', 1, "one: two; three\n"),
-        ('exit_fail "$EXIT_SUCCESS" a b c', 2, "not a failure"),
+        ('exit_fail "$EXIT_FAILED" one two three', 1, "one: two; three\n"),
+        ('exit_fail "$EXIT_OK" a b c', 2, "not a failure"),
         ("exit_fail 7 a b c", 2, "not a failure"),
         ('exit_fail "$EXIT_USAGE" a b', 2, "four"),
         ('exit_fail "$EXIT_USAGE" a "  " c', 2, "blank"),
@@ -1141,3 +1310,68 @@ def test_guide_os_errors_keep_the_reason_and_hide_the_path(
     assert reason in printed
     assert "<hidden: it holds an @>" in printed
     assert "GUIDE_SENTINEL" not in printed
+
+
+@pytest.mark.parametrize(
+    "shadow",
+    [
+        "def helper():\n    return ExitCode.FAILED\n",
+        "helper = lambda: ExitCode.FAILED\n",
+    ],
+)
+@pytest.mark.parametrize("nested", [False, True])
+def test_shadowed_helper_is_not_followed(shadow, nested):
+    helper = "def helper():\n    return ExitCode.OK\n" + shadow
+    if nested:
+        source = (
+            "def main():\n"
+            + "".join("    " + line + "\n" for line in helper.splitlines())
+            + "    return helper()\n"
+        )
+    else:
+        source = helper + "def main():\n    return helper()\n"
+    tree = ast.parse(
+        "from exit_codes import ExitCode, finish\n"
+        + source
+        + "if __name__ == '__main__':\n    finish(main())\n"
+    )
+    reading = et.read_tree(tree, "tool.py", frozenset({"OK", "FAILED"}))
+    assert reading.findings
+    assert reading.names == frozenset()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def helper():\n    return ExitCode.FAILED\ndef main():\n    return passthrough(helper())\n",
+        "helper = lambda: ExitCode.FAILED\ndef main():\n    return passthrough(helper())\n",
+        "def mutate():\n    global helper\n    helper = lambda: ExitCode.FAILED\ndef main():\n    return helper()\n",
+        "def main():\n    helper = lambda: ExitCode.FAILED\n    def inner():\n        return helper()\n    return inner()\n",
+        "def main():\n    def helper():\n        return ExitCode.OK\n    helper = lambda: ExitCode.FAILED\n    def inner():\n        return helper()\n    return inner()\n",
+        "def main():\n    def helper():\n        return ExitCode.OK\n    def helper():\n        return ExitCode.FAILED\n    def inner():\n        return helper()\n    return inner()\n",
+        "def main():\n    def helper():\n        return ExitCode.OK\n    def mutate():\n        nonlocal helper\n        helper = lambda: ExitCode.FAILED\n    return helper()\n",
+    ],
+)
+def test_ambiguous_helper_bindings_are_findings_even_through_passthrough(body):
+    source = (
+        _PRELUDE
+        + "def helper():\n    return ExitCode.OK\n"
+        + body
+        + "if __name__ == '__main__':\n    finish(main())\n"
+    )
+    reading = et.read_tree(ast.parse(source), "tool.py", frozenset({"OK", "FAILED"}))
+    assert reading.findings
+    assert not reading.names
+
+
+def test_unshadowed_enclosing_helper_is_followed():
+    source = (
+        _PRELUDE + "def main():\n"
+        "    def helper():\n        return ExitCode.OK\n"
+        "    def inner():\n        return helper()\n"
+        "    return inner()\n"
+        "if __name__ == '__main__':\n    finish(main())\n"
+    )
+    reading = et.read_tree(ast.parse(source), "tool.py", frozenset({"OK"}))
+    assert not reading.findings
+    assert reading.names == frozenset({"OK"})

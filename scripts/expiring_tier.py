@@ -125,8 +125,10 @@ def load_policy(root: str) -> Policy:
         raise TierError("; ".join(exc.lines)) from exc
     # The loader's row already holds the spelling to YYYY-MM-DD, so this
     # parse cannot fail on a value resolve handed out.
-    expires = datetime.date.fromisoformat(values[_EXPIRES])
-    ceiling = datetime.date.fromisoformat(expiring_tier_data.CEILING)
+    # check_X reaches this policy on the 3.6 hook interpreter, where date has
+    # no fromisoformat. The loader already holds the exact calendar grammar.
+    expires = datetime.datetime.strptime(values[_EXPIRES], "%Y-%m-%d").date()
+    ceiling = datetime.datetime.strptime(expiring_tier_data.CEILING, "%Y-%m-%d").date()
     if expires > ceiling:
         raise TierError(
             "%s: expiring_tier.expires is %s, later than the ceiling %s that "
@@ -172,7 +174,7 @@ def read_baseline(root: str, relpath: str) -> Optional[Dict[str, Any]]:
 def run_today(root: str) -> datetime.date:
     """The day this run judges by (scripts/run_date.py `today`)."""
     try:
-        return run_date.today(os.environ, run_date.load(root))
+        return run_date.today(policy=run_date.load(root), root=root)
     except run_date.RunDateError as exc:
         raise TierError(str(exc)) from exc
 

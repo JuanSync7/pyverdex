@@ -3,7 +3,7 @@
 title: Trace requirements — judge every requirement as covered, a documented gap or uncovered, and write the matrix
 kind: script
 layer: n/a
-summary: The command line `make trace` runs; it calls scripts/traceability.py and holds no judging logic. It reads config/project.json `traceability`, refuses, before reading a spec or writing anything, a `matrix_path`, its temporary file, a `specs_root`, a `tests_root` or a `matrix_schema` reached through a symlink (the config's path check and git's ignore rule both judge the text of a path, not where it leads) and a `matrix_path` git does not ignore, writes a red `incomplete` matrix first so a run that stops never leaves an earlier green one standing, reads pytest's collection rule from the project's own ini without collecting a test, then judges every requirement and replaces `traceability.matrix_path` whole with the canonical matrix. Exit 0 when every unit is covered or a documented gap and there is no finding, 1 when there is a finding (each is one stderr line), 14 for a present manifest the loader refuses (2 for a conflict hunk or an absent manifest), and 2 when it could not judge or could not say so in a matrix: a refused `traceability` block, a symlinked or un-ignored path, a repository git cannot read, an unreadable schema, spec or test file, a collection rule pytest could not give, or a `matrix_path` the filesystem will not let it write (a directory already there, a file where its directory goes), which is one stderr line naming the configured path and leaves no temporary file. It imports no test and runs none. It is not the gate test (tests/integration/test_requirement_traceability.py judges the same tree in the suite) and not a coverage tool: it says a test names a requirement, never that the test proves it.
+summary: The command line `make trace` runs; it calls scripts/traceability.py and holds no judging logic. It reads config/project.json `traceability`, refuses, before reading a spec or writing anything, a `matrix_path`, a `specs_root`, a `tests_root` or a `matrix_schema` reached through a symlink (the config's path check and git's ignore rule both judge the text of a path, not where it leads) and a `matrix_path` git does not ignore, writes a red `incomplete` matrix first so a run that stops never leaves an earlier green one standing, reads pytest's collection rule from the project's own ini without collecting a test, then judges every requirement and replaces `traceability.matrix_path` whole with the canonical matrix. Exit 0 when every unit is covered or a documented gap and there is no finding, 1 when there is a finding (each is one stderr line), 14 for a present manifest the loader refuses (2 for a conflict hunk or an absent manifest), and 2 when it could not judge or could not say so in a matrix: a refused `traceability` block, a symlinked or un-ignored path, a repository git cannot read, an unreadable schema, spec or test file, a collection rule pytest could not give, or a `matrix_path` the filesystem will not let it write (a directory already there, a file where its directory goes), which is one stderr line naming the configured path and leaves no temporary file. Publication uses scripts/atomic_write.py with a unique, exclusively created sibling temporary file and leaves identical bytes untouched. It imports no test and runs none. It is not the gate test (tests/integration/test_requirement_traceability.py judges the same tree in the suite) and not a coverage tool: it says a test names a requirement, never that the test proves it.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_requirement_traceability.py
@@ -12,7 +12,7 @@ rerun_proof: test:tests/integration/test_requirement_traceability.py
 from __future__ import annotations
 
 import argparse
-import contextlib
+import io
 import json
 import os
 import sys
@@ -27,6 +27,7 @@ import corpus_level  # noqa: E402 — the corpus's reader of a module header
 import git_tree  # noqa: E402 — the one definition of what git ignores
 import pytest_markers  # noqa: E402
 import traceability  # noqa: E402
+from atomic_write import write_if_changed  # noqa: E402
 from child_env_entry import child_env_errors  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 
@@ -46,28 +47,12 @@ def _refused(on: str, next_step: str) -> ExitCode:
 
 
 def _write(root: str, rel: str, text: str) -> None:
-    """Replace *rel* whole: written beside it, then renamed, so a reader never
-    sees half a matrix. O_NOFOLLOW makes the kernel refuse a temporary file
-    that became a symlink after the check in main."""
+    """Publish the matrix through an exclusively created sibling file."""
     path = os.path.join(root, *rel.split("/"))
-    tmp = path + ".tmp"
     try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644)
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(text)
-        os.replace(tmp, path)
+        write_if_changed(path, text)
     except OSError as exc:
-        _discard(tmp)
         raise _Unwritable(rel, exc) from None
-
-
-def _discard(path: str) -> None:
-    """Remove the file at *path* if there is one. Whatever stops that (it is
-    a directory, or its directory cannot be written) is the failure the caller
-    is already reporting, so it is not a second one."""
-    with contextlib.suppress(OSError):  # noqa: DROP002 -- whatever stops the removal is the failure the caller already reports
-        os.remove(path)
 
 
 class _Unwritable(Exception):
@@ -91,6 +76,20 @@ class _Unwritable(Exception):
 
 def _load_policy(root: str) -> traceability.Policy:
     manifest = config_loader.read(root, traceability.MANIFEST)
+    # The KEYS rows say a key exists and what JSON type it has; a fault there
+    # is a config fault (the loader's own lines), and load_policy judges what
+    # the values hold. The lines are in the exception, so none is written here.
+    config_loader.resolve(
+        manifest,
+        config_loader.rows(
+            *(
+                (traceability.BLOCK, key)
+                for key in ("statuses", "ears_patterns", "ears_modal")
+            )
+        ),
+        traceability.MANIFEST,
+        stream=io.StringIO(),
+    )
     return traceability.load_policy(manifest)
 
 
@@ -99,7 +98,8 @@ def _read_bounds(root: str, policy: traceability.Policy) -> traceability.Bounds:
     try:
         with open(path, encoding="utf-8") as fh:
             schema = json.load(fh)
-    except (OSError, ValueError) as exc:
+            config_loader.check_json_depth(schema)
+    except (OSError, ValueError, RecursionError) as exc:
         raise traceability.TraceError(
             "%s `%s.matrix_schema` %r cannot be read (%s)"
             % (
@@ -201,7 +201,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
 
         rel = policy.matrix_path
-        guarded = [rel, rel + ".tmp"]
+        guarded = [rel]
         read = [policy.specs_root, policy.tests_root, policy.matrix_schema]
         linked = git_tree.through_symlink(root, guarded + read)
         if linked:
@@ -287,9 +287,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         _summary(rel, judgement, policy)
         if judgement.result == "pass":
-            return ExitCode.SUCCESS
+            return ExitCode.OK
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "%s: a requirement is not covered, or a marker names no requirement"
             % _NAME,
             "%d finding(s), listed above and in %s" % (len(judgement.findings), rel),

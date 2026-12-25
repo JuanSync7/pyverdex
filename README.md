@@ -163,7 +163,7 @@ The repository layout, the document headers and the checks come from the
 [Project Keel](https://github.com/JuanSync7/project-keel) template, brought in
 with `copier` so that `copier update` can bring in its later fixes.
 [`CONVENTIONS.md`](CONVENTIONS.md) is the reference for the layout and the
-labels; [`AGENT.md`](AGENT.md) holds the rules for anyone, human or agent,
+labels; [`AGENTS.md`](AGENTS.md) holds the rules for anyone, human or agent,
 changing the code.
 
 | To check | Run |
@@ -197,7 +197,6 @@ template's own example, which its checks and transports still use.
 ├── models/      template: model adapters
 ├── runtimes/    template: engines that run an agent's plan
 ├── evals/       template: evaluation cases
-├── playbooks/   template: copies of shared playbooks, written only by the sync
 ├── containers/  template: Dockerfiles and compose files
 ├── ops/         template: deployment and operations files
 ├── test-docs/   test plans and the coverage register

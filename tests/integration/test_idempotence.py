@@ -10,7 +10,6 @@ from __future__ import annotations
 import ast
 import json
 import os
-import select
 import shutil
 import signal
 import subprocess
@@ -27,7 +26,10 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure as cs  # noqa: E402
 import config_loader  # noqa: E402
+import pytest_markers  # noqa: E402
 from child_env import build_child_env  # noqa: E402
+
+from child_read import read_child  # noqa: E402
 
 # This file, as a `rerun_proof:` names it.
 _THIS_PROOF = "test:tests/integration/test_idempotence.py"
@@ -72,9 +74,60 @@ def _covered_here() -> set[str]:
     """Every module a case below actually re-runs, read from this file's own
     `@covers` marks so the two lists cannot drift apart silently."""
     tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
-    covered = set()
+    rule = pytest_markers.collection_rule_from_ini(str(_ROOT), "tests")
+    # A true literal condition disables every run just as skip does. Keep
+    # dynamic conditions undecided, as the shared marker reader does.
+    for call in ast.walk(tree):
+        if (
+            isinstance(call, ast.Call)
+            and isinstance(call.func, ast.Attribute)
+            and pytest_markers.is_marker(call.func, "skipif")
+        ):
+            conditions = call.args + [
+                keyword.value for keyword in call.keywords if keyword.arg == "condition"
+            ]
+            if any(
+                isinstance(value, ast.Constant)
+                and not isinstance(value.value, str)
+                and value.value
+                for value in conditions
+            ):
+                call.func.attr = "skip"
+    nonrunning = pytest_markers.nonrunning_tests(tree, rule)
+    proofs: dict[int, ast.FunctionDef | ast.AsyncFunctionDef] = {}
+    # A virtual marker lets the shared collection reader retain each source
+    # definition's identity, including definitions shadowed by later statements.
     for node in ast.walk(tree):
-        if not isinstance(node, ast.FunctionDef):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            marker = ast.parse("pytest.mark.covers()", mode="eval").body
+            assert isinstance(marker, ast.Call)
+            node.decorator_list.append(marker)
+            proofs[id(marker)] = node
+    collected = pytest_markers.marked_tests(tree, "covers", rule)
+    skip_names = {"pytest.skip"}
+    for imported in ast.walk(tree):
+        if isinstance(imported, ast.Import):
+            skip_names.update(
+                (alias.asname or alias.name) + ".skip"
+                for alias in imported.names
+                if alias.name == "pytest"
+            )
+        elif isinstance(imported, ast.ImportFrom) and imported.module == "pytest":
+            skip_names.update(
+                alias.asname or alias.name
+                for alias in imported.names
+                if alias.name == "skip"
+            )
+    covered = set()
+    for identity, node in proofs.items():
+        if not set(collected.get(identity, [])) - nonrunning:
+            continue
+        if any(
+            isinstance(stmt, ast.Expr)
+            and isinstance(stmt.value, ast.Call)
+            and ast.unparse(stmt.value.func) in skip_names
+            for stmt in node.body
+        ):
             continue
         doc = ast.get_docstring(node) or ""
         for line in doc.splitlines():
@@ -479,8 +532,8 @@ ar.finish(ar.main(sys.argv[3:]))
         stderr=subprocess.PIPE,
     ) as child:
         try:
-            assert select.select([child.stdout], [], [], timeout)[0], "cut not reached"
-            assert child.stdout.readline().decode().strip() == seam
+            assert child.stdout is not None
+            assert read_child(child.stdout, timeout, line=True).decode().strip() == seam
             child.kill()
             assert child.wait(timeout=timeout) == -signal.SIGKILL
         finally:

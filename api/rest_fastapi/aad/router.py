@@ -9,13 +9,15 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from .descriptor import card_to_aad
+from .descriptor import AadAuthKind, card_to_aad
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from backend.agent_surface import AgentSurface
 
 __all__ = ["build_aad_router"]
@@ -33,6 +35,7 @@ def build_aad_router(
     ask_path: str = "/ask",
     health_path: str = "/health",
     auth_kind: str = "none",
+    auth_dependency: Callable[..., object] | None = None,
 ) -> APIRouter:
     """Return a FastAPI router that exposes ``surface`` over the AAD wire contract.
 
@@ -45,7 +48,24 @@ def build_aad_router(
 
     The vendor (AAD) shape is confined to this adapter; the surface stays
     neutral, so a second dialect is a sibling router, not a change here.
+
+    ``auth_kind`` accepts ``none``, ``api_key`` or ``bearer``. The latter two
+    require a caller-supplied ``auth_dependency`` that enforces credentials
+    before ask runs; this adapter supplies no credential checker. ``none``
+    refuses a dependency so the descriptor matches the route. Invalid
+    combinations raise ``ValueError`` naming the argument.
     """
+    try:
+        kind = AadAuthKind(auth_kind)
+    except ValueError as exc:
+        raise ValueError(
+            "auth_kind is not a supported AAD authentication kind"
+        ) from exc
+    if kind is AadAuthKind.NONE and auth_dependency is not None:
+        raise ValueError("auth_kind='none' refuses auth_dependency")
+    if kind is not AadAuthKind.NONE and auth_dependency is None:
+        raise ValueError("auth_dependency is required when auth_kind is not 'none'")
+
     router = APIRouter()
     descriptor = card_to_aad(
         surface.card(),
@@ -64,7 +84,11 @@ def build_aad_router(
     def aad_descriptor_fallback() -> JSONResponse:
         return JSONResponse(descriptor)
 
-    @router.post(ask_path, operation_id="ask")
+    @router.post(
+        ask_path,
+        operation_id="ask",
+        dependencies=[Depends(auth_dependency)] if auth_dependency is not None else [],
+    )
     def ask(body: _AskBody) -> dict:
         reply = surface.ask(body.question)
         return {

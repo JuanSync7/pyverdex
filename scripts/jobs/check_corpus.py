@@ -3,7 +3,7 @@
 title: Check corpus job
 kind: script
 layer: n/a
-summary: Deterministic: validate wiki/corpus.json integrity and that build is reproducible.
+summary: Deterministic: validate wiki/corpus.json integrity and that build is reproducible. An unlistable visibility-chain directory or an unreadable corpus source exits CONFIG naming that directory or source.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import config_loader  # noqa: E402
 from build_corpus import build_corpus, config_fault  # noqa: E402
 from check_structure import VISIBILITY_ORDER  # noqa: E402
+from corpus_level import ChainWalkRefused, shape_fault  # noqa: E402
 from corpus_vocabulary import OWNER_SOURCES  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 from link_corpus import link_corpus  # noqa: E402
@@ -80,8 +81,10 @@ def _load_corpus(path: str) -> tuple:
     escaped as a traceback from `make verify` when only ValueError was caught."""
     try:
         with open(path, encoding="utf-8-sig") as fh:
-            return json.load(fh), ""
-    except (OSError, ValueError) as exc:
+            corpus = json.load(fh)
+            config_loader.check_json_depth(corpus)
+            return corpus, ""
+    except (OSError, ValueError, RecursionError) as exc:
         return None, str(exc)
 
 
@@ -125,6 +128,28 @@ def validate(corpus: dict) -> list:
     nodes = corpus.get("nodes")
     if not isinstance(nodes, list):
         return errs + ["'nodes' missing or not a list"]
+
+    # Retrieval's shared shape check runs before hashing ids, sorting tags or
+    # following edges, so malformed JSON fields become findings, not crashes.
+    fault = shape_fault(corpus)
+    if fault:
+        return errs + [fault]
+    for i, node in enumerate(nodes):
+        for field in ("visibility", "updated", "owner_origin"):
+            value = node.get(field)
+            if field == "owner_origin" and value is None:
+                continue
+            if field in node and not isinstance(value, str):
+                e(
+                    "node[%d]: %s is not a string%s"
+                    % (i, field, " or null" if field == "owner_origin" else "")
+                )
+        for link in node.get("links", []):
+            for field in ("via", "source", "kind"):
+                if not isinstance(link.get(field), str):
+                    e("node[%d]: link %s is not a string" % (i, field))
+    if errs:
+        return errs
 
     by_id = {}
     for i, n in enumerate(nodes):
@@ -213,7 +238,7 @@ def validate(corpus: dict) -> list:
                     % (nid, ln.get("kind"), sorted(LINK_KINDS))
                 )
             sc = ln.get("score")
-            if not isinstance(sc, (int, float)) or not (0.0 <= sc <= 1.0):
+            if type(sc) not in (int, float) or not (0.0 <= sc <= 1.0):
                 e("node %r: link score %r out of [0,1]" % (nid, sc))
 
     # Acyclicity of the parent chain.
@@ -237,7 +262,7 @@ def _fresh(root: str, max_links: int) -> dict:
 def _invalid(what, count):
     """The line a red run ends on, after its ERROR lines."""
     return report(
-        ExitCode.FAILURE,
+        ExitCode.FAILED,
         "check_corpus: the corpus is not valid",
         "%s (%d ERROR line(s) above)" % (what, count),
         "fix what each ERROR line names; a stale corpus is regenerated with "
@@ -268,6 +293,13 @@ def main(argv=None) -> int:
         )
     try:
         return _check(args)
+    except ChainWalkRefused as exc:
+        return report(
+            ExitCode.CONFIG,
+            "check_corpus: visibility chain cannot be walked",
+            exc.directory,
+            "restore directory listing access, then rerun",
+        )
     except config_loader.ConfigError as exc:
         what, where, then = config_fault(exc, "check_corpus", "rerun")
         return report(
@@ -292,7 +324,7 @@ def _check(args: argparse.Namespace) -> int:
         )
         if not os.path.exists(path):
             return report(
-                ExitCode.FAILURE,
+                ExitCode.FAILED,
                 "check_corpus: no corpus at the path --corpus names",
                 args.corpus,
                 "build one with `make site-data`, or correct the path",
@@ -300,7 +332,7 @@ def _check(args: argparse.Namespace) -> int:
         corpus, why = _load_corpus(path)
         if why:
             return report(
-                ExitCode.FAILURE,
+                ExitCode.FAILED,
                 "check_corpus: the corpus could not be read",
                 "%s (%s)" % (args.corpus, why),
                 "regenerate it with `make site-data`",
@@ -327,7 +359,7 @@ def _check(args: argparse.Namespace) -> int:
             "check_corpus: %s valid (%d nodes)"
             % (args.corpus, len(corpus.get("nodes", [])))
         )
-        return ExitCode.SUCCESS
+        return ExitCode.OK
 
     # Default: build fresh, validate integrity, then prove reproducibility.
     first = _fresh(args.root, args.max_links)
@@ -393,7 +425,7 @@ def _check(args: argparse.Namespace) -> int:
             sum(len(n.get("links", [])) for n in first["nodes"]),
         )
     )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

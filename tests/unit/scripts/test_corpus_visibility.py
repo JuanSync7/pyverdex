@@ -2,7 +2,7 @@
 title: Unit — the corpus's visibility fails closed along each node's README chain
 kind: tests
 layer: n/a
-summary: build_corpus gives each doc, section, module and symbol the most restrictive visibility stated on its chain — its own frontmatter or docstring and every README.md from its directory up to the root — in scripts/check_structure.py VISIBILITY_ORDER, so a child README that states none, or states a looser level, can never hide a confidential parent; with nothing stated anywhere a node is `internal`, and a value outside the vocabulary outranks every member so check_corpus refuses each node under it. A file reached by several paths, one link, several links or a chain of links, takes the strictest chain of every path the walk reaches it by and of its target inside the root, whichever directory name sorts first, and a README.md that cannot be read, a dangling or looping link or a link to a directory included, passes on a marker that outranks every level, so it blocks every node below it.
+summary: build_corpus gives each doc, section, module and symbol the most restrictive visibility stated on its chain — its own frontmatter or docstring and every README.md from its directory up to the root — in scripts/check_structure.py VISIBILITY_ORDER, so a child README that states none, or states a looser level, can never hide a confidential parent; with nothing stated anywhere a node is `internal`, and a value outside the vocabulary outranks every member so check_corpus refuses each node under it. A file reached by several paths, one link, several links or a chain of links, takes the strictest chain of every path the walk reaches it by and of its target inside the root, whichever directory name sorts first, and a README.md that cannot be read, a dangling or looping link or a link to a directory included, passes on a marker that outranks every level, so live readers block every node below it; a listed undecodable or unconfined source instead refuses the build before publication.
 """
 
 import itertools
@@ -18,6 +18,7 @@ sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 import build_corpus as bc  # noqa: E402
 import check_corpus as cc  # noqa: E402
 import check_structure as cs  # noqa: E402
+import config_loader  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -304,7 +305,8 @@ def test_a_symlink_to_a_file_outside_the_root_reads_no_readme_outside_it(tmp_pat
     _write(tmp_path, "outside/x.md", _readme("x", None, None))
     _write(repo, "docs/README.md", _readme("docs-readme", None, "internal"))
     (repo / "docs" / "x.md").symlink_to(tmp_path / "outside" / "x.md")
-    assert _visibility(repo)["x"] == "internal"
+    with pytest.raises(config_loader.ConfigUnreadable, match="docs/x.md.*source"):
+        _visibility(repo)
 
 
 def test_a_symlink_into_a_sibling_whose_name_extends_the_root_s_is_outside_it(
@@ -317,7 +319,8 @@ def test_a_symlink_into_a_sibling_whose_name_extends_the_root_s_is_outside_it(
     _write(tmp_path, "repo-x/x.md", _readme("x", None, None))
     _write(repo, "docs/README.md", _readme("docs-readme", None, "internal"))
     (repo / "docs" / "x.md").symlink_to(tmp_path / "repo-x" / "x.md")
-    assert _visibility(repo)["x"] == "internal"
+    with pytest.raises(config_loader.ConfigUnreadable, match="docs/x.md.*source"):
+        _visibility(repo)
 
 
 def test_a_root_reached_through_a_link_spells_the_whole_chain_under_it(tmp_path):
@@ -353,7 +356,8 @@ def test_a_symlink_changes_no_owner(tmp_path):
 
 def test_an_unreadable_readme_makes_every_node_below_it_unrankable(tmp_path):
     """A README that cannot be decoded may state any level, so nothing below
-    it is ranked as looser: each node keeps a marker check_corpus refuses."""
+    it is ranked as looser. The live reader retains its unreadable marker;
+    the build refuses the listed source before publication."""
     _write(tmp_path, "src/README.md", _readme("src-readme", None, "public"))
     (tmp_path / "src" / "pkg").mkdir()
     (tmp_path / "src" / "pkg" / "README.md").write_bytes(
@@ -361,14 +365,14 @@ def test_an_unreadable_readme_makes_every_node_below_it_unrankable(tmp_path):
     )
     _write(tmp_path, "src/pkg/m.py", _module("public"))
     _write(tmp_path, "src/pkg/d.md", _readme("d", None, "public"))
-    corpus = bc.build_corpus(str(tmp_path))
-    vis = {n["node_id"]: n["visibility"] for n in corpus["nodes"]}
-    for node_id in ("src/pkg/m-py", "src/pkg/m-py::f", "d", "d#part"):
-        assert vis[node_id] not in _ORDER, (node_id, vis[node_id])
-        assert cs.strictest_visibility(["restricted", vis[node_id]]) == vis[node_id]
-    assert vis["src-readme"] == "public"
-    refused = [e for e in cc.validate(corpus) if "invalid visibility" in e]
-    assert any("src/pkg/m-py" in e for e in refused), refused
+    marker, _ = cs.read_readme(str(tmp_path / "src/pkg/README.md"))
+    assert marker is cs.UNREADABLE_README
+    assert (
+        cs.strictest_visibility(["restricted", marker["visibility"]])
+        == marker["visibility"]
+    )
+    with pytest.raises(config_loader.ConfigUnreadable, match="src/pkg/README.md"):
+        bc.build_corpus(str(tmp_path))
 
 
 @pytest.mark.parametrize("target", ["../../gone/README.md", "README.md"])
@@ -381,10 +385,10 @@ def test_a_readme_link_that_reaches_no_file_is_unreadable(tmp_path, target):
     (tmp_path / "src" / "pkg" / "README.md").symlink_to(target)
     _write(tmp_path, "src/pkg/m.py", _module("public"))
     _write(tmp_path, "src/pkg/d.md", _readme("d", None, "public"))
-    vis = _visibility(tmp_path)
-    for node_id in ("src/pkg/m-py", "src/pkg/m-py::f", "d", "d#part"):
-        assert vis[node_id] == cs.UNREADABLE_VISIBILITY, (node_id, vis[node_id])
-    assert vis["src-readme"] == "public"
+    marker, _ = cs.read_readme(str(tmp_path / "src/pkg/README.md"))
+    assert marker is cs.UNREADABLE_README
+    with pytest.raises(config_loader.ConfigUnreadable, match="src/pkg/README.md"):
+        _visibility(tmp_path)
 
 
 @pytest.mark.parametrize("target", [".", "../other"])

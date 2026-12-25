@@ -45,6 +45,31 @@ def _run(root, *argv):
     return code, out.getvalue(), err.getvalue()
 
 
+@pytest.mark.parametrize("port", [1, 9123, 65535])
+def test_rest_development_port_is_configurable(tmp_path, port):
+    code, out, err = _run(
+        _project(tmp_path, {"transports": {"rest": {"port": port}}}),
+        "transports.rest.port",
+    )
+    assert (code, out, err) == (ExitCode.OK, str(port) + "\n", "")
+
+
+@pytest.mark.parametrize("port", [0, -1, 65536, True, "9123", None])
+def test_rest_development_port_refuses_invalid_ports(tmp_path, port):
+    code, out, err = _run(
+        _project(tmp_path, {"transports": {"rest": {"port": port}}}),
+        "transports.rest.port",
+    )
+    assert (code, out) == (ExitCode.CONFIG, "")
+    assert "transports.rest.port" in err
+
+
+def test_rest_development_port_has_an_announced_default(tmp_path):
+    code, out, err = _run(_project(tmp_path, {}), "transports.rest.port")
+    assert (code, out) == (ExitCode.OK, "8000\n")
+    assert "[using default] transports.rest.port = 8000" in err
+
+
 @pytest.mark.parametrize(
     "manifest, key, printed",
     [
@@ -65,18 +90,18 @@ def _run(root, *argv):
 )
 def test_a_set_value_is_printed_one_line(tmp_path, manifest, key, printed):
     code, out, err = _run(_project(tmp_path, manifest), key)
-    assert (code, out) == (ExitCode.SUCCESS, printed), err
+    assert (code, out) == (ExitCode.OK, printed), err
 
 
 def test_an_unset_key_prints_its_default_and_the_loader_announces_it(tmp_path):
     code, out, err = _run(_project(tmp_path, {}), "shell.linter")
-    assert (code, out) == (ExitCode.SUCCESS, "shellcheck\n"), err
+    assert (code, out) == (ExitCode.OK, "shellcheck\n"), err
     assert "[using default] shell.linter" in err, err
 
 
 def test_a_null_default_is_printed_as_json_null(tmp_path):
     code, out, err = _run(_project(tmp_path, {}), "shell.no_scripts")
-    assert (code, out) == (ExitCode.SUCCESS, "null\n"), err
+    assert (code, out) == (ExitCode.OK, "null\n"), err
 
 
 def test_a_variable_only_row_reads_the_environment_without_the_file(
@@ -84,7 +109,7 @@ def test_a_variable_only_row_reads_the_environment_without_the_file(
 ):
     monkeypatch.setenv("KEEL_MCP_MODEL", "some-model")
     code, out, err = _run(_project(tmp_path, None), "KEEL_MCP_MODEL")
-    assert (code, out) == (ExitCode.SUCCESS, "some-model\n"), err
+    assert (code, out) == (ExitCode.OK, "some-model\n"), err
 
 
 @pytest.mark.parametrize(
@@ -128,7 +153,9 @@ def test_a_wrong_value_refusal_is_printed_exactly_once(tmp_path):
     manifest["shell"]["formatter"] = 3
     code, out, err = _run(_project(tmp_path, manifest), "shell.formatter")
     assert (code, out) == (ExitCode.CONFIG, ""), err
-    refusal = "config/project.json: shell.formatter is integer 3; accepted: a non-empty string"
+    refusal = (
+        "config/project.json: shell.formatter is integer; accepted: a non-empty string"
+    )
     assert err.count(refusal) == 1, err
 
 
@@ -151,44 +178,10 @@ def test_recursive_config_is_config_naming_the_file_without_output(
     monkeypatch.setattr(loader, "KEYS", (row,))
     root = _project(tmp_path, None)
     target = root / relpath
-    if fault == "decoder":
-        depth = sys.getrecursionlimit() + 1
-    else:
-        value: object = "leaf"
-        depth = 0
-        while depth <= sys.getrecursionlimit():
-            try:
-                json.dumps(value, sort_keys=True)
-            except RecursionError:  # noqa: DROP001 -- the probe found JSON's limit
-                break
-            value = [value]
-            depth += 1
-        else:
-            pytest.fail("json.dumps accepted nesting past the recursion limit")
-    # Work down from the rendering boundary to find a value the decoder accepts
-    # but resolve cannot use; decoder and copying limits differ by runtime.
-    for nesting in range(depth, 0, -1):
-        member = "[" * nesting + '"private-probe"' + "]" * nesting
-        body = '{"leaf":' + member + "}" if fault == "copy" else "[" + member + "]"
-        target.write_text('{"nested":' + body + "}", encoding="utf-8")
-        if fault == "decoder":
-            break
-        try:
-            loaded = loader.read(str(root), relpath)
-        except loader.ConfigUnreadable as exc:
-            # Too deep to decode: the refusal still names the file and never
-            # the value, then the loop tries a shallower nesting.
-            assert exc.path == relpath and "private-probe" not in str(exc), exc
-            continue
-        try:
-            loader.resolve(loaded, (row,), relpath, environ={}, stream=io.StringIO())
-        except RecursionError:  # noqa: DROP001 -- the base's resolution crash is the fixture
-            break
-        except loader.ConfigError as exc:
-            if fault == "copy" or "<hidden: nested too deep to show>" in str(exc):
-                break
-    else:
-        pytest.skip("no nesting decodes but fails resolution on this runtime")
+    depth = loader.JSON_MAX_DEPTH + 1
+    member = "[" * (depth - 2) + '"private-probe"' + "]" * (depth - 2)
+    body = '{"leaf":' + member + "}" if fault == "copy" else "[" + member + "]"
+    target.write_text('{"nested":' + body + "}", encoding="utf-8")
     code, out, err = _run(root, "nested")
     assert (code, out) == (ExitCode.CONFIG, ""), err
     assert relpath in err and "nested" in err, err
@@ -231,5 +224,28 @@ def test_keel_s_own_config_answers_every_non_secret_row(monkeypatch):
     assert keys, "KEYS declares no file row -- a pass over zero items"
     for key in keys:
         code, out, err = _run(_ROOT, key)
-        assert code == ExitCode.SUCCESS, (key, err)
+        assert code == ExitCode.OK, (key, err)
         assert out.endswith("\n") and out.count("\n") == 1, (key, out)
+
+
+@pytest.mark.parametrize("relpath", ["config/project.json", "config/practices.json"])
+def test_config_get_accepts_the_nesting_boundary(tmp_path, monkeypatch, relpath):
+    loader = config_get.config_loader
+    row = loader.Key(
+        ("nested",),
+        "object",
+        loader.NONE,
+        secret=False,
+        meaning="nesting boundary",
+        env=None,
+        file=relpath,
+        accepts=None,
+    )
+    monkeypatch.setattr(loader, "KEYS", (row,))
+    root = _project(tmp_path, None)
+    depth = loader.JSON_MAX_DEPTH - 2
+    body = '{"leaf":' + "[" * depth + "0" + "]" * depth + "}"
+    (root / relpath).write_text('{"nested":' + body + "}", encoding="utf-8")
+    code, out, err = _run(root, "nested")
+    assert code == ExitCode.OK, err
+    assert json.loads(out) == json.loads(body)

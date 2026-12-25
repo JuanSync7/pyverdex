@@ -2,10 +2,11 @@
 title: Integration — every endpoint an enabled transport serves is named by an e2e scenario or exempt with a reason
 kind: tests
 layer: n/a
-summary: The CONVENTIONS section 17 end-to-end gate. It derives each enabled transport's endpoints from the code, never from a list - the REST app's OpenAPI paths (written by the transport's exporter as a child), each MCP server's tools (asked over its real stdio), each gRPC service's rpcs (read from its .proto files) - and fails when one is neither named by a scenario under config/project.json `e2e.scenario_dir` with `@pytest.mark.<e2e.marker>("<id>")` nor exempt in `e2e.exempt` with a reason. It fails closed: a route the app serves that its OpenAPI document cannot list (an allowlist over a child's walk of the routes the app loads, plus a syntax pass that points at the line), a marker it cannot read or that applies to no test pytest collects, an unknown source kind, a stale marker, a stale, redundant or reasonless exemption, and a deriver that finds nothing are each red. Unreadable files below directories pytest skips warn with their path and reason instead of stopping the scan; readable markers there name no endpoint and remain findings. Each fault-injection twin plants one fault and asserts exactly one more finding; the unreadable-file case asserts one warning for its one planted file. The REST half skips, naming the `transport` extra, without FastAPI; the MCP and proto halves still judge.
+summary: The CONVENTIONS section 17 end-to-end gate. It derives each enabled transport's endpoints from the code, never from a list - the REST app's OpenAPI paths (written by the transport's exporter as a child), the OpenAPI paths of each HTTP app config/project.json `e2e.apps` declares (asked in a child, ids led by the app's name), each MCP server's tools (asked over its real stdio), each gRPC service's rpcs (read from its .proto files) - and fails when one is neither named by a scenario under config/project.json `e2e.scenario_dir` with `@pytest.mark.<e2e.marker>("<id>")` nor exempt in `e2e.exempt` with a reason. It fails closed: a route the app serves that its OpenAPI document cannot list, or that it leaves out although the walk saw it served, and an operation it lists that no route serves (an allowlist over a child's walk of the routes the app loads, plus a syntax pass that points at the line), a marker it cannot read, in a file `python_files` excludes, that applies to no test the reader can prove pytest collects (unresolved inherited methods and imported/assigned test-like names included), or whose tests all have source-visible unconditional skips or first applicable false-run xfail marks (read by scripts/pytest_markers.py `nonrunning_tests`, with the same limits as requirement tracing), an unknown source kind, a stale marker, a stale, redundant or reasonless exemption, and a deriver that finds nothing are each red. Unreadable files below directories pytest skips warn with their path and reason instead of stopping the scan; readable markers there name no endpoint and remain findings. Each fault-injection twin plants one fault and asserts exactly one more finding; the unreadable-file case asserts one warning for its one planted file. The REST half skips, naming the `transport` extra, without FastAPI; the MCP and proto halves still judge; an app `e2e.apps` declares never skips, because declaring it says it exists: a missing framework, directory or import is red, naming the app, the cause and the fix.
 """
 
 import ast
+import importlib.util
 import json
 import os
 import re
@@ -18,7 +19,14 @@ from pathlib import Path
 
 import pytest
 from scripts.child_env import build_child_env
-from scripts.pytest_markers import attached_markers, dir_recursed, full_rule
+from scripts.pytest_markers import (
+    CollectionRule,
+    dir_recursed,
+    file_collected,
+    full_rule,
+    marked_tests,
+    nonrunning_tests,
+)
 from scripts.pytest_markers import is_marker as _is_marker
 
 import bounded_cache
@@ -174,19 +182,19 @@ def route_form_errors(root, rest_dir):
 def unlisted_route_errors(walk):
     """One error per route the app serves that its OpenAPI document cannot
     list. It is an allowlist over what the server loads (tests/live_server.py
-    `rest_routes`), so a route form nobody anticipated is red, not skipped: a
+    `app_routes`), so a route form nobody anticipated is red, not skipped: a
     route passes only as an APIRoute whose effective `include_in_schema` is
-    True, or as one of the framework's own documentation routes, which the
-    app's settings name."""
+    True, or as one of the framework's own documentation routes, which the walk
+    marks by the route's endpoint (an app's docs settings are not evidence: they
+    keep a default path on an app that serves none)."""
     routes = walk.get("routes") if isinstance(walk, dict) else None
-    docs = walk.get("docs") if isinstance(walk, dict) else None
-    if not isinstance(routes, list) or not isinstance(docs, list):
-        return ["the route walk returned no `routes` and `docs` lists: %r" % (walk,)]
+    if not isinstance(routes, list):
+        return ["the route walk returned no `routes` list: %r" % (walk,)]
     errors = []
     for route in routes:
         if route.get("api") and route.get("in_schema") is True:
             continue
-        if not route.get("api") and route.get("path") in docs:
+        if not route.get("api") and route.get("framework_docs") is True:
             continue
         why = (
             "it is hidden from the schema (`%s` is not True)" % _HIDDEN_KEYWORD
@@ -197,6 +205,48 @@ def unlisted_route_errors(walk):
             "%s: route `%s` is served but the OpenAPI document cannot list it: %s"
             % (route.get("where") or "<no source>", route.get("path"), why)
         )
+    return errors
+
+
+def document_mismatch_errors(walk, document):
+    """One error per (method, path) the walk saw an API route serve that the
+    OpenAPI *document* does not list, and per operation the document lists that
+    no route serves. Derivation reads the app's own document, which an app may
+    cache (a route registered after `app.openapi()` is never in it) or rewrite,
+    so the document alone cannot say what the app serves."""
+    paths = document.get("paths") if isinstance(document, dict) else None
+    if not isinstance(paths, dict):
+        return ["the OpenAPI document has no `paths` object"]
+    listed = {
+        (key.upper(), path)
+        for path, item in paths.items()
+        if isinstance(item, dict)
+        for key in item
+        if key in _HTTP_METHODS
+    }
+    errors, served = [], {}
+    for route in walk.get("routes") or []:
+        if not (route.get("api") and route.get("in_schema") is True):
+            continue
+        where = route.get("where") or "<no source>"
+        if not route.get("methods"):
+            errors.append(
+                "%s: route `%s` was walked with no methods, so it cannot be "
+                "compared with the OpenAPI document" % (where, route.get("path"))
+            )
+        for method in route.get("methods") or []:
+            served.setdefault((method.upper(), route.get("path")), where)
+    for method, path in sorted(set(served) - listed):
+        errors.append(
+            "%s: route `%s %s` is served but the OpenAPI document does not list "
+            "it: it was registered after the document was built, or the app "
+            "rewrites the document" % (served[(method, path)], method, path)
+        )
+    errors.extend(
+        "the OpenAPI document lists `%s %s` but the app serves no such route"
+        % (method, path)
+        for method, path in sorted(listed - set(served))
+    )
     return errors
 
 
@@ -246,6 +296,14 @@ def derive_openapi(root, rest_dir, e2e):
                 % (_rel(root, exporter), proc.stderr.strip())
             )
         document = json.loads(out.read_text(encoding="utf-8"))
+    errors = document_mismatch_errors(walk, document)
+    if errors:
+        raise GateError("\n".join(errors))
+    return document_endpoints("rest", document)
+
+
+def document_endpoints(prefix, document):
+    """`<prefix> <METHOD> <path>` for every operation in an OpenAPI *document*."""
     paths = document.get("paths")
     if not isinstance(paths, dict):
         raise GateError("the OpenAPI document has no `paths` object")
@@ -253,13 +311,100 @@ def derive_openapi(root, rest_dir, e2e):
     for path, item in paths.items():
         for key in item:
             if key in _HTTP_METHODS:
-                endpoints.add("rest %s %s" % (key.upper(), path))
+                endpoints.add("%s %s %s" % (prefix, key.upper(), path))
             elif key not in _PATH_ITEM_META:
                 raise GateError(
                     "OpenAPI path %r has key %r, which is neither an HTTP method "
                     "nor a path-item field this gate knows" % (path, key)
                 )
     return endpoints
+
+
+def declared_apps(root, transports):
+    """`e2e.apps` of *root*, judged: an app's name is the first word of its
+    endpoint ids, so it must not be a transport's name, or an id would be
+    read as that transport's."""
+    try:
+        apps = live_server.load_apps_config(str(root))
+    except live_server.LiveServerError as exc:
+        raise GateError(str(exc)) from None
+    available = transports.get("available") or {}
+    for name in sorted(apps):
+        if name in available:
+            raise GateError(
+                "%s: `e2e.apps.%s` names a transport: an app is a name that is "
+                "not a key of `transports.available`" % (_MANIFEST, name)
+            )
+    return apps
+
+
+def derive_app(root, name, entry, e2e):
+    """`<name> <METHOD> <path>` for every operation of the declared app *entry*,
+    by the deriver its `kind` names (_APP_DERIVERS): the one function that knows
+    the web framework. A kind with no deriver is a GateError."""
+    deriver = _APP_DERIVERS.get(entry["kind"])
+    if deriver is None:
+        raise GateError(
+            "%s: `e2e.apps.%s.kind` is %r; the kinds are %s"
+            % (_MANIFEST, name, entry["kind"], ", ".join(sorted(_APP_DERIVERS)))
+        )
+    # A declared app is a statement that it exists, so none of this skips: an
+    # app whose routes cannot be derived, for any reason, is red and says why.
+    directory = Path(root) / entry["dir"]
+    if not directory.is_dir():
+        raise GateError(
+            "%s: `e2e.apps.%s.dir` (%s) is not a directory"
+            % (_MANIFEST, name, entry["dir"])
+        )
+    module, extra = _APP_DEPENDENCY[entry["kind"]]
+    if importlib.util.find_spec(module) is None:
+        raise GateError(
+            "app %r (`e2e.apps.%s`, kind %r) cannot be derived: `%s` is not "
+            "installed; install the `%s` extra with `%s`, or remove the app "
+            "from `e2e.apps`"
+            % (name, name, entry["kind"], module, extra, optional_deps.SURFACES[extra])
+        )
+    return deriver(root, name, entry, e2e)
+
+
+def _derive_fastapi_openapi_app(root, name, entry, e2e):
+    """The deriver of kind `fastapi-openapi`: the operations of the app's OpenAPI
+    document, which a child process imports and asks. The same walk judges it as
+    judges the REST app: a route its document cannot list is red."""
+    directory = Path(root) / entry["dir"]
+    errors = route_form_errors(root, directory)
+    if errors:
+        raise GateError("\n".join(errors))
+    timeout = _expect_number(e2e.get("list_timeout_s"), "e2e.list_timeout_s")
+    try:
+        walk = live_server.app_routes(
+            str(root),
+            str(directory),
+            entry["app"],
+            timeout,
+            kind=entry["kind"],
+            factory=entry["factory"],
+            document=True,
+        )
+    except live_server.LiveServerError as exc:
+        raise GateError(str(exc)) from None
+    errors = unlisted_route_errors(walk)
+    if errors:
+        raise GateError("\n".join(errors))
+    document = walk.get("document")
+    if not isinstance(document, dict):
+        raise GateError("the route walk of %s returned no OpenAPI document" % name)
+    errors = document_mismatch_errors(walk, document)
+    if errors:
+        raise GateError("\n".join(errors))
+    return document_endpoints(name, document)
+
+
+# The derivers by `e2e.apps.<app>.kind`; live_server.APP_KINDS is the same set.
+_APP_DERIVERS = {"fastapi-openapi": _derive_fastapi_openapi_app}
+# What a kind imports, and the `optional_deps.SURFACES` extra that installs it:
+# a missing one is a finding for a declared app, never a skip.
+_APP_DEPENDENCY = {"fastapi-openapi": ("fastapi", "transport")}
 
 
 def _expect_number(value, key):
@@ -444,6 +589,16 @@ def derive_endpoints(root, transport):
     errors = source_errors(e2e, transports)
     if errors:
         raise GateError("\n".join(errors))
+    apps = declared_apps(root, transports)
+    if transport in apps:
+        endpoints = derive_app(root, transport, apps[transport], e2e)
+        if not endpoints:
+            raise GateError(
+                "%s: app %r (`e2e.apps.%s`) derived zero endpoints from %s; "
+                "an app that serves nothing is not declared"
+                % (_MANIFEST, transport, transport, apps[transport]["dir"])
+            )
+        return endpoints
     if transport not in e2e["sources"]:
         raise GateError("%s: `e2e.sources.%s` is missing" % (_MANIFEST, transport))
     kind = e2e["sources"][transport]
@@ -468,18 +623,22 @@ def derive_endpoints(root, transport):
 # -------------------------------------------------------------------- markers
 
 
-def id_errors(endpoint, e2e, transports):
-    """Why *endpoint* is not a well-formed id of an available transport."""
+def id_errors(endpoint, e2e, transports, apps=()):
+    """Why *endpoint* is not a well-formed id of an available transport or of a
+    declared app (*apps*: their names)."""
     match = _ID.match(endpoint)
     if not match:
         return ["`%s` is not `<transport> <endpoint>`" % endpoint]
     transport, body = match.groups()
-    if transport not in (transports.get("available") or {}):
+    if transport in apps:
+        kind = "openapi"
+    elif transport not in (transports.get("available") or {}):
         return [
-            "`%s` names transport %r, which is not in `transports.available`"
-            % (endpoint, transport)
+            "`%s` names transport %r, which is not in `transports.available` "
+            "and is no app in `e2e.apps`" % (endpoint, transport)
         ]
-    kind = (e2e.get("sources") or {}).get(transport)
+    else:
+        kind = (e2e.get("sources") or {}).get(transport)
     pattern = _ID_BODY.get(kind)
     if pattern is None or not pattern.match(body):
         return [
@@ -499,17 +658,22 @@ def _skipped_directory(root, path, rule):
     return None
 
 
-def scan_markers(root, rule):
+def scan_markers(
+    root: Path, rule: CollectionRule
+) -> tuple[dict[str, list[str]], list[str]]:
     """(named, errors): every `pytest.mark.<marker>("<id>")` under tests/ that
     applies to a test *rule* collects, as {id: [path:line, ...]}, and every
-    marker the gate cannot read or that applies to no collected test.
+    marker the gate cannot read or that applies to no collected, running test.
+    File patterns and source-visible nonrunning tests use the shared reader.
     Unreadable files below skipped directories warn with their path and reason;
     failures reading collected files propagate."""
     root = Path(root)
     e2e, transports = load_config(root)
+    apps = declared_apps(root, transports)
     marker = _expect(e2e.get("marker"), str, "e2e.marker")
     scenario_dir = _expect(e2e.get("scenario_dir"), str, "e2e.scenario_dir").rstrip("/")
-    named, errors = {}, []
+    named: dict[str, list[str]] = {}
+    errors: list[str] = []
     for path in _py_files(root, root / _TESTS_DIR):
         rel = _rel(root, path)
         skipped = _skipped_directory(root, path, rule)
@@ -528,7 +692,8 @@ def scan_markers(root, rule):
             )
             continue
         called = set()
-        attached = attached_markers(tree, marker, rule[:2])
+        applies = marked_tests(tree, marker, rule)
+        nonrunning = nonrunning_tests(tree, rule)
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and _is_marker(node.func, marker):
                 called.add(id(node.func))
@@ -545,12 +710,27 @@ def scan_markers(root, rule):
                         % (where, marker, scenario_dir)
                     )
                     continue
-                if id(node) not in attached:
+                if not file_collected(rel, rule[2]):
                     errors.append(
-                        "%s: an `%s` marker that %s names nothing: put it on a "
-                        "test function or class (`python_functions` %s, "
-                        "`python_classes` %s) or in a `pytestmark`"
+                        "%s: an `%s` marker in a file `python_files` %s excludes "
+                        "names nothing" % (where, marker, list(rule[2]))
+                    )
+                    continue
+                tests = applies.get(id(node), [])
+                if not tests:
+                    errors.append(
+                        "%s: an `%s` marker that %s names nothing: attach it to a "
+                        "collectible test definition (`python_functions` %s, "
+                        "`python_classes` %s); see "
+                        "docs/guides/limits-and-troubleshooting.md for source-reading limits"
                         % (where, marker, _UNATTACHED, list(rule[0]), list(rule[1]))
+                    )
+                    continue
+                if not set(tests) - nonrunning:
+                    errors.append(
+                        "%s: an `%s` marker applies only to tests that cannot run "
+                        "(source-visible skip or xfail with run=False): put it "
+                        "on a running scenario" % (where, marker)
                     )
                     continue
                 args = node.args
@@ -565,7 +745,7 @@ def scan_markers(root, rule):
                         % (where, marker)
                     )
                     continue
-                problems = id_errors(args[0].value, e2e, transports)
+                problems = id_errors(args[0].value, e2e, transports, apps)
                 if problems:
                     errors.extend("%s: %s" % (where, p) for p in problems)
                     continue
@@ -612,15 +792,16 @@ def stale_findings(endpoints, named, exempt, transports, unjudged=()):
         return endpoint.split(" ", 1)[0] not in unjudged
 
     out = [
-        "stale marker `%s` at %s: no enabled transport (%s) serves it"
-        % (endpoint, ", ".join(named[endpoint]), ", ".join(transports))
+        "stale marker `%s` at %s: no enabled transport or declared app (%s) "
+        "serves it" % (endpoint, ", ".join(named[endpoint]), ", ".join(transports))
         for endpoint in sorted(named)
         if endpoint not in endpoints and judged(endpoint)
     ]
     for endpoint in sorted(exempt):
         if endpoint not in endpoints and judged(endpoint):
             out.append(
-                "stale exemption `%s` in %s `%s`: no enabled transport (%s) serves it"
+                "stale exemption `%s` in %s `%s`: no enabled transport or "
+                "declared app (%s) serves it"
                 % (endpoint, _MANIFEST, EXEMPT_KEY, ", ".join(transports))
             )
         if endpoint in named:
@@ -662,18 +843,27 @@ def _derived(root, transport):
 
 def _all_derived(root):
     _e2e, transports = load_config(root)
+    names = _judged(root, transports)
     endpoints, skipped = set(), {}
-    for transport in transports.get("enabled") or []:
-        found, reason = _derived(str(root), transport)
+    for name in names:
+        found, reason = _derived(str(root), name)
         if reason is not None:
-            skipped[transport] = reason
+            skipped[name] = reason
         endpoints |= found
-    return endpoints, skipped, list(transports.get("enabled") or [])
+    return endpoints, skipped, names
+
+
+def _judged(root, transports):
+    """The names whose endpoints the gate derives: each enabled transport, then
+    each declared app."""
+    return list(transports.get("enabled") or []) + sorted(
+        declared_apps(root, transports)
+    )
 
 
 def _enabled():
     try:
-        return list(load_config(_ROOT)[1].get("enabled") or [])
+        return _judged(_ROOT, load_config(_ROOT)[1])
     except GateError:  # noqa: DROP001 -- the placeholder names the missing block, so the parametrized test fails on it
         return ["<config/project.json has no e2e block>"]
 
@@ -689,7 +879,7 @@ def test_every_endpoint_of_an_enabled_transport_is_named_or_exempt(
     found, reason = _derived(str(_ROOT), transport)
     if reason is not None:
         pytest.skip(reason)
-    if e2e["sources"][transport] == "none":
+    if e2e["sources"].get(transport) == "none":
         # Declared to serve nothing of its own (an edge proxy): nothing to name.
         assert found == frozenset()
         return
@@ -740,7 +930,7 @@ def _baseline(rule, endpoints=None, named=None, planted=None):
     endpoints = _all_derived(_ROOT)[0] if endpoints is None else endpoints
     named = named_endpoints(_ROOT, rule) if named is None else named
     exempt = dict(_exempt(e2e), **(planted or {}))
-    return findings(endpoints, named, exempt, transports["enabled"])
+    return findings(endpoints, named, exempt, _judged(_ROOT, transports))
 
 
 def _a_named_endpoint(endpoints, named):
@@ -1028,6 +1218,268 @@ def test_a_marker_on_a_collected_test_names_its_endpoint(tmp_path, collect_rule)
     assert sorted(mine) == ["rest GET /%s" % c for c in "abcde"], named
 
 
+@pytest.mark.parametrize(
+    "source, credited",
+    [
+        ("pytestmark = pytest.mark.endpoint('rest GET /sample')\n", False),
+        (
+            "@pytest.mark.endpoint('rest GET /sample')\n"
+            "class TestEmpty:\n    def helper(self): pass\n",
+            False,
+        ),
+        (
+            "class TestEmpty:\n"
+            "    pytestmark = pytest.mark.endpoint('rest GET /sample')\n",
+            False,
+        ),
+        (
+            "pytestmark: object = pytest.mark.endpoint('rest GET /sample')\n"
+            "def test_one(): pass\n",
+            True,
+        ),
+        (
+            "class TestBox:\n"
+            "    pytestmark: object = pytest.mark.endpoint('rest GET /sample')\n"
+            "    def test_one(self): pass\n",
+            True,
+        ),
+    ],
+    ids=[
+        "empty-module",
+        "empty-class",
+        "empty-class-mark",
+        "annotated-module",
+        "annotated-class",
+    ],
+)
+def test_endpoint_scope_requires_a_collected_test(
+    tmp_path: Path, collect_rule: CollectionRule, source: str, *, credited: bool
+) -> None:
+    root = _write_config(tmp_path, lambda data: None)
+    target = root / "tests/e2e/test_scope.py"
+    target.parent.mkdir(parents=True)
+    target.write_text("import pytest\n" + source, encoding="utf-8")
+    named, errors = scan_markers(root, collect_rule)
+    if credited:
+        assert named == {
+            "rest GET /sample": [
+                "tests/e2e/test_scope.py:2"
+                if source.startswith("pytestmark")
+                else "tests/e2e/test_scope.py:3"
+            ]
+        }
+        assert errors == []
+    else:
+        assert named == {}
+        assert len(errors) == 1 and _UNATTACHED in errors[0], errors
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "class Base:\n    def test_one(self): pass\n"
+        "@pytest.mark.skip\nclass TestChild(Base): pass\n",
+        "class Base:\n    @pytest.mark.skip\n    def test_one(self): pass\n"
+        "class TestChild(Base): pass\n",
+        "pytestmark = [pytest.mark.endpoint('rest GET /sample'), pytest.mark.skip]\n"
+        "class Base:\n    def test_one(self): pass\nclass TestChild(Base): pass\n",
+        "pytest.skip('off', allow_module_level=True)\n"
+        "class Base:\n    def test_one(self): pass\nclass TestChild(Base): pass\n",
+        "@unittest.skip('off')\nclass TestChild(unittest.TestCase):\n"
+        "    def test_one(self): pass\n",
+        "class TestChild(unittest.TestCase): pass\n",
+        "from helper import TestClient\n",
+        "from helper import make\ntest_client = make()\n",
+        "from helper import Base\nclass TestChild(Base): pass\n",
+        "class First:\n    test_one = None\n"
+        "class Second:\n    def test_one(self): pass\n"
+        "class TestChild(First, Second): pass\n",
+        "class Base:\n    __test__ = False\n    def test_one(self): pass\n"
+        "class TestChild(Base):\n    def test_two(self): pass\n",
+    ],
+    ids=[
+        "class-skip",
+        "method-skip",
+        "module-mark",
+        "module-skip",
+        "skipped-testcase",
+        "empty-testcase",
+        "imported-nontest",
+        "assigned-nontest",
+        "imported-base",
+        "mro-shadow",
+        "inherited-test-false",
+    ],
+)
+def test_endpoint_scope_requires_proven_running_tests(tmp_path, collect_rule, source):
+    root = _write_config(tmp_path, lambda data: None)
+    target = root / "tests/e2e/test_scope.py"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        "import pytest\nimport unittest\n"
+        "pytestmark = pytest.mark.endpoint('rest GET /sample')\n" + source,
+        encoding="utf-8",
+    )
+    named, errors = scan_markers(root, collect_rule)
+    assert named == {}
+    assert errors
+
+
+@pytest.mark.parametrize("placement", ["decorator", "class", "module"])
+def test_endpoint_scope_includes_inherited_tests(
+    tmp_path: Path, collect_rule: CollectionRule, placement: str
+) -> None:
+    root = _write_config(tmp_path, lambda data: None)
+    target = root / "tests/e2e/test_inherited.py"
+    target.parent.mkdir(parents=True)
+    source = "import pytest\nclass Base:\n    def test_one(self): pass\n"
+    mark = "pytest.mark.endpoint('rest GET /sample')"
+    if placement == "module":
+        source += "pytestmark = %s\n" % mark
+    if placement == "decorator":
+        source += "@%s\n" % mark
+    source += "class TestChild(Base):\n"
+    source += "    pytestmark = %s\n" % mark if placement == "class" else "    pass\n"
+    target.write_text(source, encoding="utf-8")
+    named, errors = scan_markers(root, collect_rule)
+    assert set(named) == {"rest GET /sample"}
+    assert errors == []
+
+
+@pytest.mark.parametrize(
+    "location, files, norecurse, venv, credited, explanation",
+    [
+        ("helpers.py", ("test_*.py",), (), False, False, "python_files"),
+        ("test_sample.py", ("case_*.py",), (), False, False, "python_files"),
+        ("case_sample.py", ("case_*.py",), (), False, True, ""),
+        ("test_sample.py", ("tests/e2e/*.py",), (), False, True, ""),
+        ("scen.py", ("e2e/*.py",), (), False, True, ""),
+        (
+            "omitted/test_sample.py",
+            ("*.py",),
+            ("omitted",),
+            False,
+            False,
+            "pytest skips",
+        ),
+        ("environment/test_sample.py", ("*.py",), (), True, False, "pytest skips"),
+    ],
+    ids=[
+        "helper-file",
+        "renamed-files-excluded",
+        "renamed-files-collected",
+        "path-pattern",
+        "suffix-path-pattern",
+        "norecursedirs",
+        "virtualenv",
+    ],
+)
+def test_endpoint_files_follow_pytest_collection(
+    *,
+    tmp_path: Path,
+    collect_rule: CollectionRule,
+    location: str,
+    files: tuple[str, ...],
+    norecurse: tuple[str, ...],
+    venv: bool,
+    credited: bool,
+    explanation: str,
+) -> None:
+    root = _write_config(tmp_path, lambda data: None)
+    target = root / "tests/e2e" / location
+    target.parent.mkdir(parents=True)
+    if venv:
+        (target.parent / "pyvenv.cfg").write_text("", encoding="utf-8")
+    target.write_text(
+        "import pytest\n@pytest.mark.endpoint('rest GET /sample')\n"
+        "def test_one(): pass\n",
+        encoding="utf-8",
+    )
+    rule = collect_rule._replace(files=files, norecurse=norecurse)
+    named, errors = scan_markers(root, rule)
+    if credited:
+        assert named == {"rest GET /sample": ["tests/e2e/%s:2" % location]}
+        assert errors == []
+    else:
+        assert named == {}
+        assert len(errors) == 1 and explanation in errors[0], errors
+
+
+@pytest.mark.parametrize(
+    "source, credited",
+    [
+        ("@pytest.mark.skip\ndef test_one(): pass\n", False),
+        ("@pytest.mark.skip(reason='off')\ndef test_one(): pass\n", False),
+        ("@pytest.mark.xfail(run=False)\ndef test_one(): pass\n", False),
+        ("pytestmark = pytest.mark.skip\ndef test_one(): pass\n", False),
+        ("@pytest.mark.skip\nclass TestBox:\n    def test_one(self): pass\n", False),
+        (
+            "@pytest.mark.skip\nclass Base: pass\nclass TestBox(Base):\n    def test_one(self): pass\n",
+            False,
+        ),
+        ("pytest.skip('off', allow_module_level=True)\ndef test_one(): pass\n", False),
+        ("@pytest.mark.parametrize('x', [])\ndef test_one(x): pass\n", False),
+        (
+            "@pytest.mark.parametrize('x', [pytest.param(1, marks=pytest.mark.skip)])\ndef test_one(x): pass\n",
+            False,
+        ),
+        ("@pytest.mark.skip\ndef test_off(): pass\ndef test_live(): pass\n", True),
+        ("@pytest.mark.xfail\ndef test_one(): pass\n", True),
+        (
+            "@pytest.mark.xfail(False, run=False, reason='live')\ndef test_one(): pass\n",
+            True,
+        ),
+        (
+            "pytestmark = pytest.mark.xfail(run=False)\n@pytest.mark.xfail\ndef test_one(): pass\n",
+            True,
+        ),
+        (
+            "@pytest.mark.parametrize('x', [pytest.param(1, marks=pytest.mark.skip), 2])\ndef test_one(x): pass\n",
+            True,
+        ),
+    ],
+    ids=[
+        "bare-skip",
+        "skip-call",
+        "xfail-false-run",
+        "module-skip",
+        "class-skip",
+        "base-skip",
+        "module-level-skip",
+        "empty-parameters",
+        "skipped-parameters",
+        "live-sibling",
+        "running-xfail",
+        "false-xfail",
+        "closest-xfail",
+        "live-parameter",
+    ],
+)
+def test_endpoint_markers_require_a_source_visible_running_test(
+    tmp_path: Path, collect_rule: CollectionRule, source: str, *, credited: bool
+) -> None:
+    root = _write_config(tmp_path, lambda data: None)
+    target = root / "tests/e2e/test_running.py"
+    target.parent.mkdir(parents=True)
+    module_skip = ""
+    if source.startswith("pytest.skip("):
+        module_skip, source = source.split("\n", 1)
+        module_skip += "\n"
+    target.write_text(
+        "import pytest\n" + module_skip + "@pytest.mark.endpoint('rest GET /sample')\n"
+        "class TestScenario:\n"
+        + "".join("    " + line + "\n" for line in source.splitlines()),
+        encoding="utf-8",
+    )
+    named, errors = scan_markers(root, collect_rule)
+    if credited:
+        assert named == {"rest GET /sample": ["tests/e2e/test_running.py:2"]}
+        assert errors == []
+    else:
+        assert named == {}
+        assert len(errors) == 1 and "cannot run" in errors[0], errors
+
+
 _ELSEWHERE = "elsewhere_routes"
 
 
@@ -1270,3 +1722,476 @@ def test_an_unreadable_file_below_a_skipped_directory_is_explained(
     ):
         scan_markers(root, rule)
     assert type(caught.value).__name__ == reason
+
+
+# ------------------------------------------------------------- declared apps
+
+_APP_FASTAPI = (
+    "from fastapi import FastAPI\n\n"
+    "app = FastAPI()\n\n\n"
+    "@app.get('/one')\ndef one() -> dict:\n    return {}\n\n\n"
+    "@app.post('/two')\ndef two() -> dict:\n    return {}\n"
+)
+_APP_FACTORY = (
+    "from fastapi import FastAPI\n\n\n"
+    "def build():\n    made = FastAPI()\n\n"
+    "    @made.get('/built')\n    def built() -> dict:\n        return {}\n\n"
+    "    return made\n"
+)
+_ENTRY = {
+    "dir": "second",
+    "app": "app:app",
+    "factory": False,
+    "kind": "fastapi-openapi",
+}
+
+
+def _app_root(tmp_path, apps, files, enabled=()):
+    """A scratch project root: the real manifest with `e2e.apps` set to *apps*
+    and the transports narrowed to *enabled*, so only the declared apps derive,
+    plus *files* (relative path: text)."""
+
+    def mutate(data):
+        data["e2e"]["apps"] = apps
+        data["transports"]["enabled"] = list(enabled)
+
+    root = _write_config(tmp_path / "root", mutate)
+    for rel, text in files.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return root
+
+
+@pytest.mark.parametrize("startup", ["event", "lifespan"])
+@pytest.mark.parametrize("registration", ["direct", "router"])
+def test_a_route_registered_at_startup_without_a_scenario_is_reported(
+    tmp_path, startup, registration
+):
+    optional_deps.importorskip("fastapi", extra="transport")
+    source = (
+        "from contextlib import asynccontextmanager\n"
+        "from fastapi import FastAPI, APIRouter\n\n"
+        "def late() -> dict:\n    return {}\n\n"
+        "router = APIRouter()\nrouter.add_api_route('/late', late)\n\n"
+    )
+    register = (
+        "app.add_api_route('/late', late)"
+        if registration == "direct"
+        else "app.include_router(router)"
+    )
+    if startup == "event":
+        source += (
+            "app = FastAPI()\n@app.on_event('startup')\n"
+            "async def start():\n    %s\n" % register
+        )
+    else:
+        source += (
+            "@asynccontextmanager\nasync def lifespan(app):\n"
+            "    %s\n    yield\n\napp = FastAPI(lifespan=lifespan)\n" % register
+        )
+    source += "\n@app.get('/early')\ndef early() -> dict:\n    return {}\n"
+    root = _app_root(tmp_path, {"second": _ENTRY}, {"second/app.py": source})
+    endpoints = derive_endpoints(root, "second")
+    assert endpoints == {"second GET /early", "second GET /late"}
+    got = findings(
+        endpoints, {"second GET /early": ["test_early.py:1"]}, {}, {"second"}
+    )
+    assert len(got) == 1 and "`second GET /late`" in got[0], got
+
+
+@pytest.mark.parametrize("startup", ["event", "lifespan"])
+def test_a_declared_app_whose_lifespan_fails_is_red(tmp_path, startup):
+    optional_deps.importorskip("fastapi", extra="transport")
+    source = _APP_FASTAPI
+    if startup == "event":
+        source += (
+            "\n@app.on_event('startup')\nasync def start():\n"
+            "    raise RuntimeError('startup refused')\n"
+        )
+    else:
+        source += (
+            "\nfrom contextlib import asynccontextmanager\n"
+            "@asynccontextmanager\nasync def lifespan(app):\n"
+            "    raise RuntimeError('startup refused')\n    yield\n"
+            "app.router.lifespan_context = lifespan\n"
+        )
+    root = _app_root(tmp_path, {"second": _ENTRY}, {"second/app.py": source})
+    with pytest.raises(GateError, match="(?s)second.*startup refused"):
+        derive_endpoints(root, "second")
+
+
+@pytest.mark.parametrize("path", ["/files/{name:path}", "/items/{id:int}"])
+@pytest.mark.parametrize("included", [False, True])
+def test_converter_routes_match_their_openapi_paths(tmp_path, path, included):
+    optional_deps.importorskip("fastapi", extra="transport")
+    source = (
+        "from fastapi import FastAPI, APIRouter\napp = FastAPI()\n"
+        "router = APIRouter()\n"
+        "@%s.get(%r)\ndef item() -> dict:\n    return {}\n"
+        % ("router" if included else "app", path)
+    )
+    if included:
+        source += "app.include_router(router, prefix='/v1')\n"
+    root = _app_root(tmp_path, {"second": _ENTRY}, {"second/app.py": source})
+    expected = "/files/{name}" if "name" in path else "/items/{id}"
+    assert derive_endpoints(root, "second") == {
+        "second GET " + ("/v1" if included else "") + expected
+    }
+
+
+def test_a_declared_apps_routes_are_derived_under_its_own_name(tmp_path):
+    optional_deps.importorskip("fastapi", extra="transport")
+    root = _app_root(
+        tmp_path,
+        {
+            "second": _ENTRY,
+            "third": dict(_ENTRY, dir="third", app="app:build", factory=True),
+        },
+        {"second/app.py": _APP_FASTAPI, "third/app.py": _APP_FACTORY},
+    )
+    endpoints, skipped, names = _all_derived(root)
+    assert endpoints == {
+        "second GET /one",
+        "second POST /two",
+        "third GET /built",
+    }, endpoints
+    assert not skipped and names == ["second", "third"], (skipped, names)
+
+
+def test_a_declared_apps_route_with_no_scenario_is_exactly_one_finding(
+    tmp_path, collect_rule
+):
+    optional_deps.importorskip("fastapi", extra="transport")
+    root = _app_root(
+        tmp_path,
+        {"second": _ENTRY},
+        {
+            "second/app.py": _APP_FASTAPI,
+            "tests/e2e/test_second.py": "import pytest\n\n\n"
+            "@pytest.mark.endpoint('second GET /one')\n"
+            "def test_one():\n    pass\n",
+        },
+    )
+    endpoints, _skipped, names = _all_derived(root)
+    named = named_endpoints(root, collect_rule)
+    assert sorted(named) == ["second GET /one"], named
+    got = findings(endpoints, named, {}, names)
+    assert len(got) == 1 and "`second POST /two`" in got[0], got
+
+
+@pytest.mark.parametrize(
+    "apps, files, message",
+    [
+        ({"rest": _ENTRY}, {"second/app.py": _APP_FASTAPI}, "names a transport"),
+        ({"two words": _ENTRY}, {"second/app.py": _APP_FASTAPI}, "no whitespace"),
+        (
+            {"second": dict(_ENTRY, extra=1)},
+            {"second/app.py": _APP_FASTAPI},
+            "`e2e.apps.second.extra`",
+        ),
+        (
+            {"second": dict(_ENTRY, factory="no")},
+            {"second/app.py": _APP_FASTAPI},
+            "`e2e.apps.second.factory` must be a boolean",
+        ),
+        (
+            {"second": dict(_ENTRY, app="app")},
+            {"second/app.py": _APP_FASTAPI},
+            "`e2e.apps.second.app` must be `module:attribute`",
+        ),
+        ({"second": dict(_ENTRY, dir="/abs")}, {}, "`e2e.apps.second.dir`"),
+        (
+            {"second": dict(_ENTRY, kind="flask")},
+            {"second/app.py": _APP_FASTAPI},
+            "`e2e.apps.second.kind` must be one of fastapi-openapi",
+        ),
+        (
+            {"second": {k: v for k, v in _ENTRY.items() if k != "kind"}},
+            {"second/app.py": _APP_FASTAPI},
+            "`e2e.apps.second.kind` must be one of fastapi-openapi",
+        ),
+        ({"second": _ENTRY}, {}, "is not a directory"),
+        (
+            {"second": _ENTRY},
+            {"second/app.py": "from fastapi import FastAPI\napp = FastAPI()\n"},
+            "derived zero endpoints",
+        ),
+    ],
+    ids=[
+        "collides-with-a-transport",
+        "name-with-a-space",
+        "unknown-key",
+        "factory-not-a-bool",
+        "app-not-an-import-path",
+        "kind-unknown",
+        "kind-missing",
+        "dir-not-relative",
+        "dir-missing",
+        "serves-nothing",
+    ],
+)
+def test_a_declared_app_the_gate_cannot_judge_is_red(tmp_path, apps, files, message):
+    optional_deps.importorskip("fastapi", extra="transport")
+    root = _app_root(tmp_path, apps, files)
+    with pytest.raises(GateError) as caught:
+        derive_endpoints(root, next(iter(apps)))
+    assert message in str(caught.value), str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "fault, served",
+    [
+        (
+            "\n\n@app.get('/h', include_in_schema=False)\ndef hidden() -> dict:\n"
+            "    return {}\n",
+            "second/app.py:",
+        ),
+        (
+            "\nfrom starlette.responses import PlainTextResponse\n"
+            "from starlette.routing import Route\n"
+            "app.router.routes.append(Route('/__raw__', lambda r: "
+            "PlainTextResponse('x')))\n",
+            "`/__raw__`",
+        ),
+    ],
+    ids=["hidden-by-keyword", "starlette-route"],
+)
+def test_a_route_a_declared_apps_document_cannot_list_is_red(tmp_path, fault, served):
+    optional_deps.importorskip("fastapi", extra="transport")
+    root = _app_root(
+        tmp_path, {"second": _ENTRY}, {"second/app.py": _APP_FASTAPI + fault}
+    )
+    with pytest.raises(GateError) as caught:
+        derive_endpoints(root, "second")
+    assert served in str(caught.value), str(caught.value)
+
+
+def test_every_app_kind_the_config_allows_has_one_deriver():
+    # The vocabulary is closed in live_server; the gate's table of derivers is
+    # keyed by the same words, so a kind cannot be allowed with no deriver.
+    assert set(_APP_DERIVERS) == set(live_server.APP_KINDS), (
+        sorted(_APP_DERIVERS),
+        live_server.APP_KINDS,
+    )
+
+
+def test_a_dir_that_resolves_outside_the_project_is_red(tmp_path):
+    # A relative spelling with no `..` can still lead out through a link: the
+    # confinement is judged on the resolved path, not on how it is written.
+    optional_deps.importorskip("fastapi", extra="transport")
+    root = _app_root(tmp_path, {"second": _ENTRY}, {})
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "app.py").write_text(_APP_FASTAPI, encoding="utf-8")
+    (root / "second").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(GateError) as caught:
+        derive_endpoints(root, "second")
+    message = str(caught.value)
+    assert "`e2e.apps.second.dir`" in message, message
+    assert "outside the project root" in message, message
+
+
+def test_a_dir_that_is_a_link_inside_the_project_is_derived(tmp_path):
+    optional_deps.importorskip("fastapi", extra="transport")
+    root = _app_root(tmp_path, {"second": _ENTRY}, {"real/app.py": _APP_FASTAPI})
+    (root / "second").symlink_to(root / "real", target_is_directory=True)
+    assert derive_endpoints(root, "second") == {"second GET /one", "second POST /two"}
+
+
+def test_an_app_module_named_like_an_imported_module_is_refused(tmp_path):
+    # `json` is imported before the app is, so `import json` would hand back the
+    # standard library's module and the gate would judge the wrong thing.
+    optional_deps.importorskip("fastapi", extra="transport")
+    root = _app_root(
+        tmp_path,
+        {"second": dict(_ENTRY, app="json:app")},
+        {"second/json.py": _APP_FASTAPI},
+    )
+    with pytest.raises(GateError) as caught:
+        derive_endpoints(root, "second")
+    message = str(caught.value)
+    assert "json" in message and "clashes" in message, message
+    assert "second" in message, message
+
+
+_APP_TRIMMED_DOCUMENT = (
+    _APP_FASTAPI + "\n_made = app.openapi\n\n\ndef _trimmed() -> dict:\n"
+    "    document = _made()\n    document['paths'].pop('/two')\n"
+    "    return document\n\n\napp.openapi = _trimmed\n"
+)
+_APP_PADDED_DOCUMENT = (
+    _APP_FASTAPI + "\n_made = app.openapi\n\n\ndef _padded() -> dict:\n"
+    "    document = _made()\n    document['paths']['/ghost'] = {'get': {}}\n"
+    "    return document\n\n\napp.openapi = _padded\n"
+)
+
+
+@pytest.mark.parametrize(
+    "source, finding",
+    [
+        (_APP_TRIMMED_DOCUMENT, "route `POST /two` is served but the OpenAPI document"),
+        (_APP_PADDED_DOCUMENT, "lists `GET /ghost` but the app serves no such route"),
+    ],
+    ids=["served-but-left-out-of-the-document", "listed-but-not-served"],
+)
+def test_a_served_route_and_its_document_that_disagree_are_red(
+    tmp_path, source, finding
+):
+    # Derivation reads the app's own OpenAPI document, which an app may cache
+    # or rewrite (the installed FastAPI drops its cache when a route is added,
+    # so the plants rewrite the document), so what the walk saw served is
+    # compared with what it lists.
+    optional_deps.importorskip("fastapi", extra="transport")
+    root = _app_root(tmp_path, {"second": _ENTRY}, {"second/app.py": source})
+    with pytest.raises(GateError) as caught:
+        derive_endpoints(root, "second")
+    message = str(caught.value)
+    assert finding in message, message
+    assert message.count("\n") == 0, message  # exactly one finding
+
+
+def test_the_rest_apps_document_that_leaves_out_a_served_route_is_red(tmp_path):
+    optional_deps.importorskip("fastapi", extra="transport")
+    rest = load_config(_ROOT)[1]["available"]["rest"]
+    shadow = _shadow_root(tmp_path, rest)
+    with open(str(shadow / rest / "app.py"), "a", encoding="utf-8") as fh:
+        fh.write(
+            "\n_made = app.openapi\n\n\ndef _trimmed() -> dict:\n"
+            "    document = _made()\n    document['paths'].pop('/health')\n"
+            "    return document\n\n\napp.openapi = _trimmed\n"
+        )
+    with pytest.raises(GateError) as caught:
+        derive_endpoints(shadow, "rest")
+    message = str(caught.value)
+    assert "route `GET /health` is served but the OpenAPI document" in message, message
+
+
+@pytest.fixture
+def no_framework(monkeypatch):
+    """A project that does not serve REST (so it owes no `transport` extra, and
+    the dependency guard would skip) on a machine with no FastAPI."""
+    monkeypatch.setitem(sys.modules, "fastapi", None)
+    monkeypatch.setattr(optional_deps, "served_extras", lambda loaded=None: set())
+    monkeypatch.delenv(optional_deps.ENV_VAR, raising=False)
+
+
+def test_a_declared_app_whose_framework_is_missing_is_red_not_skipped(
+    tmp_path, no_framework
+):
+    root = _app_root(tmp_path, {"second": _ENTRY}, {"second/app.py": _APP_FASTAPI})
+    with pytest.raises(GateError) as caught:
+        _all_derived(root)
+    message = str(caught.value)
+    assert "second" in message and "`fastapi` is not installed" in message, message
+    assert "pip install" in message, message  # the fix
+
+
+def test_a_declared_apps_missing_directory_is_red_when_the_framework_is_missing_too(
+    tmp_path, no_framework
+):
+    root = _app_root(tmp_path, {"second": _ENTRY}, {})
+    with pytest.raises(GateError) as caught:
+        derive_endpoints(root, "second")
+    assert "is not a directory" in str(caught.value), str(caught.value)
+
+
+def test_a_declared_app_that_fails_to_import_is_red(tmp_path):
+    optional_deps.importorskip("fastapi", extra="transport")
+    root = _app_root(
+        tmp_path, {"second": _ENTRY}, {"second/app.py": "raise RuntimeError('boom')\n"}
+    )
+    with pytest.raises(GateError) as caught:
+        _all_derived(root)
+    assert "boom" in str(caught.value), str(caught.value)
+
+
+def test_a_marker_naming_an_undeclared_app_is_red(tmp_path, collect_rule):
+    root = _app_root(
+        tmp_path,
+        {"second": _ENTRY},
+        {
+            "tests/e2e/test_x.py": "import pytest\n\n\n"
+            "@pytest.mark.endpoint('other GET /one')\n"
+            "def test_one():\n    pass\n",
+        },
+    )
+    with pytest.raises(GateError) as caught:
+        named_endpoints(root, collect_rule)
+    assert "names transport 'other'" in str(caught.value), str(caught.value)
+
+
+# --------------------------------------------- the framework's own docs routes
+
+_OWN_DOCS_ROUTE = (
+    "\nfrom starlette.responses import PlainTextResponse\n"
+    "from starlette.routing import Route\n"
+    "app.router.routes[:] = [\n"
+    "    r for r in app.router.routes\n"
+    "    if getattr(r, 'path', None) not in "
+    "('/openapi.json', '/docs', '/docs/oauth2-redirect', '/redoc')\n"
+    "]\n"
+    "app.router.routes.append(Route('/docs', lambda r: PlainTextResponse('mine')))\n"
+)
+
+
+def test_a_project_route_at_a_docs_path_is_red_though_the_framework_serves_none(
+    tmp_path,
+):
+    # `FastAPI(openapi_url=None)` serves no docs route yet keeps a default
+    # `docs_url`, so the app's settings are not evidence a route at that path is
+    # the framework's: the route's own endpoint is.
+    optional_deps.importorskip("fastapi", extra="transport")
+    rest = load_config(_ROOT)[1]["available"]["rest"]
+    shadow = _shadow_root(tmp_path, rest)
+    with open(str(shadow / rest / "app.py"), "a", encoding="utf-8") as fh:
+        fh.write(_OWN_DOCS_ROUTE)
+    assert route_form_errors(shadow, shadow / rest) == []
+    with pytest.raises(GateError) as caught:
+        derive_endpoints(shadow, "rest")
+    message = str(caught.value)
+    assert "route `/docs`" in message, message
+    assert message.count("\n") == 0, message  # exactly one finding
+
+
+@pytest.mark.parametrize(
+    "source, credited",
+    [
+        ("@pytest.fixture\ndef test_client(): pass\n", False),
+        ("@pytest.fixture()\ndef test_client(): pass\n", False),
+        ("from pytest import fixture as f\n@f\ndef test_client(): pass\n", False),
+        ("class TestC:\n    @property\n    def test_a(self): pass\n", False),
+        (
+            "class B:\n    def test_a(self): pass\nclass TestC(B): pass\nB.__test__ = False\n",
+            False,
+        ),
+        ("class TestC:\n    def test_a(self): pass\nTestC.__test__ = False\n", False),
+        ("@pytest.mark.skipif(True, reason='off')\ndef test_a(): pass\n", False),
+        ("@unittest.skipIf(True, 'off')\ndef test_a(): pass\n", False),
+        ("@unittest.skipUnless(False, 'off')\ndef test_a(): pass\n", False),
+        (
+            "from helper import Base\nclass TestC(Base):\n    def test_a(self): pass\n",
+            True,
+        ),
+        (
+            "from typing import Generic, TypeVar\nT = TypeVar('T')\nclass TestC(Generic[T]):\n    def test_a(self): pass\n",
+            True,
+        ),
+    ],
+)
+def test_endpoint_review_collection_and_skip_forms(
+    tmp_path, collect_rule, source, credited
+):
+    root = _write_config(tmp_path, lambda data: None)
+    target = root / "tests/e2e/test_review.py"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        "import pytest\nimport unittest\n"
+        "pytestmark = pytest.mark.endpoint('rest GET /sample')\n"
+        + source
+        + "\n@pytest.mark.skip\ndef test_off(): pass\n",
+        encoding="utf-8",
+    )
+    named, errors = scan_markers(root, collect_rule)
+    assert bool(named) is credited
+    assert bool(errors) is not credited

@@ -1,6 +1,6 @@
 """
 title: Copier collection probe — observe imports with copier unavailable
-summary: A child pytest collector blocks every copier import, records its importing test module and collection outcome as JSON, and leaves the verdict to its parent.
+summary: A child pytest collector hides copier from spec lookups so imports fail naturally, records its importing test module and collection outcome as JSON, and leaves the verdict to its parent.
 """
 
 import importlib.abc
@@ -19,7 +19,7 @@ PREFIX = "KEEL_COPIER_COLLECTION="
 
 
 class CopierProbe(importlib.abc.MetaPathFinder):
-    """Record blocked imports and pytest's collection reports."""
+    """Record copier lookups and pytest's collection reports without supplying a spec."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
@@ -41,7 +41,6 @@ class CopierProbe(importlib.abc.MetaPathFinder):
                 break
             frame = frame.f_back
         self.attempts.append((importer, fullname))
-        raise ImportError("copier hidden by collection probe: %s" % fullname)
 
     def pytest_collectreport(self, report: pytest.CollectReport) -> None:
         self.reports.append((report.nodeid, report.outcome, str(report.longrepr)))
@@ -66,6 +65,18 @@ class CopierProbe(importlib.abc.MetaPathFinder):
         )
 
 
+class WithoutCopierFinder(importlib.abc.MetaPathFinder):
+    """Delegate every lookup except copier and its submodules."""
+
+    def __init__(self, finder: Any) -> None:
+        self.finder = finder
+
+    def find_spec(self, fullname: str, path: Any = None, target: Any = None) -> Any:
+        if fullname == "copier" or fullname.startswith("copier."):
+            return None
+        return self.finder.find_spec(fullname, path, target)
+
+
 def collect(root: str, paths: list[str], *, run_tests: bool = False) -> PassedThrough:
     """Collect paths with no required extras and emit the observed inventory."""
     assert not any(
@@ -75,7 +86,12 @@ def collect(root: str, paths: list[str], *, run_tests: bool = False) -> PassedTh
     # transports that the checkout's normal configuration declares required.
     optional_deps.required_extras = lambda loaded=None: set()
     probe = CopierProbe(Path(root).resolve())
-    sys.meta_path.insert(0, probe)
+    # No finder supplies copier's spec, so both imports and absence checks see
+    # a missing package even when this interpreter has copier installed.
+    sys.meta_path[:] = [
+        probe,
+        *(WithoutCopierFinder(finder) for finder in sys.meta_path),
+    ]
     return passthrough(
         int(
             pytest.main(

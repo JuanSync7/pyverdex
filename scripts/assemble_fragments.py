@@ -3,7 +3,7 @@
 title: Fragment assembly — independent reference rows and changelog entries
 kind: script
 layer: n/a
-summary: Assembles references and Unreleased entries in sorted filename order; --check never writes, release rotates and consumes entries, and invalid sources fail closed.
+summary: Assembles references and Unreleased entries in sorted filename order; --check never writes, release rotates and consumes entries, and invalid sources or outputs overlapping fragment inputs fail closed.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-fragments
@@ -59,6 +59,7 @@ if __name__ == "__main__":
     sys.dont_write_bytecode = True
 
 import config_loader
+import corpus_level
 from atomic_write import write_if_changed
 from exit_codes import ExitCode, finish, report
 
@@ -69,7 +70,7 @@ _CHANGELOG_KEYS = (
     ("changelog_fragments", "categories"),
     ("changelog_fragments", "unsectioned"),
 )
-_GOVERNANCE = {"README.md", "AGENT.md", "CLAUDE.md"}
+_GOVERNANCE = {"README.md", "AGENTS.md", "CLAUDE.md"}
 
 
 class FragmentError(ValueError):
@@ -181,10 +182,19 @@ def _table(folder: Path, suffix: str) -> str:
 
 
 def _stamp(text: str) -> re.Match[str] | None:
-    frontmatter = re.match(r"\A---\n.*?\n---\n", text, re.DOTALL)
-    if frontmatter is None:
+    if not corpus_level.opens_frontmatter(text):
         return None
-    return re.search(r"(?m)^updated: [^\n]+$", frontmatter.group())
+    lines = text.splitlines(keepends=True)
+    offset = len(lines[0])
+    stamp = None
+    pattern = re.compile(r"updated: [^\r\n]+")
+    for line in lines[1:]:
+        if corpus_level.opens_frontmatter(line):
+            return stamp
+        if stamp is None:
+            stamp = pattern.match(text, offset)
+        offset += len(line)
+    return None
 
 
 def _render(root: Path, spec: object, suffix: str) -> tuple[Path, str]:
@@ -244,18 +254,72 @@ def assemble(root: Path) -> list[tuple[Path, str]]:
             )
     if suffix == ".md" or not isinstance(sets, list):
         raise FragmentError("fragment suffix must not be .md; sets must be a list")
-    rendered = [_render(root, spec, suffix) for spec in sets]
+    for spec in sets:
+        if not isinstance(spec, dict) or set(spec) != {"output", "head", "folder"}:
+            raise FragmentError("each set needs exactly output, head and folder")
     folders = [_path(root, spec["folder"]) for spec in sets]
-    outputs = [path for path, _ in rendered]
-    if len(set(folders)) != len(folders) or len(set(outputs)) != len(outputs):
+    outputs = [_path(root, spec["output"]) for spec in sets]
+    protected = list(folders)
+    changelog_folder = config_loader.resolve(
+        config_loader.read(str(root)),
+        config_loader.rows(_CHANGELOG_KEYS[0]),
+        config_loader.CONFIG_FILE,
+    )[_CHANGELOG_KEYS[0]]
+    if changelog_folder is not None:
+        protected.append(_path(root, changelog_folder))
+        outputs.append(root / "CHANGELOG.md")
+    # The changelog counts as an output here: a set that names it too would
+    # replace every released section with its own table on the next run. Links
+    # are followed because two names for one file overwrite it just the same.
+    resolved = {output: output.resolve() for output in outputs}
+    targets = set(resolved.values())
+    if len(set(folders)) != len(folders) or len(targets) != len(outputs):
         raise FragmentError("duplicate output or fragment folder")
+    # Check every destination before rendering or publishing any of them.
+    # Source links may lead outside their declared folder, so compare those
+    # files too; table-directory links need the same containment check.
+    directories = [
+        directory
+        for folder in protected
+        for directory in [folder, *(p for p in folder.iterdir() if p.is_dir())]
+    ]
+    directory_index: dict[Path, int] = {}
+    source_index: dict[Path, int] = {}
+    for index, directory in enumerate(directories):
+        if directory not in resolved:
+            resolved[directory] = directory.resolve()
+        directory_index.setdefault(resolved[directory], index)
+        for source in directory.iterdir():
+            if source.is_file():
+                if source not in resolved:
+                    resolved[source] = source.resolve()
+                source_index.setdefault(resolved[source], index)
+    overlaps = []
+    for output_index, output in enumerate(outputs):
+        target = resolved[output]
+        matches = [
+            directory_index[parent]
+            for parent in (target, *target.parents)
+            if parent in directory_index
+        ]
+        if target in source_index:
+            matches.append(source_index[target])
+        if matches:
+            overlaps.append((min(matches), output_index))
+    if overlaps:
+        # Preserve the directory-first refusal even though lookup is output-first.
+        directory_number, output_number = min(overlaps)
+        raise FragmentError(
+            f"{outputs[output_number]}: output overlaps fragment inputs in "
+            f"{directories[directory_number]}"
+        )
     discovered = set(base.glob("*" + folder_suffix))
     if set(folders) != discovered:
         paths = ", ".join(
             str(path.relative_to(root)) for path in sorted(set(folders) ^ discovered)
         )
         raise FragmentError(f"unregistered or missing fragment folders: {paths}")
-    return rendered
+    return [_render(root, spec, suffix) for spec in sets]
 
 
 def _release_arguments(version: str | None, date: str | None, *, check: bool) -> None:
@@ -328,8 +392,8 @@ def changelog_plan(
                 "changelog fragments disabled: categories must be empty and unsectioned null; release is unavailable"
             )
         return [], []
-    heading_categories, _unreleased, release_pattern = config_loader.changelog_headings(
-        manifest
+    heading_categories, unreleased_heading, release_pattern = (
+        config_loader.changelog_headings(manifest)
     )
     if any(
         name.casefold() not in {heading.casefold() for heading in heading_categories}
@@ -338,6 +402,7 @@ def changelog_plan(
         raise FragmentError(
             "changelog_fragments.categories: every folder must belong to changelog.headings.categories (case-folded)"
         )
+    category_headings = {heading.casefold(): heading for heading in heading_categories}
     base = _path(root, folder)
     names = [unsectioned, *categories]
     if (
@@ -363,16 +428,22 @@ def changelog_plan(
         text, entries = _changelog_entries(path, suffix)
         sources.extend(entries)
         if entries:
-            body += (f"### {name.title()}\n" if name != unsectioned else "") + text
+            body += (
+                f"### {category_headings[name.casefold()]}\n"
+                if name != unsectioned
+                else ""
+            ) + text
     output = root / "CHANGELOG.md"
     current = _text(output)
     headings = list(re.finditer(r"(?m)^## .*\n", current))
     unreleased = [
-        i for i, match in enumerate(headings) if match.group() == "## [Unreleased]\n"
+        i
+        for i, match in enumerate(headings)
+        if match.group() == f"## {unreleased_heading}\n"
     ]
     if len(unreleased) != 1:
         raise FragmentError(
-            "CHANGELOG.md: expected exactly one ## [Unreleased] heading"
+            f"CHANGELOG.md: expected exactly one ## {unreleased_heading} heading"
         )
     for i, match in enumerate(headings):
         dated = release_pattern.fullmatch(match.group()[3:-1])
@@ -405,7 +476,12 @@ def changelog_plan(
             )
         if not sources:
             raise FragmentError("changelog release has no entries")
-        body = f"\n## [{version}] — {date}\n" + body
+        release_heading = f"[{version}] — {date}"
+        if release_pattern.fullmatch(release_heading) is None:
+            raise FragmentError(
+                "release heading does not match changelog.headings.release_pattern"
+            )
+        body = f"\n## {release_heading}\n" + body
     return [(output, head + body + tail)], sources if version is not None else []
 
 
@@ -451,7 +527,7 @@ def main(argv: list[str] | None = None) -> ExitCode:
         ]
         if args.check and stale:
             return report(
-                ExitCode.FAILURE,
+                ExitCode.FAILED,
                 "stale fragment output",
                 ", ".join(str(p) for p, _ in stale),
                 "run make assemble-fragments",
@@ -474,7 +550,7 @@ def main(argv: list[str] | None = None) -> ExitCode:
             str(exc),
             "fix the named fragment or configuration and rerun",
         )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

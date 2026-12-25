@@ -2,7 +2,7 @@
 title: Integration — the settings reference and the feature catalogue list what the code holds
 kind: tests
 layer: n/a
-summary: The reference-drift gate. config/project.json `doc_drift.settings_reference` names the settings reference; each of its keyed sections holds one table with the columns Key, Type, Default, Valid values, Read by, What changing it does, Not for and Ships, and each row is derived-equal to the code; a key listed twice is a finding. The JSON sections are exactly the files check_structure's JSON_CONFIGS reads, each heading naming its file, and every key path of that file (`_comment` dropped at any depth, `[]` for a list-of-object element, `<name>` for one segment of an open-keyed map) matches exactly one row; in the template each literal-path JSON row's Default states the value the file holds, or its twin renders under copier's default answers; the rendered project.json twin is judged under every answer set copier.yml's validators allow, rendered with StrictUndefined; the copier question rows equal copier.yml's questions and name what each prunes; the make variable rows equal what the makefiles assign and reference; the environment variable rows cover every literal read in code, recipes, workflows and the manifest, and every variable a scripts/config_loader.py `KEYS` row names; the command-line flag rows equal every `add_argument` in the code roots, with each literal default stated verbatim; the `models.default` and `runtimes.default` rows state the registry constant that decides. Every expected set is derived, never typed here; a missing or malformed `doc_drift` key fails, a section over zero items fails, and only the copier.yml-derived tests skip, with a stated reason, in a generated project. `doc_drift.features_reference` names the feature catalogue; every `## ` section table with the columns Feature, What it does and why, How to run, Settings, Limits / not for, Deep doc and Ships is keyed by its Feature cell's first code span, and the keys of the derived shapes equal what the tree declares: each check letter, each `## `-annotated make target with its effect label, each script `make check-all` reaches or the catalogue of deterministic checks lists, each copier job (a script beside conflict_guard's finish command that runs its guard), each gate test (a `test_*_gate.py` file directly in tests/integration), each shared script module (a scripts module that a module outside tests/ imports, read from the import graph tests/source_tree.py `import_edges` resolves through config/project.json `import_layers.search_roots`), each agent directory, each MCP server with a `__main__` guard, each registry model and runtime, each workflow and each agent skill. In a generated project the rows need only cover the derived set, and a derived-shaped row the project lacks must say in Ships which answer brings it. Every row states its limits, every Ships cell is `always`, `keel maintainers only`, `when <question>[=<value>]`, `when <question>!=<value>` or `when <question> is [not] <value>`, naming a question copier.yml asks and a value it offers, every Settings cell links to a heading of the settings reference, and in the template each derived row's Ships matches copier.yml's excludes under the answers it names and under those it leaves out, and no link lands on an excluded path. The CONVENTIONS section 2 scripts note names `derived_features`, this file and the catalogue's `Shared script modules` section, and states no count, in words or as the derived size, so the note cannot drift from the set. Each rule has a fault-injection twin that plants one fault and asserts exactly one more finding than the document had before. Not a writer: it reads the tree and writes nothing.
+summary: The reference-drift gate. config/project.json `doc_drift.settings_reference` names the settings reference; each of its keyed sections holds one table with the columns Key, Type, Default, Valid values, Read by, What changing it does, Not for and Ships, and each row is derived-equal to the code; a key listed twice is a finding. The JSON sections are exactly the files check_structure's JSON_CONFIGS reads, each heading naming its file, and every key path of that file (`_comment` dropped at any depth, `[]` for a list-of-object element, `<name>` for one segment of an open-keyed map) matches exactly one row; in the template each literal-path JSON row's Default states the value the file holds, or its twin renders under copier's default answers; the rendered project.json twin is judged under every answer set copier.yml's validators allow, rendered with StrictUndefined; the copier question rows equal copier.yml's questions and name what each prunes; the make variable rows equal what the makefiles assign and reference; the environment variable rows cover every literal read in code, recipes, workflows and the manifest, and every variable a scripts/config_loader.py `KEYS` row names; the command-line flag rows equal every `add_argument` in the code roots, with each literal default stated verbatim; the `models.default` and `runtimes.default` rows state the registry constant that decides. Every expected set is derived, never typed here; a missing or malformed `doc_drift` key fails, a section over zero items fails, and only the copier.yml-derived tests skip, with a stated reason, in a generated project. `doc_drift.features_reference` names the feature catalogue; every `## ` section table with the columns Feature, What it does and why, How to run, Settings, Limits / not for, Deep doc and Ships is keyed by its Feature cell's first code span, and the keys of the derived shapes equal what the tree declares: each check letter, each `## `-annotated make target with its effect label, each script `make check-all` reaches or the catalogue of deterministic checks lists, each copier job (a script beside conflict_guard's finish command that runs its guard), each gate test (a `test_*_gate.py` file directly in tests/integration), each shared script module (a scripts module that a module outside tests/ imports, read from the import graph tests/source_tree.py `import_edges` resolves through config/project.json `import_layers.search_roots`), each agent directory, each MCP server with a `__main__` guard, each registry model and runtime, each workflow and each agent skill. In a generated project the rows need only cover the derived set, and a derived-shaped row the project lacks must say in Ships which answer brings it. Every row states its limits, every Ships cell is `always`, `keel maintainers only`, `when <question>[=<value>]`, `when <question>!=<value>` or `when <question> is [not] <value>`, two of them joined by ` and ` when both must hold, naming a question copier.yml asks and a value it offers, every Settings cell links to a heading of the settings reference, and in the template each derived row's Ships matches copier.yml's excludes under the answers it names and under those it leaves out, and no link lands on an excluded path. The CONVENTIONS section 2 scripts note names `derived_features`, this file and the catalogue's `Shared script modules` section, and states no count, in words or as the derived size, so the note cannot drift from the set. Each rule has a fault-injection twin that plants one fault and asserts exactly one more finding than the document had before. Not a writer: it reads the tree and writes nothing.
 """
 
 import ast
@@ -343,20 +343,19 @@ def ships_for_paths(paths, exclude_conditions, questions):
     """What a setting read in *paths* ships as: "always" when any reader
     ships unconditionally, "when" plus the questions whose answers prune the
     rest when every reader is answer-driven, else "keel maintainers only"
-    (every reader is excluded outright). -> (kind, sorted questions)."""
-    kinds, named = set(), set()
+    (every reader is excluded outright). A reader pruned by another reader's
+    questions and more besides adds none: where it ships, so does the other.
+    -> (kind, sorted questions)."""
+    kinds, asked = set(), []
     for path in paths:
         covering = [c for e, c in exclude_conditions.items() if _covers(e, path)]
         if any(c == "" for c in covering):
             kinds.add(_MAINTAINERS)
         elif covering:
             kinds.add(_WHEN)
-            for condition in covering:
-                named.update(
-                    q
-                    for q in questions
-                    if re.search(r"\b%s\b" % re.escape(q), condition)
-                )
+            asked.append(
+                {q for q in questions for condition in covering if _names(q, condition)}
+            )
         else:
             kinds.add(_ALWAYS)
     if not kinds:
@@ -364,7 +363,9 @@ def ships_for_paths(paths, exclude_conditions, questions):
     if _ALWAYS in kinds:
         return _ALWAYS, []
     if _WHEN in kinds:
-        return _WHEN, sorted(named)
+        return _WHEN, sorted(
+            {q for names in asked for q in names if not any(o < names for o in asked)}
+        )
     return _MAINTAINERS, []
 
 
@@ -436,6 +437,13 @@ def _is_computed(spec):
     return isinstance(spec, dict) and spec.get(_WHEN_KEY) is False
 
 
+@bounded_cache.bounded(str(_ROOT))
+def _compiled(source):
+    """The jinja text *source*, compiled once: the answer sets render the same
+    few templates hundreds of times, and parsing is most of what each costs."""
+    return _jinja().from_string(source)
+
+
 def _is_bool(spec):
     return isinstance(spec, dict) and spec.get(_TYPE_KEY) == _BOOL_TYPE
 
@@ -470,7 +478,7 @@ def complete_answers(questions, partial):
             continue
         default = spec.get(_DEFAULT_KEY) if isinstance(spec, dict) else spec
         if isinstance(default, str) and _JINJA_EXPR in default:
-            default = _jinja().from_string(default).render(**answers)
+            default = _compiled(default).render(**answers)
         answers[name] = default
     return answers
 
@@ -479,7 +487,7 @@ def answers_valid(questions, answers):
     """True when every question's `validator` renders empty for *answers*."""
     for spec in questions.values():
         validator = spec.get(_VALIDATOR_KEY) if isinstance(spec, dict) else None
-        if validator and _jinja().from_string(validator).render(**answers).strip():
+        if validator and _compiled(validator).render(**answers).strip():
             return False
     return True
 
@@ -519,7 +527,8 @@ def excluded(path, exclude_conditions, answers):
 
 # A `when` Ships cell, its code spans dropped: `when <question>`, `when
 # <question>=<value>`, `when <question>!=<value>`, `when <question> is
-# <value>` or `when <question> is not <value>`.
+# <value>` or `when <question> is not <value>`; ` and ` joins clauses on two
+# questions that must both hold.
 _SHIPS_CLAUSE = re.compile(
     r"^when ([a-z_]+)(?:(?:\s*(=|!=)\s*|\s+is\s+(not\s+)?)([\w-]+))?$"
 )
@@ -527,7 +536,7 @@ _SHIPS_CLAUSE = re.compile(
 # for is one the reader accepts.
 _SHIPS_FORMS = (
     "when <question>[=<value>], when <question>!=<value> or "
-    "when <question> is [not] <value>"
+    "when <question> is [not] <value>, two joined by ` and `"
 )
 _TRUE, _FALSE = "true", "false"
 
@@ -536,7 +545,22 @@ def ships_claim(cell, questions):
     """(question, [answers it ships under], [answers it does not]) that a
     `when` Ships cell claims, each answer one question's; or a string saying
     why the cell names no answer copier.yml offers. A bare `when <question>`
-    claims a yes/no question's yes, or a multiselect's every choice."""
+    claims a yes/no question's yes, or a multiselect's every choice. Clauses
+    joined by ` and ` ship under every one's answers together and not under
+    the answers any one of them excludes; the first one's question is named."""
+    first, joined, rest = cell.partition(" and ")
+    if joined:
+        one, two = ships_claim(first, questions), ships_claim(_WHEN + rest, questions)
+        for claim in (one, two):
+            if isinstance(claim, str):
+                return claim
+        if one[0] in two[1][0]:
+            return "names `%s` twice" % one[0]
+        return (
+            one[0],
+            [{**a, **b} for a in one[1] for b in two[1]],
+            [{**a, **two[1][0]} for a in one[2]] + [{**one[1][0], **b} for b in two[2]],
+        )
     m = _SHIPS_CLAUSE.match(cell.replace("`", "").strip().lower())
     if m is None:
         return "is not one of %s" % _SHIPS_FORMS
@@ -791,7 +815,8 @@ def env_readers(root, manifest):
         if _TEST_MODULE.match(path.name):
             continue
         rel = path.relative_to(root).as_posix()
-        for name in st.python_env_reads(path):
+        names, _unjudged = st.python_env_reads(path)
+        for name in names:
             add(name, rel)
     # A variable a loader row declares is read by the loader's `resolve`, which
     # takes the name from the row, so no literal read spells it.
@@ -820,6 +845,38 @@ def env_readers(root, manifest):
         for name in names:
             add(name, "models")
     return readers
+
+
+def env_unjudged(root, manifest):
+    """Each unjudged environment site outside the loader or an exact counted
+    config_reads.generic exception. A changed count exposes every site; a
+    stale code-root exception with zero sites is a finding too."""
+    excused = (manifest.get("config_reads") or {}).get("generic") or {}
+    roots = [r for r in cs.CODE_ROOTS if (Path(root) / r).is_dir()]
+    found = []
+    for path in _py_files(root, roots):
+        if _TEST_MODULE.match(path.name):
+            continue
+        rel = path.relative_to(root).as_posix()
+        if rel == _LOADER:
+            continue
+        _names, unjudged = st.python_env_reads(path)
+        entry = excused.get(rel)
+        if entry is not None and len(unjudged) == entry["sites"]:
+            continue
+        if entry is not None and not unjudged:
+            found.append(
+                "%s:0: has 0 unjudged sites, expected %d; delete the generic entry"
+                % (rel, entry["sites"])
+            )
+        found += [
+            "%s:%d: reads the environment unjudged (%s); read the variable through "
+            "scripts/config_loader.py env, naming it, or excuse the file in "
+            "config/project.json config_reads.generic with reason and sites"
+            % (rel, line, kind)
+            for line, kind in unjudged
+        ]
+    return found
 
 
 def env_findings(doc, rows, readers, exhaustive):
@@ -1362,15 +1419,16 @@ def limits_findings(doc, rows):
 def ships_grammar_findings(doc, rows, questions):
     """Each Ships cell is `always`, `keel maintainers only` or a `when` clause
     `ships_claim` reads (`when <question>[=<value>]`, `!=<value>`, or `is
-    [not] <value>`); where copier.yml is readable (*questions* not None) the
+    [not] <value>`, two joined by ` and `); where copier.yml is readable (*questions* not None) the
     question is one it asks and the value one it offers."""
     findings = []
     for row in rows:
         cell = _ships(row)
         if cell in (_ALWAYS, _MAINTAINERS):
             continue
-        m = _SHIPS_CLAUSE.match(cell.replace("`", "").strip())
-        if m is None:
+        clauses = cell.replace("`", "").strip().split(" and ")
+        clauses[1:] = [_WHEN + clause for clause in clauses[1:]]
+        if not all(_SHIPS_CLAUSE.match(clause) for clause in clauses):
             findings.append(
                 "%s: row `%s` says Ships %r; write always, %s, %s"
                 % (doc, row["key"], row["Ships"], _MAINTAINERS, _SHIPS_FORMS)
@@ -1650,7 +1708,18 @@ def test_an_unlisted_or_doubly_listed_key_is_one_finding(settings, sections):
 def _render_manifest(answers, source):
     """*source*, the manifest's jinja twin, rendered under *answers* and
     parsed; a name the answers do not define raises (StrictUndefined)."""
-    return json.loads(_jinja().from_string(source).render(**answers))
+    return json.loads(_compiled(source).render(**answers))
+
+
+@bounded_cache.bounded(str(_ROOT))
+def _rendered_paths(answers_json, source):
+    """The key paths of *source* rendered under the answers *answers_json*
+    holds. Cached: the twins below judge the same renders again."""
+    return frozenset(json_key_paths(_render_manifest(json.loads(answers_json), source)))
+
+
+def _paths_under(answers, source):
+    return _rendered_paths(json.dumps(answers, sort_keys=True), source)
 
 
 def _twin_source():
@@ -1661,8 +1730,7 @@ def manifest_renders(questions, source):
     """[(answers, key paths)] of *source* rendered under every answer set
     copier.yml allows (`answer_sets`)."""
     return [
-        (answers, json_key_paths(_render_manifest(answers, source)))
-        for answers in answer_sets(questions)
+        (answers, _paths_under(answers, source)) for answers in answer_sets(questions)
     ]
 
 
@@ -1686,13 +1754,12 @@ def rendered_findings(doc, heading, rows, questions, source):
     claimed = []
     for row in rows:
         segs = row_segments(row["key"])
-        in_full = any(row_covers(segs, p) for p in full)
+        covered = {p for p in full if row_covers(segs, p)}
+        in_full = bool(covered)
         # Per render, not over the intersection: an open map empty under one
         # answer (`e2e.exempt`) and keyed under another holds no path common
         # to both, yet its `<name>` row matches a path of every render.
-        in_minimal = all(
-            any(row_covers(segs, p) for p in paths) for _answers, paths in renders
-        )
+        in_minimal = all(not covered.isdisjoint(paths) for _answers, paths in renders)
         want = _ALWAYS if in_minimal else (_WHEN if in_full else _MAINTAINERS)
         cell = _ships(row)
         if (want == _WHEN and not cell.startswith(_WHEN)) or (
@@ -1706,8 +1773,8 @@ def rendered_findings(doc, heading, rows, questions, source):
             claimed.append(row)
 
     def ships_under(row, answers):
-        paths = json_key_paths(_render_manifest(answers, source))
-        return any(row_covers(row_segments(row["key"]), p) for p in paths)
+        segs = row_segments(row["key"])
+        return any(row_covers(segs, p) for p in _paths_under(answers, source))
 
     return findings + ships_value_findings(
         doc, heading, claimed, questions, ships_under
@@ -1975,6 +2042,7 @@ def test_settings_rows_list_every_environment_variable(
     rows, findings = section_rows(doc, sections, _ENV_HEADING)
     exhaustive = _is_template(inventory)
     findings += env_findings(doc, rows, readers, exhaustive)
+    findings += env_unjudged(_ROOT, manifest)
     if _is_template(inventory):
         findings += ships_findings(
             doc,
@@ -2002,6 +2070,28 @@ def test_settings_rows_list_every_environment_variable(
     assert env_findings(doc, [*rows, extra], readers, exhaustive) == []
     if _is_template(inventory):
         _assert_ships_twin(doc, _ENV_HEADING, rows, readers, inventory)
+
+
+def test_an_unjudged_use_of_the_environment_is_a_finding_unless_its_file_is_excused(
+    tmp_path,
+):
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "child.py").write_text(
+        "import os\nenv = dict(os.environ)\n", encoding="utf-8"
+    )
+    (tmp_path / "scripts" / "named.py").write_text(
+        "import os\nh = os.environ.get('HOME')\n", encoding="utf-8"
+    )
+    found = env_unjudged(tmp_path, {})
+    assert len(found) == 1, found
+    assert found[0].startswith("scripts/child.py:2: "), found
+    assert "whole-environment" in found[0], found
+    excused = {
+        "config_reads": {
+            "generic": {"scripts/child.py": {"reason": "builds an env", "sites": 1}}
+        }
+    }
+    assert env_unjudged(tmp_path, excused) == []
 
 
 # --- command-line flags ---------------------------------------------------
@@ -2420,6 +2510,7 @@ def test_feature_ships_match_copier_excludes(features, derived, inventory):
         for r in rows
         if r["key"] in readers
         and _ships(r).startswith(_WHEN)
+        and " and " not in _ships(r)
         and _SHIPS_CLAUSE.match(_ships(r)).group(4)
     )
     name, _yes, other = ships_claim(victim["Ships"], questions)
@@ -2435,6 +2526,15 @@ def test_feature_ships_match_copier_excludes(features, derived, inventory):
         doc, victim["section"], wrong, readers, conditions, questions
     )
     assert len(found) == 1, found
+    # Twin: a row pruned by two questions names both, each with its answer.
+    both = next(r for r in rows if r["key"] in readers and " and " in _ships(r))
+    first, _joined, second = _ships(both).partition(" and ")
+    for claim in (first, _WHEN + second, _ships(both).replace("!=", "=")):
+        wrong = [dict(r, Ships=claim) if r is both else r for r in rows]
+        found = ships_findings(
+            doc, both["section"], wrong, readers, conditions, questions
+        )
+        assert len(found) == 1, (claim, found)
     pruned = sorted(e for e in conditions if (_ROOT / e).is_file())[0]
     planted = text + "\n[pruned](%s)\n" % posixpath.relpath(
         pruned, posixpath.dirname(doc)
@@ -2467,3 +2567,20 @@ def test_every_settings_link_lands_on_a_heading(features, settings):
         dict(r, Settings="`some.key`") if r["key"] == victim else r for r in rows
     ]
     assert len(settings_link_findings(doc, unlinked, settings_rel, anchors)) == 1
+
+
+@pytest.mark.parametrize("sites", [1, 3])
+def test_settings_generic_site_count_drift_is_red(tmp_path, sites):
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "child.py").write_text(
+        "import os\nos.environ[first]\nos.environ[second]\n", encoding="utf-8"
+    )
+    manifest = {
+        "config_reads": {
+            "generic": {"scripts/child.py": {"reason": "builds env", "sites": sites}}
+        }
+    }
+    found = env_unjudged(tmp_path, manifest)
+    assert len(found) == 2, found
+    assert "scripts/child.py:2:" in found[0]
+    assert "scripts/child.py:3:" in found[1]

@@ -96,7 +96,9 @@ def _run_child(
     if proc.returncode != 0:
         raise _refusal(key, "regex child exited nonzero")
     try:
-        return json.loads(proc.stdout)
+        result = json.loads(proc.stdout)
+        config_loader.check_json_depth(result)
+        return result
     except (ValueError, RecursionError):
         raise _refusal(key, "regex child output does not parse as JSON") from None
 

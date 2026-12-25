@@ -24,7 +24,7 @@ CHECKS = (
     {
         "id": "CHECK-C",
         "check": "check_C",
-        "enforces": "Python source directories declare a package and public API.",
+        "enforces": "Python source directories declare a package whose __init__.py holds one literal __all__, judged from the syntax tree.",
         "twin": "tests/unit/scripts/test_check_faults.py::test_missing_package_boundary_fails",
     },
     {
@@ -60,8 +60,8 @@ CHECKS = (
     {
         "id": "CHECK-I",
         "check": "check_I",
-        "enforces": "Agent rule aliases link to their canonical sibling.",
-        "twin": "tests/unit/scripts/test_check_faults.py::test_copied_agent_rules_fail",
+        "enforces": "Each CLAUDE.md is the one-line import of the AGENTS.md beside it.",
+        "twin": "tests/unit/scripts/test_check_faults.py::test_claude_symlink_fails_even_when_it_resolves_to_the_import_line",
     },
     {
         "id": "CHECK-J",

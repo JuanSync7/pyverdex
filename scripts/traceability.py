@@ -2,21 +2,23 @@
 title: traceability — the requirement-id grammar, the spec reader, the verdicts and the matrix
 kind: script
 layer: n/a
-summary: The one home of requirement traceability's rules, imported by scripts/trace_requirements.py (the command) and tests/integration/test_requirement_traceability.py (the gate test). load_policy reads the `traceability` block of config/project.json and refuses a missing, unknown or mistyped key by its dotted name. parse_id is the only parser of an id: `<prefix><digits>` or `<prefix><digits>#AC-<n>`, where the prefix and its digit count are a row of `traceability.id_prefixes`, the longest listed prefix wins with no fallback, and an unlisted prefix is refused. read_specs defines a requirement from a heading and a criterion from a `- AC-<n>: <text>` line in each `kind: spec` document under `traceability.specs_root`, and refuses by `file:line` whatever was meant as one and is not: an id that is not a plain heading's bare first word, a list item opening with `AC-` in any other form, a fenced block never closed, and a document of another kind that would define a requirement if read as a spec; scan_tests reads `traceability.marker` calls from the files pytest collects under `traceability.tests_root` through scripts/pytest_markers.py, entering no directory pytest's `norecursedirs` skips and counting no definition pytest would not collect; judge gives every unit one verdict from `covered`, `gap` and `uncovered`, and a finding for each fault; build_matrix and render give the canonical JSON the command writes. A bare requirement id never covers a requirement that has numbered criteria. It imports no test and runs none, so it says a test names a requirement and never that the test proves it. It writes nothing and is never run.
+summary: The one home of requirement traceability's rules, imported by scripts/trace_requirements.py (the command) and tests/integration/test_requirement_traceability.py (the gate test). load_policy reads the `traceability` block of config/project.json and refuses a missing, unknown or mistyped key by its dotted name. parse_id is the only parser of an id: `<prefix><digits>` or `<prefix><digits>#AC-<n>`, where the prefix and its digit count are a row of `traceability.id_prefixes`, the longest listed prefix wins with no fallback, and an unlisted prefix is refused. read_specs defines a requirement from a heading and a criterion from a `- AC-<n>: <text>` line in each `kind: spec` document under `traceability.specs_root` or an explicit checkout-relative path selection, and refuses by `file:line` whatever was meant as one and is not: an id that is not a plain heading's bare first word, a list item opening with `AC-` in any other form, a fenced block never closed, and a document of another kind that would define a requirement if read as a spec; scan_tests reads `traceability.marker` calls from the files pytest collects under `traceability.tests_root` through scripts/pytest_markers.py, entering no directory pytest's `norecursedirs` skips and counting no definition pytest would not collect and no test disabled by source-visible unconditional or true non-string literal conditional skips or a first applicable xfail with no condition or a true non-string literal condition (positional or keyword) and a false literal run; nonliteral conditions and string expressions alone still count. Skip detection uses first applicable xfail marks, literal parameter cases and empty sets, augmented pytestmark, module-level pytest.skip, unittest.skip and earlier unrebound direct same-file bases through module import bindings; unittest class skips require TestCase; other base forms remain limits (docs/guides/limits-and-troubleshooting.md); unreadable subtrees and unstatable or dangling candidate symlinks raise TraceError; judge gives every unit one verdict from `covered`, `gap` and `uncovered`, and a finding for each fault; build_matrix and render give the canonical JSON the command writes. A bare requirement id never covers a requirement that has numbered criteria. It imports no test and runs none, so it says a test names a requirement and never that the test proves it. It writes nothing and is never run.
 """
 
 from __future__ import annotations
 
 import ast
+import io
 import json
 import keyword
 import os
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import changed_cache
 import check_structure as cs
+import config_loader
 import pytest_markers
 
 __all__ = [
@@ -24,6 +26,7 @@ __all__ = [
     "BLOCK",
     "EMPTY_KEY",
     "FAMILIES",
+    "FIELD_LABELS",
     "FINDING_KINDS",
     "GAPS_KEY",
     "MANIFEST",
@@ -34,6 +37,7 @@ __all__ = [
     "Bounds",
     "Catalogue",
     "Citation",
+    "EarsPattern",
     "Judgement",
     "Policy",
     "Prefix",
@@ -42,11 +46,14 @@ __all__ = [
     "TraceId",
     "Unit",
     "build_matrix",
+    "check_fields",
+    "ears_pattern",
     "id_shaped",
     "is_prefix_shape",
     "judge",
     "load_policy",
     "parse_criterion_line",
+    "parse_field_line",
     "parse_id",
     "parse_listed_id",
     "read_bounds",
@@ -85,6 +92,13 @@ RESULTS = ("pass", "fail", "incomplete", "refused")
 _STOPPED = ("incomplete", "refused")
 
 AC_SEP = "#AC-"
+# The labels of the three field lines a requirement carries below its heading,
+# written `- <label>: <text>` like a criterion. The words each may hold are
+# config: `traceability.statuses`, `.ears_patterns` and `.ears_modal`.
+FIELD_EARS = "EARS"
+FIELD_STATUS = "Status"
+FIELD_RATIONALE = "Rationale"
+FIELD_LABELS = (FIELD_EARS, FIELD_STATUS, FIELD_RATIONALE)
 _CRITERION_WORD = "AC-"
 _LIST_MARKERS = ("-", "*", "+")
 _ORDERED_ENDS = (".", ")")
@@ -93,8 +107,8 @@ _BLANKS = " \t"
 _WRAPPERS = "*_`~[]()<>\"'"
 # The punctuation a sentence puts after a word.
 _CLOSERS = ".,:;!?"
-# The deepest indentation at which CommonMark still reads `#` as a heading.
-_HEADING_INDENT_MAX = 3
+# The optional closing run of `#` marks of an ATX heading is not its text.
+_CLOSING_HASHES = re.compile(r"(?:^|[ \t]+)#+[ \t]*$")
 
 _BLOCK_KEYS = (
     "id_prefixes",
@@ -105,7 +119,11 @@ _BLOCK_KEYS = (
     "no_requirements",
     "matrix_path",
     "matrix_schema",
+    "statuses",
+    "ears_patterns",
+    "ears_modal",
 )
+_EARS_KEYS = ("pattern", "opener", "separator")
 _ROW_KEYS = ("prefix", "family", "digits", "source")
 _PATH_KEYS = ("specs_root", "tests_root", "matrix_path", "matrix_schema")
 # How much of a spec's or config's own text an error message quotes.
@@ -131,6 +149,17 @@ class Prefix:
 
 
 @dataclass(frozen=True)
+class EarsPattern:
+    """One `traceability.ears_patterns` row: the pattern's name, the word a
+    sentence of it opens with, and what joins its condition to its response
+    (None when the sentence has no condition)."""
+
+    name: str
+    opener: str
+    separator: str | None
+
+
+@dataclass(frozen=True)
 class Policy:
     """The `traceability` block, validated."""
 
@@ -142,6 +171,9 @@ class Policy:
     no_requirements: str | None
     matrix_path: str
     matrix_schema: str
+    statuses: tuple[str, ...]
+    ears: tuple[EarsPattern, ...]
+    modal: str
 
 
 @dataclass(frozen=True)
@@ -162,6 +194,7 @@ class Requirement:
     id: str
     where: str
     criteria: Mapping[int, str]
+    fields: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -374,6 +407,22 @@ def parse_criterion_line(line: str) -> int | None:
     return criterion
 
 
+def parse_field_line(line: str) -> tuple[str, str] | None:
+    """(label, text) when *line* is a field line `- <label>: <text>` at the
+    left margin for one of FIELD_LABELS, else None. A label with no text after
+    `: ` raises TraceError rather than leaving a field the gate never saw."""
+    for label in FIELD_LABELS:
+        opener = "- %s:" % label
+        if line.startswith(opener):
+            text = line[len(opener) :]
+            if not text.startswith(" ") or not text.strip():
+                raise TraceError(
+                    "the %s line has no text after `%s `" % (label, opener)
+                )
+            return label, text.strip()
+    return None
+
+
 # ------------------------------------------------------------------ the policy
 
 
@@ -413,12 +462,12 @@ def _prefix_row(row: object, index: int) -> Prefix:
     name = "id_prefixes[%d]" % index
     if not isinstance(row, dict):
         raise TraceError("%s must be an object" % _key(name))
-    for field in _ROW_KEYS:
-        if field not in row:
-            raise TraceError("%s is missing `%s`" % (_key(name), field))
-    for field in sorted(row):
-        if field not in _ROW_KEYS:
-            raise TraceError("%s has an unknown key `%s`" % (_key(name), field))
+    for item in _ROW_KEYS:
+        if item not in row:
+            raise TraceError("%s is missing `%s`" % (_key(name), item))
+    for item in sorted(row):
+        if item not in _ROW_KEYS:
+            raise TraceError("%s has an unknown key `%s`" % (_key(name), item))
     if not is_prefix_shape(row["prefix"]):
         raise TraceError(
             "%s `prefix` must be upper-case words each ending in a dash" % _key(name)
@@ -433,6 +482,43 @@ def _prefix_row(row: object, index: int) -> Prefix:
     return Prefix(row["prefix"], row["family"], digits, row["source"])
 
 
+def _word(value: object, name: str) -> str:
+    """A single word: text with no whitespace in it."""
+    if not isinstance(value, str) or not value or value.split() != [value]:
+        raise TraceError("%s must be one word with no whitespace" % _key(name))
+    return value
+
+
+def _word_list(value: object, name: str) -> tuple[str, ...]:
+    if not isinstance(value, list) or not value:
+        raise TraceError("%s must be a non-empty list of words" % _key(name))
+    words = tuple(_word(item, name) for item in value)
+    if len(set(words)) != len(words):
+        raise TraceError("%s lists a word twice" % _key(name))
+    return words
+
+
+def _ears_row(row: object, index: int) -> EarsPattern:
+    name = "ears_patterns[%d]" % index
+    if not isinstance(row, dict):
+        raise TraceError("%s must be an object" % _key(name))
+    for item in _EARS_KEYS:
+        if item not in row:
+            raise TraceError("%s is missing `%s`" % (_key(name), item))
+    for item in sorted(row):
+        if item not in _EARS_KEYS:
+            raise TraceError("%s has an unknown key `%s`" % (_key(name), item))
+    pattern = row["pattern"]
+    if not isinstance(pattern, str) or not pattern.strip():
+        raise TraceError("%s `pattern` must be a name" % _key(name))
+    separator = row["separator"]
+    if separator is not None and (
+        not isinstance(separator, str) or not separator.strip()
+    ):
+        raise TraceError("%s `separator` must be null or text" % _key(name))
+    return EarsPattern(pattern, _word(row["opener"], name + ".opener"), separator)
+
+
 def load_policy(manifest: object) -> Policy:
     """The validated `traceability` block of a loaded config/project.json.
     Raises TraceError naming the dotted key for a missing block, a missing or
@@ -442,6 +528,20 @@ def load_policy(manifest: object) -> Policy:
         raise TraceError("%s has no `%s` object" % (MANIFEST, BLOCK))
     _keys(block, _BLOCK_KEYS, "")
 
+    if isinstance(block["id_prefixes"], list):
+        for index, row in enumerate(block["id_prefixes"]):
+            _prefix_row(row, index)
+    try:
+        values = config_loader.resolve(
+            manifest,
+            config_loader.rows((BLOCK,), *((BLOCK, key) for key in _BLOCK_KEYS)),
+            MANIFEST,
+            environ={},
+            stream=io.StringIO(),
+        )
+    except config_loader.ConfigError as exc:
+        raise TraceError("; ".join(exc.lines)) from exc
+    block = {key: values[(BLOCK, key)] for key in _BLOCK_KEYS}
     rows = block["id_prefixes"]
     if not isinstance(rows, list) or not rows:
         raise TraceError("%s must be a non-empty list of rows" % _key("id_prefixes"))
@@ -476,6 +576,12 @@ def load_policy(manifest: object) -> Policy:
             "%s must be null, or the reason this project has no requirement yet"
             % _key("no_requirements")
         )
+    ears_rows = block["ears_patterns"]
+    if not isinstance(ears_rows, list) or not ears_rows:
+        raise TraceError("%s must be a non-empty list of rows" % _key("ears_patterns"))
+    ears = tuple(_ears_row(row, i) for i, row in enumerate(ears_rows))
+    if len({p.name for p in ears}) != len(ears):
+        raise TraceError("%s lists a pattern twice" % _key("ears_patterns"))
     return Policy(
         prefixes=prefixes,
         specs_root=paths["specs_root"],
@@ -485,6 +591,9 @@ def load_policy(manifest: object) -> Policy:
         no_requirements=empty,
         matrix_path=paths["matrix_path"],
         matrix_schema=paths["matrix_schema"],
+        statuses=_word_list(block["statuses"], "statuses"),
+        ears=ears,
+        modal=_word(block["ears_modal"], "ears_modal"),
     )
 
 
@@ -501,9 +610,12 @@ def _files_under(
     """The project-relative POSIX paths of the `*suffix` files under
     *root*/*base*, sorted. A symlink that resolves to something else under the
     same directory is an alias of a file the walk already reads and is left
-    out; one that resolves anywhere else raises TraceError, as does a missing
-    directory. A directory below *base* for which *enters*(path, rel) is false
-    is not walked, and neither is a directory the checkout leaves out
+    out. Only matching-suffix files and directories are checked; dot-prefixed
+    file links are ignored. Checks stat first, then declared exclusions, then
+    containment. An unstatable or dangling candidate link or a link outside
+    the scan root raises TraceError, as does a missing or unreadable directory.
+    A directory below *base* for which *enters*(path, rel) is false is not walked, and
+    neither is a directory the checkout leaves out
     (scripts/changed_cache.py `left_out_trees`)."""
     top = os.path.join(root, *base.split("/"))
     if not os.path.isdir(top):
@@ -513,7 +625,15 @@ def _files_under(
     def alias(path: str, rel: str) -> bool:
         if not os.path.islink(path):
             return False
+        try:
+            os.stat(path)
+        except OSError as exc:
+            raise TraceError(
+                "%s symlink target cannot be read (%s)" % (rel, type(exc).__name__)
+            ) from None
         target = os.path.realpath(path)
+        if target in left_out:
+            return True
         if os.path.commonpath([real_top, target]) != real_top:
             raise TraceError(
                 "%s is a symlink out of %s; a file read through it is not "
@@ -521,64 +641,103 @@ def _files_under(
             )
         return True
 
+    def unreadable(exc: OSError) -> None:
+        rel = os.path.relpath(exc.filename or top, root).replace(os.sep, "/")
+        raise TraceError(
+            "%s cannot be walked (%s)" % (rel, type(exc).__name__)
+        ) from None
+
     out = []
     # The trees the checkout declares left out are not this project's files:
     # asked once, and never walked into, as check_structure's walk does.
     left_out = changed_cache.left_out_trees(root).dirs
     if real_top in left_out:
         return out
-    for folder, dirs, files in os.walk(top):
+    for folder, dirs, files in os.walk(top, onerror=unreadable):
         rel_dir = os.path.relpath(folder, root).replace(os.sep, "/")
         dirs[:] = sorted(
             d
             for d in dirs
-            if os.path.realpath(os.path.join(folder, d)) not in left_out
-            and not alias(os.path.join(folder, d), rel_dir + "/" + d)
+            if not alias(os.path.join(folder, d), rel_dir + "/" + d)
+            and os.path.realpath(os.path.join(folder, d)) not in left_out
             and (enters is None or enters(os.path.join(folder, d), rel_dir + "/" + d))
         )
         for name in sorted(files):
             rel = rel_dir + "/" + name
-            if name.endswith(suffix) and not alias(os.path.join(folder, name), rel):
+            if (
+                name.endswith(suffix)
+                and not (
+                    name.startswith(".") and os.path.islink(os.path.join(folder, name))
+                )
+                and not alias(os.path.join(folder, name), rel)
+            ):
                 out.append(rel)
     return sorted(out)
 
 
 def _read(root: str, rel: str) -> str:
     try:
-        with open(os.path.join(root, *rel.split("/")), encoding="utf-8") as fh:
+        with open(os.path.join(root, *rel.split("/")), encoding="utf-8-sig") as fh:
             return fh.read()
     except (OSError, UnicodeDecodeError) as exc:
         # The exception's own text can quote file bytes; its type says enough.
         raise TraceError("%s cannot be read (%s)" % (rel, type(exc).__name__)) from None
 
 
-def _heading(lines: Sequence[str], index: int) -> tuple[int, str, bool] | None:
-    """(level, text, plain) when `lines[index]` is a Markdown heading, else
-    None. *plain* is true for the one form that defines a requirement: `#`
-    marks at the left margin. It is false for a heading indented by up to
-    three spaces and for a setext heading (a text line with a line of `=` or
-    `-` under it), which a renderer shows as headings just the same."""
-    line = lines[index]
-    plain = cs._ATX_HEADING.fullmatch(line)
-    if plain is not None:
-        return len(line) - len(line.lstrip("#")), plain.group(1), True
-    inner = line.lstrip(" ")
-    indent = len(line) - len(inner)
-    if 0 < indent <= _HEADING_INDENT_MAX:
-        indented = cs._ATX_HEADING.fullmatch(inner)
-        if indented is not None:
-            return len(inner) - len(inner.lstrip("#")), indented.group(1), False
-    below = lines[index + 1] if index + 1 < len(lines) else ""
-    # A list item with a rule under it stays a list item, so a criterion line
-    # is never mistaken for a heading's text.
+# A line of only `=` or only `-` (0 to 3 spaces of indent, trailing blanks)
+# right under a text line is a setext underline to one renderer and a break or
+# plain text to another, and the gate cannot tell which block holds the line
+# above it. A spec heading is ATX only, so such a line is refused, not read.
+# A table delimiter holds `|` or `:`, a break of `*` or `_` holds neither
+# character, and a break under a blank line has no text line above it: none of
+# them matches.
+_UNDERLINE_LOOKALIKE = re.compile(r" {0,3}(?:=+|-+)[ \t]*")
+# Four columns of indent make a line indented code, which is no ATX heading.
+_CODE_INDENT = 4
+
+
+def _headings(lines: Sequence[str], start: int) -> dict[int, tuple[int, str, bool]]:
+    """Index -> (level, text, plain) for each ATX heading in `lines[start:]`.
+    *plain* is true for the one form that defines a requirement: `#` marks at
+    the left margin. It is false for a heading indented by up to three spaces,
+    which a renderer shows as a heading just the same.
+
+    An ATX heading is 1 to 6 `#` marks, 0 to 3 spaces of indent, then a space,
+    a tab or the end of the line, so `##` alone is an empty heading; a closing
+    run of `#` is not its text. A heading inside a quote or a list item is not
+    read, and a fence is already blank in *lines*. Setext headings are not
+    read: `_refuse_an_underline` refuses the lines that would make one."""
+    found: dict[int, tuple[int, str, bool]] = {}
+    for index in range(start, len(lines)):
+        line = lines[index].expandtabs(_CODE_INDENT)
+        atx = cs._ATX_HEADING_ANY.fullmatch(line)
+        if atx is None:
+            continue
+        text = line.lstrip(" ")
+        title = _CLOSING_HASHES.sub("", atx.group(1) or "")
+        found[index] = (
+            len(text) - len(text.lstrip("#")),
+            title,
+            len(line) == len(text),
+        )
+    return found
+
+
+def _refuse_an_underline(lines: Sequence[str], index: int, start: int) -> None:
+    """Raise TraceError when `lines[index]` could underline the non-blank line
+    above it, which must itself be a body line (at or after *start*), so the
+    frontmatter's closing rule is not one."""
     if (
-        line.strip()
-        and below.strip()
-        and cs._SETEXT_UNDERLINE.fullmatch(below)
-        and _list_item(line) is None
+        index > start
+        and lines[index - 1].strip()
+        and _UNDERLINE_LOOKALIKE.fullmatch(lines[index]) is not None
     ):
-        return (1 if "=" in below else 2), line.strip(), False
-    return None
+        raise TraceError(
+            "a line of only `=` or `-` directly under text is read as a heading "
+            "underline or as a break, depending on the renderer; write the "
+            "heading as an ATX heading (## Title), or put a blank line before a "
+            "thematic break"
+        )
 
 
 def _names_requirement(word: str, prefixes: Sequence[Prefix]) -> bool:
@@ -595,7 +754,7 @@ def _refuse_a_heading_that_hides_an_id(
     text: str, *, plain: bool, prefixes: Sequence[Prefix]
 ) -> None:
     """Raise TraceError for a heading that is not a definition yet reads like
-    one to its author: an id-shaped first word on an indented or setext
+    one to its author: an id-shaped first word on an indented
     heading, an id wrapped in Markdown as the first word, or a requirement id
     that is not the first word. Each would otherwise define nothing, silently."""
     words = text.split()
@@ -606,8 +765,8 @@ def _refuse_a_heading_that_hides_an_id(
     if id_shaped(first, prefixes) or id_shaped(_bare(first), prefixes):
         if not plain:
             raise TraceError(
-                "heading id %s sits on an indented or underlined heading; a "
-                "requirement is defined by `#` marks at the left margin" % shown
+                "heading id %s sits on an indented heading; a requirement is "
+                "defined by `#` marks at the left margin" % shown
             )
         raise TraceError(
             "heading id %s is wrapped in Markdown; write the id bare as the "
@@ -624,8 +783,16 @@ def _refuse_a_heading_that_hides_an_id(
 
 
 def _spec_requirements(
-    rel: str, text: str, policy: Policy, found: dict[str, Requirement]
+    rel: str,
+    text: str,
+    policy: Policy,
+    found: dict[str, Requirement],
+    *,
+    grammar: bool,
 ) -> None:
+    """Read one document's requirements into *found*. *grammar* is true for a
+    `kind: spec` document, which is held to the heading grammar; any other
+    kind only has its definitions counted."""
     lines, open_fence = cs._fence_scan(text)
     if open_fence:
         # Every line after it is blanked as code, so a requirement written
@@ -635,16 +802,31 @@ def _spec_requirements(
             "is read as code" % (rel, open_fence)
         )
     body_starts = cs._frontmatter_end(text.split("\n"))
+    headings = _headings(lines, body_starts)
     open_req: str | None = None
     open_level = 0
     criteria: dict[str, dict[int, str]] = {}
+    texts: dict[str, dict[str, str]] = {}
     for number, line in enumerate(lines, 1):
         if number <= body_starts:
             continue
         where = "%s:%d" % (rel, number)
-        heading = _heading(lines, number - 1)
+        heading = headings.get(number - 1)
         try:
+            if grammar:
+                _refuse_an_underline(lines, number - 1, body_starts)
             if heading is None:
+                # Outside a requirement a field-like line is an ordinary list
+                # item, so it is not even parsed: an empty one defines nothing.
+                labelled = parse_field_line(line) if open_req is not None else None
+                if labelled is not None:
+                    if labelled[0] in texts[open_req]:
+                        raise TraceError(
+                            "the %s line of %s is defined twice"
+                            % (labelled[0], open_req)
+                        )
+                    texts[open_req][labelled[0]] = labelled[1]
+                    continue
                 criterion = parse_criterion_line(line)
                 if criterion is None:
                     continue
@@ -662,7 +844,9 @@ def _spec_requirements(
                 _refuse_a_heading_that_hides_an_id(
                     title, plain=plain, prefixes=policy.prefixes
                 )
-                if plain and open_req is not None and level <= open_level:
+                # Any heading form _heading reads closes a section the same
+                # way, so a field or criterion below it is not credited above.
+                if open_req is not None and level <= open_level:
                     open_req = None
                 continue
             if open_req is not None and level <= open_level:
@@ -694,10 +878,15 @@ def _spec_requirements(
             raise TraceError("%s: %s" % (where, exc)) from None
         open_req, open_level = parsed.req, level
         criteria[open_req] = {}
-        found[open_req] = Requirement(open_req, where, criteria[open_req])
+        texts[open_req] = {}
+        found[open_req] = Requirement(
+            open_req, where, criteria[open_req], texts[open_req]
+        )
 
 
-def read_specs(root: str, policy: Policy) -> Catalogue:
+def read_specs(
+    root: str, policy: Policy, *, paths: Sequence[str] | None = None
+) -> Catalogue:
     """Every requirement the `kind: spec` documents under
     `traceability.specs_root` define. A heading whose first word is an id of a
     `requirement` prefix defines it; a `- AC-<n>: <text>` line below, before
@@ -706,20 +895,27 @@ def read_specs(root: str, policy: Policy) -> Catalogue:
     `file:line`, for anything written like an id or a criterion that does not
     parse, for a duplicate, and for a document of another kind that, read as a
     spec, would define a requirement or be refused: its requirements would
-    otherwise go untraced without a word."""
+    otherwise go untraced without a word. Explicit checkout-relative *paths*
+    let another gate judge its selected specs through this same id grammar.
+    Without them, the configured specs-root walk is unchanged."""
     found: dict[str, Requirement] = {}
-    for rel in _files_under(root, policy.specs_root, "specs_root", _SPEC_SUFFIX):
+    selected = (
+        _files_under(root, policy.specs_root, "specs_root", _SPEC_SUFFIX)
+        if paths is None
+        else sorted(set(paths))
+    )
+    for rel in selected:
         text = _read(root, rel)
         front = cs.parse_frontmatter(os.path.join(root, *rel.split("/")))
         if front is None:
             raise TraceError("%s has a missing or unterminated frontmatter block" % rel)
         if front.get("kind") == _SPEC_KIND:
-            _spec_requirements(rel, text, policy, found)
+            _spec_requirements(rel, text, policy, found, grammar=True)
             continue
         kind = ascii(str(front.get("kind"))[:_SHOWN_MAX])
         unread: dict[str, Requirement] = {}
         try:
-            _spec_requirements(rel, text, policy, unread)
+            _spec_requirements(rel, text, policy, unread, grammar=False)
         except TraceError as exc:
             raise TraceError(
                 "%s; this document's frontmatter says kind %s, and only `kind: "
@@ -748,7 +944,23 @@ def scan_tests(
     `<marker>` with no call, is a
     `marker-unreadable` finding; a call that applies to no collected test is a
     `marker-unattached` finding per id and its ids cover nothing. No test file
-    is imported. Raises TraceError when a collected file does not parse."""
+    is imported. Source-visible unconditional or true non-string literal
+    conditional skips, or a first applicable `xfail` with no condition or a
+    true non-string literal condition (positional or `condition=`) and a false
+    literal `run`, remove disabled tests from
+    citations, leaving ids subject to validation. This includes literal
+    parameter cases and empty sets, augmented pytestmark, module-level
+    pytest.skip, unittest.skip and skips
+    inherited from earlier unrebound direct same-file bases, resolving names
+    through module import bindings. Unittest class skips require TestCase;
+    unresolved bases and runtime marks remain documented limits.
+    Nonliteral conditions and string expressions alone still count. Literal
+    false xfail conditions fall through to later marks; an earlier applicable
+    running xfail blocks later false-run marks. A nonliteral false-run condition
+    followed by an unconditional false-run mark disables both possible paths.
+    Raises TraceError when a
+    collected file does not parse, a subtree cannot be walked or a symlink
+    target cannot be stat'ed, including a dangling link."""
     marker = policy.marker
     cited: list[tuple[tuple[str, int, int], Citation]] = []
     faults: list[tuple[tuple[str, int, int], dict[str, object]]] = []
@@ -769,6 +981,7 @@ def scan_tests(
                 % (rel, type(exc).__name__)
             ) from None
         applies = pytest_markers.marked_tests(tree, marker, rule)
+        nonrunning = pytest_markers.nonrunning_tests(tree, rule)
         called = set()
         for node in ast.walk(tree):
             if not (
@@ -789,7 +1002,7 @@ def scan_tests(
                     fault = {"kind": "marker-unattached", "where": where, "id": one}
                     faults.append((order, fault))
             else:
-                names = tuple("%s::%s" % (rel, t) for t in tests)
+                names = tuple("%s::%s" % (rel, t) for t in tests if t not in nonrunning)
                 cited.append((order, Citation(tuple(ids), names, where)))
         for node in ast.walk(tree):
             if pytest_markers.is_marker(node, marker) and id(node) not in called:
@@ -855,8 +1068,9 @@ def judge(
             if parsed is None:
                 finding("marker-undefined-id", citation.where, text)
             elif parsed.ac is None and catalogue.requirements[parsed.req].criteria:
-                whole.setdefault(parsed.req, set()).update(citation.tests)
-            else:
+                if citation.tests:
+                    whole.setdefault(parsed.req, set()).update(citation.tests)
+            elif citation.tests:
                 named.setdefault(str(parsed), set()).update(citation.tests)
 
     excused: dict[str, str] = {}
@@ -921,6 +1135,117 @@ def judge(
     )
 
 
+def _lead(separator: str | None) -> str:
+    """The punctuation a separator opens with (`,` of `, the `): where a
+    condition's clauses are cut, so a clause opening with another pattern's
+    opener is found."""
+    text = (separator or "").strip()
+    end = 0
+    while end < len(text) and not text[end].isalnum():
+        end += 1
+    return text[:end]
+
+
+def ears_pattern(sentence: str, policy: Policy) -> str | None:
+    """The name of the first `traceability.ears_patterns` row *sentence*
+    matches, else None. A sentence matches a row when it opens with the row's
+    opener and a space; when the row has a separator, a condition then sits
+    before the first separator that leaves a response, and the rest reads
+    `<system> <modal> <response>` with each part non-blank. A condition that
+    opens with the opener of a row that has a separator, or holds a clause
+    after a separator's punctuation that does, combines two patterns and
+    matches none."""
+
+    def clause(text: str) -> bool:
+        system, found, response = text.partition(" %s " % policy.modal)
+        return bool(found) and bool(system.strip()) and bool(response.strip())
+
+    openers = tuple(r.opener.casefold() + " " for r in policy.ears if r.separator)
+    leads = tuple(_lead(r.separator) for r in policy.ears if r.separator)
+
+    def combined(condition: str) -> bool:
+        """True when *condition* itself opens with, or after a separator's
+        punctuation holds, another conditional row's opener."""
+        parts = [condition]
+        for lead in {lead for lead in leads if lead}:
+            parts = [piece for part in parts for piece in part.split(lead)]
+        return any(p.strip().casefold().startswith(openers) for p in parts)
+
+    for row in policy.ears:
+        head = row.opener + " "
+        if not sentence.startswith(head):
+            continue
+        rest = sentence[len(head) :]
+        if row.separator is None:
+            if clause(rest):
+                return row.name
+            continue
+        at = rest.find(row.separator)
+        while at >= 0:
+            if (
+                rest[:at].strip()
+                and not combined(rest[:at])
+                and clause(rest[at + len(row.separator) :])
+            ):
+                return row.name
+            at = rest.find(row.separator, at + 1)
+    return None
+
+
+def _form(row: EarsPattern, modal: str) -> str:
+    """How a row's sentences are written, for a message that says what to write."""
+    if row.separator is None:
+        return "%s <system> %s <response>" % (row.opener, modal)
+    return "%s <condition>%s<system> %s <response>" % (row.opener, row.separator, modal)
+
+
+def _field_faults(req: Requirement, policy: Policy) -> list[str]:
+    faults = []
+    forms = "; ".join(
+        "%s: `%s`" % (row.name, _form(row, policy.modal)) for row in policy.ears
+    )
+    for label in FIELD_LABELS:
+        text = req.fields.get(label)
+        if text is None:
+            hint = {
+                FIELD_EARS: "one of %s" % forms,
+                FIELD_STATUS: "one of %s" % ", ".join(policy.statuses),
+                FIELD_RATIONALE: "why the requirement exists",
+            }[label]
+            faults.append(
+                "has no `- %s: <text>` line; add one at the left margin below the heading, written as %s"
+                % (label, hint)
+            )
+        elif label == FIELD_STATUS and text not in policy.statuses:
+            faults.append(
+                "has `- Status: %s` outside the vocabulary; write one of %s"
+                % (ascii(text[:_SHOWN_MAX]), ", ".join(policy.statuses))
+            )
+        elif label == FIELD_EARS and ears_pattern(text, policy) is None:
+            faults.append(
+                "has an `- EARS:` sentence that matches no pattern; write one of %s"
+                % forms
+            )
+    return faults
+
+
+def check_fields(catalogue: Catalogue, policy: Policy) -> None:
+    """Raise TraceError naming each requirement that lacks its EARS sentence,
+    its status or its rationale, whose status is outside
+    `traceability.statuses`, or whose sentence matches no
+    `traceability.ears_patterns` row. Each fault says which requirement, which
+    field and what to write; no field has a default."""
+    lines = []
+    for req_id in sorted(catalogue.requirements):
+        req = catalogue.requirements[req_id]
+        lines.extend(
+            "%s: %s %s" % (req.where, req_id, fault)
+            for fault in _field_faults(req, policy)
+        )
+    if lines:
+        raise TraceError("; ".join(lines))
+
+
 def trace_tree(
     root: str, policy: Policy, rule: Sequence[Sequence[str]]
 ) -> tuple[Catalogue, Judgement]:
@@ -928,6 +1253,7 @@ def trace_tree(
     composition the command and the gate test both run, so neither can judge
     a different tree from the other."""
     catalogue = read_specs(root, policy)
+    check_fields(catalogue, policy)
     citations, findings = scan_tests(root, policy, rule)
     return catalogue, judge(catalogue, citations, policy, findings)
 

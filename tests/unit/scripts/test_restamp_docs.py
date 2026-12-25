@@ -2,7 +2,7 @@
 title: Unit — restamp_docs (the writer that keeps `updated:` true)
 kind: tests
 layer: n/a
-summary: The pure half of scripts/jobs/restamp_docs.py, pinned: only the ten date bytes of the `updated:` value change, BOM and CRLF and a trailing comment survive, a stamp is never moved backwards, a non-date stamp is a loud error that leaves the file alone while the other documents are still restamped, the date comes from --today then SOURCE_DATE_EPOCH (UTC) then the local clock, `--check` writes nothing, and the no-git walk skips exactly check_structure's IGNORE_DIRS. Measured before it existed: a project generated from keel and committed the same day had 112 of 112 governed documents stale.
+summary: The pure half of scripts/jobs/restamp_docs.py, pinned: only the ten date bytes of the `updated:` value change, CRLF and a trailing comment survive; a BOM is refused, a stamp is never moved backwards, a non-date stamp is a loud error that leaves the file alone while the other documents are still restamped, the date comes from --today then SOURCE_DATE_EPOCH (UTC) then the local clock, `--check` writes nothing, and the no-git walk skips exactly check_structure's IGNORE_DIRS. Measured before it existed: a project generated from keel and committed the same day had 112 of 112 governed documents stale.
 """
 
 import datetime
@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -34,7 +35,7 @@ pytestmark = pytest.mark.unit
 TODAY = datetime.date(2026, 9, 2)
 
 
-def _doc(stamp, newline="\n", tail=""):
+def _doc(stamp: str, newline: str = "\n", tail: str = "") -> str:
     lines = [
         "---",
         "title: A document",
@@ -73,10 +74,9 @@ def test_a_stamp_on_or_after_today_is_never_moved():
     assert restamp_docs.restamp_text(_doc("2027-01-01"), TODAY) is None
 
 
-def test_a_bom_prefixed_doc_is_restamped_and_keeps_its_bom():
-    after = restamp_docs.restamp_text("\ufeff" + _doc("2026-01-01"), TODAY)
-    assert after is not None and after.startswith("\ufeff---")
-    assert "updated: 2026-09-02\n" in after
+def test_a_bom_prefixed_doc_is_refused():
+    with pytest.raises(restamp_docs.RestampError, match="byte-order mark"):
+        restamp_docs.restamp_text("\ufeff" + _doc("2026-01-01"), TODAY)
 
 
 def test_a_non_date_stamp_is_a_loud_error_not_a_rewrite(tmp_path, capsys):
@@ -97,6 +97,18 @@ def test_a_non_date_stamp_is_a_loud_error_not_a_rewrite(tmp_path, capsys):
     assert bad.read_bytes() == bad_before
     assert "updated: 2026-09-02" in good.read_text(encoding="utf-8")
     assert "bad.md" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "stamp",
+    ["2026-02-31", "2026-1-1", "\uff12\uff10\uff12\uff16-\uff10\uff19-\uff10\uff12"],
+    ids=["impossible", "short", "fullwidth"],
+)
+def test_a_stamp_no_calendar_holds_is_refused_by_the_writer(stamp):
+    with pytest.raises(restamp_docs.RestampError):
+        restamp_docs.restamp_text(_doc(stamp), TODAY)
+    with pytest.raises(restamp_docs.RestampError, match="calendar date"):
+        restamp_docs.target_date(TODAY, stamp)
 
 
 def test_docs_without_frontmatter_or_without_updated_are_left_alone():
@@ -183,9 +195,10 @@ def test_the_no_git_walk_includes_wiki_and_dot_dirs_and_skips_ignore_dirs(
     assert link.is_symlink(), "the writer replaced a symlink with a regular file"
 
 
-def test_the_no_git_walk_leaves_out_the_declared_loop_cache(tmp_path, monkeypatch):
-    """check_structure's walk never enters tests.cache_dir, so the writer must
-    not restamp a document in it."""
+def test_the_no_git_walk_keeps_the_declared_loop_cache_in_view(tmp_path, monkeypatch):
+    """Without git nothing shows the declared cache is ignored and tracks no
+    file, so the gate's walk enters it (changed_cache.left_out_trees) and the
+    writer restamps a document in it as the gate would judge it."""
     monkeypatch.setattr(restamp_docs, "_inside_work_tree", lambda root: False)
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "project.json").write_text(
@@ -199,13 +212,13 @@ def test_the_no_git_walk_leaves_out_the_declared_loop_cache(tmp_path, monkeypatc
 
     assert restamp_docs.main(["--root", str(tmp_path), "--today", "2026-09-02"]) == 0
 
-    assert "2026-01-01" in cached.read_text(encoding="utf-8")
+    assert "2026-09-02" in cached.read_text(encoding="utf-8")
     assert "2026-09-02" in kept.read_text(encoding="utf-8")
 
 
 def test_the_writer_and_the_judge_read_the_same_bytes():
     """One grammar: the span the writer rewrites is the value the judge reads."""
-    text = "\ufeff" + _doc("2026-01-01", newline="\r\n", tail="  # c")
+    text = _doc("2026-01-01", newline="\r\n", tail="  # c")
     start, end = review_docs.updated_span(text)
     assert text[start:end] == "2026-01-01"
     after = restamp_docs.restamp_text(text, TODAY)
@@ -269,7 +282,7 @@ def test_the_writer_stamps_the_gate_runs_date_the_judge_reads(monkeypatch):
     monkeypatch.setattr(
         run_date,
         "today",
-        lambda environ, policy, clock=None: checked(
+        lambda environ, policy, clock=None, root=None: checked(
             environ, policy._replace(max_age_days=bound), lambda: now
         ),
     )
@@ -355,6 +368,15 @@ def _git(cwd, *argv):
     )
     assert proc.returncode == 0, proc.stderr
     return proc.stdout
+
+
+@pytest.mark.parametrize("check", [["--check"], []], ids=["check", "write"])
+def test_a_document_whose_name_is_not_utf8_is_listed_with_an_escape(
+    tmp_path, capfd, check
+):
+    (tmp_path / "note-\udcff.md").write_text(_doc("2026-01-01"), encoding="utf-8")
+    restamp_docs.main([*check, "--root", str(tmp_path), "--today", "2026-09-02"])
+    assert r"note-\xff.md" in capfd.readouterr().out.splitlines()
 
 
 def test_check_mode_leaves_the_git_index_untouched(tmp_path, monkeypatch, capsys):
@@ -561,6 +583,59 @@ def test_conflicted_doc_left_for_merge(tmp_path, monkeypatch, capsys):
     assert "docs/x.md: conflicted" in capsys.readouterr().err
 
 
+def _repo_of(tmp_path, monkeypatch, **docs):
+    work = tmp_path / "gitwork"
+    work.mkdir()
+    for key, value in hermetic_git.git_env_vars(work).items():
+        monkeypatch.setenv(key, value)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for stem, text in docs.items():
+        (repo / (stem + ".md")).write_text(text, encoding="utf-8")
+    _git(repo, "init", "-q")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "init")
+    return repo
+
+
+def test_a_conflict_over_the_stamp_itself_is_left_for_the_merge(
+    tmp_path, monkeypatch, capsys
+):
+    """Both dates sit in the hunk, so the frontmatter holds two updated keys.
+    The judge must not call that a malformed document: the update ends 0."""
+    sides = tmp_path / "sides"
+    sides.mkdir()
+    repo = _repo_of(tmp_path, monkeypatch, x=_doc("2026-01-02"), y=_doc("2026-01-01"))
+    _unmerge(repo, sides, "x.md", _doc("2026-01-01"), _doc("2026-01-03"))
+    (repo / "y.md").write_text(_doc("2026-01-01", tail="  # edited"), encoding="utf-8")
+    before = (repo / "x.md").read_bytes()
+    assert before.count(b"\nupdated:") == 2
+
+    argv = ["--root", str(repo), "--today", TODAY.isoformat()]
+    assert restamp_docs.main(argv) == 0
+    out = capsys.readouterr()
+    assert out.out.splitlines() == ["y.md"]
+    assert "restamp_docs: x.md: conflicted" in out.err
+    assert (repo / "x.md").read_bytes() == before
+
+
+def test_a_malformed_stamp_is_named_and_the_other_documents_are_restamped(
+    tmp_path, monkeypatch, capsys
+):
+    twice = _doc("2026-01-01").replace(
+        "updated: 2026-01-01\n", "updated: 2026-01-01\nupdated: 2026-01-02\n"
+    )
+    repo = _repo_of(tmp_path, monkeypatch, x=twice, y=_doc("2026-01-01"))
+    (repo / "y.md").write_text(_doc("2026-01-01", tail="  # edited"), encoding="utf-8")
+
+    argv = ["--root", str(repo), "--today", TODAY.isoformat()]
+    assert restamp_docs.main(argv) == 1
+    out = capsys.readouterr()
+    assert out.out.splitlines() == ["y.md"]
+    assert "restamp_docs: x.md: duplicate" in out.err
+    assert (repo / "x.md").read_text(encoding="utf-8") == twice
+
+
 def test_a_doc_with_markers_is_skipped_without_git(tmp_path, monkeypatch, capsys):
     """No index to ask, so the text scan alone decides; a setext underline is
     not a conflict and its document is still restamped."""
@@ -727,7 +802,7 @@ def test_parent_escape(escaped, monkeypatch):
     monkeypatch.setattr(
         restamp_docs,
         "worklist",
-        lambda *args: [("linked/a.md", datetime.date(2026, 11, 7))],
+        lambda *args, **kwargs: [("linked/a.md", datetime.date(2026, 11, 7))],
     )
     rc = restamp_docs.main(["--root", str(root), "--today", "2026-11-07"])
     assert sentinel.read_bytes() == before
@@ -742,7 +817,7 @@ def test_escape_aborts_run_before_any_write(escaped, monkeypatch):
     monkeypatch.setattr(
         restamp_docs,
         "worklist",
-        lambda *args: [
+        lambda *args, **kwargs: [
             (p, datetime.date(2026, 11, 7)) for p in ("a.md", "linked/z.md")
         ],
     )
@@ -762,20 +837,23 @@ def test_internal_parent_link(tmp_path, monkeypatch):
     monkeypatch.setattr(
         restamp_docs,
         "worklist",
-        lambda *args: [("alias/a.md", datetime.date(2026, 11, 7))],
+        lambda *args, **kwargs: [("alias/a.md", datetime.date(2026, 11, 7))],
     )
     assert (
-        restamp_docs.main(["--root", str(root), "--today", "2026-11-07"])
-        == ExitCode.SUCCESS
+        restamp_docs.main(["--root", str(root), "--today", "2026-11-07"]) == ExitCode.OK
     )
     assert b"updated: 2026-11-07" in doc.read_bytes()
 
 
 def _cache_repo(
-    tmp_path, monkeypatch, manifest='{"tests": {"cache_dir": "loop-cache"}}\n'
+    tmp_path,
+    monkeypatch,
+    manifest='{"tests": {"cache_dir": "loop-cache"}}\n',
+    ignore="",
 ):
-    """A committed repository whose manifest declares loop-cache, which is not
-    git-ignored here, so git lists what is in it."""
+    """A committed repository whose manifest declares loop-cache; *ignore* is
+    its .gitignore, empty by default, so git lists what is in the cache and the
+    gate walks it (a cache is left out only while git ignores it)."""
     work = tmp_path / "gitwork"
     work.mkdir()
     for key, value in hermetic_git.git_env_vars(work).items():
@@ -784,18 +862,19 @@ def _cache_repo(
     (repo / "config").mkdir(parents=True)
     (repo / "config" / "project.json").write_text(manifest, encoding="utf-8")
     (repo / "README.md").write_text(_doc("2026-01-01"), encoding="utf-8")
+    (repo / ".gitignore").write_text(ignore, encoding="utf-8")
     _git(repo, "init", "-q")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "init")
     return repo
 
 
-def test_the_git_worklist_leaves_out_an_untracked_document_in_the_declared_cache(
+def test_the_git_worklist_leaves_out_an_ignored_document_in_the_declared_cache(
     tmp_path, monkeypatch
 ):
-    """The no-git walk leaves tests.cache_dir out; the git branch listed its
-    untracked files, so the writer rewrote what the gate never judges."""
-    repo = _cache_repo(tmp_path, monkeypatch)
+    """The walk leaves an ignored tests.cache_dir out; the worklist must not
+    list what the gate never judges, even when git is made to list it."""
+    repo = _cache_repo(tmp_path, monkeypatch, ignore="/loop-cache/\n")
     for rel in ("loop-cache/README.md", "pkg/loop-cache/README.md"):
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
         (repo / rel).write_text(_doc("2026-01-01"), encoding="utf-8")
@@ -805,7 +884,22 @@ def test_the_git_worklist_leaves_out_an_untracked_document_in_the_declared_cache
     assert paths == ["pkg/loop-cache/README.md"]
 
 
-def test_the_git_worklist_leaves_out_a_tracked_changed_document_in_the_cache(
+def test_the_git_worklist_lists_a_document_in_a_cache_git_does_not_ignore(
+    tmp_path, monkeypatch
+):
+    """A cache that git does not ignore is refused by the one judgement every
+    walk shares, so its documents are judged and so restamped."""
+    repo = _cache_repo(tmp_path, monkeypatch)
+    for rel in ("loop-cache/README.md", "pkg/loop-cache/README.md"):
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text(_doc("2026-01-01"), encoding="utf-8")
+
+    paths = [rel for rel, _day in restamp_docs.worklist(str(repo), TODAY)]
+
+    assert paths == ["loop-cache/README.md", "pkg/loop-cache/README.md"]
+
+
+def test_the_git_worklist_lists_a_tracked_changed_document_in_the_cache(
     tmp_path, monkeypatch
 ):
     repo = _cache_repo(tmp_path, monkeypatch)
@@ -818,7 +912,9 @@ def test_the_git_worklist_leaves_out_a_tracked_changed_document_in_the_cache(
     # judge's finding and the changed-path source name it.
     cached.write_text(_doc("2025-01-01", tail="  # edited"), encoding="utf-8")
 
-    assert restamp_docs.worklist(str(repo), TODAY) == []
+    assert [rel for rel, _day in restamp_docs.worklist(str(repo), TODAY)] == [
+        "loop-cache/README.md"
+    ]
 
 
 def test_a_refused_manifest_ends_the_git_worklist_as_a_config_fault_not_a_traceback(
@@ -848,14 +944,14 @@ def test_a_write_that_fails_is_reported_and_leaves_no_temporary_file(
     fine = tmp_path / "docs" / "b.md"
     fine.write_text(_doc("2026-01-01"), encoding="utf-8")
     before = locked.read_bytes()
-    real = restamp_docs.shutil.copymode
+    real = restamp_docs.os.replace
 
     def refuse(src, dst):
-        if os.path.basename(src) == "a.md":
+        if os.path.basename(dst) == "a.md":
             raise PermissionError(13, "Permission denied", dst)
         return real(src, dst)
 
-    monkeypatch.setattr(restamp_docs.shutil, "copymode", refuse)
+    monkeypatch.setattr(restamp_docs.os, "replace", refuse)
     flags = ["--finish-with", finish] if finish else []
 
     status = restamp_docs.main(
@@ -863,7 +959,7 @@ def test_a_write_that_fails_is_reported_and_leaves_no_temporary_file(
     )
 
     out = capsys.readouterr()
-    assert status == ExitCode.FAILURE
+    assert status == ExitCode.FAILED
     assert "Traceback" not in out.out + out.err
     assert "docs/a.md" in out.err and "Permission denied" in out.err, out.err
     assert locked.read_bytes() == before
@@ -910,11 +1006,29 @@ def test_a_refusal_names_the_finish_command_under_an_update(
     status = restamp_docs.main(["--root", str(root), "--today", today, *flags])
 
     err = capsys.readouterr().err
-    assert status != ExitCode.SUCCESS
+    assert status != ExitCode.OK
     if finish:
         assert conflict_guard.finish_rerun(finish) in err, err
     else:
         assert "finish_update" not in err, err
+
+
+def test_a_document_removed_after_reading_is_not_recreated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    doc = tmp_path / "missing.md"
+    doc.write_text(_doc("2026-01-01"), encoding="utf-8")
+    restamp = restamp_docs.restamp_text
+
+    def disappear(text: str, today: datetime.date, **kwargs: Any) -> Any:
+        doc.unlink()
+        return restamp(text, today, **kwargs)
+
+    monkeypatch.setattr(restamp_docs, "restamp_text", disappear)
+    changed, error = restamp_docs._restamp_file(str(doc), TODAY, check=False)
+    assert not changed
+    assert "cannot be written" in error
+    assert list(tmp_path.iterdir()) == []
 
 
 def _keep_every_temporary(monkeypatch):
@@ -942,11 +1056,11 @@ def test_a_temporary_that_cannot_be_removed_is_named_beside_the_write_error(
     def refuse(_src, _dst):
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr(restamp_docs.shutil, "copymode", refuse)
+    monkeypatch.setattr(restamp_docs.os, "replace", refuse)
     _keep_every_temporary(monkeypatch)
 
     with pytest.raises(OSError) as caught:
-        restamp_docs._write_atomic(str(doc), b"new")
+        restamp_docs.atomic_write.write_atomic(str(doc), b"new")
 
     left = [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")]
     assert len(left) == 1, left
@@ -979,11 +1093,11 @@ def _unlink_cleanup_case(monkeypatch, tmp_path, unlink_error):
             raise unlink_error
         return real_unlink(path, *args, **kwargs)
 
-    monkeypatch.setattr(restamp_docs.shutil, "copymode", refuse)
+    monkeypatch.setattr(restamp_docs.os, "replace", refuse)
     monkeypatch.setattr(restamp_docs.os.path, "exists", blind)
     monkeypatch.setattr(restamp_docs.os, "unlink", unlink)
     with pytest.raises(OSError) as caught:
-        restamp_docs._write_atomic(str(doc), b"new")
+        restamp_docs.atomic_write.write_atomic(str(doc), b"new")
     return doc, caught.value
 
 
@@ -1013,3 +1127,243 @@ def test_a_temporary_already_gone_leaves_no_leftover_to_name(tmp_path, monkeypat
 
     assert str(error) == "[Errno 28] No space left on device"
     assert "could not be removed" not in str(error)
+
+
+def test_the_no_git_walk_never_restamps_the_import_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(restamp_docs, "_inside_work_tree", lambda root: False)
+    (tmp_path / "README.md").write_text(_doc("2026-01-01"), encoding="utf-8")
+    stub = tmp_path / "CLAUDE.md"
+    stub.write_text("@AGENTS.md\n", encoding="utf-8")
+
+    assert restamp_docs.main(["--root", str(tmp_path), "--today", "2026-09-02"]) == 0
+    assert stub.read_bytes() == b"@AGENTS.md\n"
+    assert "2026-09-02" in (tmp_path / "README.md").read_text(encoding="utf-8")
+
+
+def _forget_head_commit(repo):
+    """Delete the loose object HEAD's commit lives in: the ref stays and its
+    commit is unreadable, the state in which `rev-parse --verify -q` exits 1,
+    silently, as it does for no commit at all. Built in the test's own tmp tree."""
+    sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=str(repo),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    os.remove(str(repo / ".git" / "objects" / sha[:2] / sha[2:]))
+
+
+@pytest.mark.parametrize("mode", [[], ["--check"]])
+def test_an_unreadable_object_store_is_refused_not_read_as_an_unborn_head(
+    tmp_path, monkeypatch, capsys, mode
+):
+    """Read as unborn, every committed document counted as modified and was
+    restamped: the object store git cannot read must stop the writer first."""
+    work = tmp_path / "gitwork"
+    work.mkdir()
+    for key, value in hermetic_git.git_env_vars(work).items():
+        monkeypatch.setenv(key, value)
+    repo = tmp_path / "repo"
+    (repo / "docs").mkdir(parents=True)
+    doc = repo / "docs" / "a.md"
+    doc.write_text(_doc("2026-01-01"), encoding="utf-8")
+    _git(repo, "init", "-q")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "init")
+    _forget_head_commit(repo)
+    before = doc.read_bytes()
+
+    rc = restamp_docs.main(mode + ["--root", str(repo), "--today", "2026-09-02"])
+
+    err = capsys.readouterr().err
+    assert rc == ExitCode.USAGE, err
+    assert doc.read_bytes() == before
+
+
+@pytest.mark.parametrize("mode", [[], ["--check"]])
+def test_a_repository_git_cannot_read_is_refused_not_read_as_empty(
+    tmp_path, monkeypatch, capsys, mode
+):
+    """A corrupt index used to give an empty worklist (exit 0) or, through the
+    no-git walk, a restamp of every file."""
+    work = tmp_path / "gitwork"
+    work.mkdir()
+    for key, value in hermetic_git.git_env_vars(work).items():
+        monkeypatch.setenv(key, value)
+    repo = tmp_path / "repo"
+    (repo / "docs").mkdir(parents=True)
+    doc = repo / "docs" / "a.md"
+    doc.write_text(_doc("2026-01-01"), encoding="utf-8")
+    _git(repo, "init", "-q")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "init")
+    doc.write_text(_doc("2026-01-01", tail="  # edited"), encoding="utf-8")
+    (repo / ".git" / "index").write_bytes(b"not an index\n")
+    before = doc.read_bytes()
+
+    rc = restamp_docs.main(mode + ["--root", str(repo), "--today", "2026-09-02"])
+
+    err = capsys.readouterr().err
+    assert rc == ExitCode.USAGE, err
+    assert "git could not be read" in err
+    assert doc.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "extra",
+    ["updated: 2020-01-01\n", '"custom": value\n', "custom: one\ncustom: two\n"],
+)
+def test_refuses_ambiguous_frontmatter(extra):
+    text = _doc("2026-01-01").replace("---\n", "---\n" + extra, 1)
+    with pytest.raises(restamp_docs.RestampError):
+        restamp_docs.restamp_text(text, TODAY)
+
+
+@pytest.mark.parametrize("key", ["'owner''s:team'", r'"owner\"s:team"'])
+def test_governed_restamp_refuses_a_key_with_an_escaped_quote(key: str) -> None:
+    text = _doc("2026-01-01").replace("---\n", "---\n" + key + ": ops\n", 1)
+    with pytest.raises(restamp_docs.RestampError, match="quoted top-level key"):
+        restamp_docs.restamp_text(text, TODAY)
+
+
+@pytest.mark.parametrize("mode", [[], ["--check"]])
+@pytest.mark.parametrize("fault", ["bom", "duplicate", "quoted"])
+def test_run_names_refused_frontmatter_and_keeps_bytes(tmp_path, capsys, mode, fault):
+    text = _doc("2026-01-01")
+    if fault == "bom":
+        text = "\ufeff" + text
+    else:
+        extra = "updated: 2020-01-01\n" if fault == "duplicate" else '"custom": value\n'
+        text = text.replace("---\n", "---\n" + extra, 1)
+    path = tmp_path / "README.md"
+    path.write_text(text, encoding="utf-8")
+    assert (
+        restamp_docs.main(["--root", str(tmp_path), "--today", "2026-09-02"] + mode)
+        != 0
+    )
+    assert path.read_text(encoding="utf-8") == text
+    assert "README.md" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "# owner: x\n# owner: y\n",
+        "items:\n- name: x\n- name: y\n",
+        "{% if choice %}\nbranch_key: x\n{% else %}\nbranch_key: y\n{% endif %}\n",
+        "  {% if choice %}\nbranch_key: x\n  {% else %}\nbranch_key: y\n  {% endif %}\n",
+        "nested:\n  name: x\n  name: y\n",
+    ],
+)
+def test_non_key_lines_and_template_branches_are_not_duplicate_keys(extra):
+    text = _doc("2026-01-01").replace("---\n", "---\n" + extra, 1)
+    assert restamp_docs.restamp_text(text, TODAY, template=True) == text.replace(
+        "2026-01-01", "2026-09-02"
+    )
+
+
+@pytest.mark.parametrize(
+    "name,text",
+    [
+        ("notes.md", "\ufeffPersonal notes\n"),
+        ("skill.md", '---\n"title": Skill\nupdated: 2026-01-01\n---\n'),
+    ],
+)
+@pytest.mark.parametrize("mode", [[], ["--check"]])
+def test_ungoverned_frontmatter_faults_are_skipped(tmp_path, capsys, name, text, mode):
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    assert restamp_docs.main(
+        ["--root", str(tmp_path), "--today", "2026-09-02"] + mode
+    ) == (ExitCode.FAILED if mode and name == "skill.md" else ExitCode.OK)
+    expected = text if mode else text.replace("2026-01-01", "2026-09-02")
+    assert path.read_text(encoding="utf-8") == expected
+    error = capsys.readouterr().err
+    assert "quoted" not in error and "byte-order" not in error
+    if mode and name == "skill.md":
+        assert "0 unreadable" in error
+    else:
+        assert error == ""
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "README.md",
+        "CONVENTIONS.md",
+        "CONTRIBUTING.md",
+        "agents/demo/tools.md",
+        "changed.md",
+    ],
+)
+@pytest.mark.parametrize(
+    "fault,reason",
+    [("bom", "byte-order"), ("quoted", "quoted"), ("duplicate", "duplicate")],
+)
+@pytest.mark.parametrize("mode", [[], ["--check"]])
+def test_any_stamped_document_names_stamp_fault(
+    tmp_path, capsys, name, fault, reason, mode
+):
+    text = "---\nupdated: 2026-01-01\n---\n"
+    if fault == "bom":
+        text = "\ufeff" + text
+    elif fault == "quoted":
+        text = text.replace("updated:", '"updated":')
+    else:
+        text = text.replace("updated:", "updated: 2025-01-01\nupdated:")
+    path = tmp_path / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    assert (
+        restamp_docs.main(["--root", str(tmp_path), "--today", "2026-09-02"] + mode)
+        == ExitCode.FAILED
+    )
+    assert path.read_text(encoding="utf-8") == text
+    message = capsys.readouterr().err
+    assert name in message and reason in message
+
+
+@pytest.mark.parametrize(
+    "name,fields,refused",
+    [
+        ("README.md", "custom: one\n{% if a %}\ncustom: two\n{% endif %}\n", True),
+        (
+            "README.md.jinja",
+            "custom: one\n{% raw %}\ncustom: two\n{% endraw %}\n",
+            True,
+        ),
+        (
+            "README.md.jinja",
+            "{% if a %}\ncustom: one\n{% else %}\ncustom: two\n{% endif %}\n",
+            False,
+        ),
+        (
+            "README.md.jinja",
+            "custom: one\n{% if a %}\ncustom: two\n{% endif %}\n",
+            True,
+        ),
+        (
+            "README.md.jinja",
+            "custom: one\n{% if a %}\nother: two\n{% endif %}\ncustom: three\n",
+            True,
+        ),
+        (
+            "README.md.jinja",
+            "{% if a %}\n{% if b %}\ncustom: one\n{% else %}\ncustom: two\n{% endif %}\n{% else %}\ncustom: three\n{% endif %}\n",
+            False,
+        ),
+    ],
+)
+def test_restamp_duplicate_keys_follow_file_branch_scope(
+    tmp_path, name, fields, refused
+):
+    text = "---\nkind: doc\nform: guide\n" + fields + "updated: 2026-01-01\n---\n"
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    changed, error = restamp_docs._restamp_file(str(path), TODAY, check=False)
+    assert changed is not refused
+    assert bool(error) is refused
+    if refused:
+        assert "duplicate" in error
+        assert path.read_text(encoding="utf-8") == text

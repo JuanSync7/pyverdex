@@ -389,14 +389,14 @@ def main(argv=None):
     if args.json:
         json.dump(active, sys.stdout, indent=2, sort_keys=True)
         sys.stdout.write("\n")
-        return ExitCode.SUCCESS
+        return ExitCode.OK
 
     for loc in empty_pragmas:
         print("coding-practices: suppression with no reason at %s" % loc)
 
     if not active:
         print("coding-practices: no smells found.  (advisory)")
-        return ExitCode.SUCCESS
+        return ExitCode.OK
 
     print(
         "coding-practices: scanning for practice smells "
@@ -410,7 +410,7 @@ def main(argv=None):
         "coding-practices: %d smell(s); %d suppressed.  "
         "(advisory - review, don't obey)" % (len(active), len(findings) - len(active))
     )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

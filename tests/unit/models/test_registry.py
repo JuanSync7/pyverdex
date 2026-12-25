@@ -107,3 +107,13 @@ def test_fake_backend_can_be_scripted_with_a_fixed_reply():
     """A fixed reply makes a backend's output a known value for assertions."""
     canned = get_model("fake", reply="the answer is 42")
     assert canned.run("anything at all") == "the answer is 42"
+
+
+@pytest.mark.parametrize(
+    "reply", [{"echo": "sk-content-canary"}, ["sk-content-canary"], 7]
+)
+def test_fake_backend_refuses_non_text_reply(reply):
+    with pytest.raises(
+        RuntimeError, match="^non-text reply: " + type(reply).__name__ + "$"
+    ):
+        get_model("fake", reply=reply).run("hi")

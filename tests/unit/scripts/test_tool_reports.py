@@ -72,14 +72,10 @@ def test_unreadable_reports_name_the_tool_status_root_stderr_and_remedy(containe
 
 
 def _nested_report():
-    """The shallowest array nesting json.loads refuses at this call depth."""
-    out = "0"
-    while True:
-        out = "[" + out + "]"
-        try:
-            json.loads(out)
-        except RecursionError:
-            return out
+    """JSON beyond the shared container limit, independent of the decoder."""
+    from scripts.config_loader import JSON_MAX_DEPTH
+
+    return "[" * (JSON_MAX_DEPTH + 1) + "0" + "]" * (JSON_MAX_DEPTH + 1)
 
 
 @pytest.mark.parametrize("container", [dict, list])
@@ -113,7 +109,7 @@ def test_both_import_orders_share_one_module_and_error(monkeypatch, first):
         package = importlib.import_module("scripts")
         assert initial is bare and bare is dotted
         assert package.tool_reports is bare
-        assert bare.__all__ == ["read_report", "ToolReportUnreadable"]
+        assert bare.__all__ == ["read_report", "require_field", "ToolReportUnreadable"]
         with pytest.raises(dotted.ToolReportUnreadable):
             bare.read_report("scripts/tool.py", 0, "", "", "/checkout", container=dict)
         with pytest.raises(bare.ToolReportUnreadable):
@@ -124,3 +120,23 @@ def test_both_import_orders_share_one_module_and_error(monkeypatch, first):
         for name in names:
             sys.modules.pop(name, None)
         sys.modules.update(saved)
+
+
+@pytest.mark.parametrize("extra", [0, 1], ids=["at-limit", "past-limit"])
+def test_report_depth_boundary(extra):
+    from scripts import config_loader, tool_reports
+
+    depth = config_loader.JSON_MAX_DEPTH + extra
+    out = '{"data":' + "[" * (depth - 1) + "0" + "]" * (depth - 1) + "}"
+    if extra:
+        with pytest.raises(tool_reports.ToolReportUnreadable) as caught:
+            tool_reports.read_report("tool", 0, out, "", "/checkout", container=dict)
+        assert str(caught.value) == (
+            "tool gave the agent no readable report: tool exited 0 under /checkout "
+            "with output that cannot be read as JSON (JSON nesting exceeds keel's limit); "
+            "its stderr: (empty); run tool on that checkout to see its output, then rerun"
+        )
+    else:
+        assert "data" in tool_reports.read_report(
+            "tool", 0, out, "", "/checkout", container=dict
+        )

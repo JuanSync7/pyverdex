@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Running evals
 kind: eval
 layer: n/a
@@ -7,7 +8,7 @@ owner: TBD
 summary: How to replay the eval suites, run them live under the call cap, read the report, author a case with its hashes, and promote a live answer into the dataset.
 id: evals-readme-run
 created: 2026-06-17
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -42,11 +43,17 @@ The report follows `config/evals/eval-report.schema.json`.
 - `result` is `pass`, `fail`, `absent` or `refused`. A report whose result is
   `incomplete` was left by a run that crashed. A run that refuses the
   config/project.json `evals` block writes no report and deletes the earlier
-  one, so a missing report after exit 2 is that refusal; the message names the
-  key.
+  one, so a missing report after exit 14 (`CONFIG`) is that refusal; the
+  message names the key. A merge-conflict hunk is exit 2 (`USAGE`).
 - `reasons` says why, from a closed list: `below-threshold`, `case-error`,
-  `stale-recording`, `backend-absent`, `cap-exceeded`, `refused`, `incomplete`.
+  `stale-recording`, `backend-absent`, `cap-exceeded`, `refused`, `incomplete`, `case-unjudged`.
 - `suites[].cases[]` gives each case's `outcome` and a one-line `detail`.
+- `spend_basis` is `billed`, `notional` or `unknown`. Declare each adapter's
+  basis in config/project.json `evals.spend_basis.<adapter>`; the loader
+  defaults an undeclared adapter to `unknown` and refuses every other value,
+  including a declaration for an adapter the run does not select.
+- `calls` counts model calls. The harness measures no spend or token
+  amounts, so the report holds none.
 
 A `stale` outcome means the code now sends a different prompt than the one the
 response was recorded for. Its detail names the new prompt hash.
@@ -91,7 +98,8 @@ Before the first live run, set four keys:
 1. `evals.live.model`: a name from `models.list_models()` (default `null`, which
    refuses the run).
 2. `evals.live.model_options`: keyword arguments for that adapter, such as
-   `base_url` and `model` for `openai-compatible`. These options choose where
+   `base_url` and `model` for `openai-compatible`; one left out is the
+   project's `models.options`, then the adapter's default. These options choose where
    the adapter's credential is sent, so `openai-compatible` refuses (exit 2,
    before any call) an `api_key_env` that config/project.json
    `models.credential_env.openai-compatible` does not list, and a `base_url`
@@ -113,13 +121,25 @@ The cost of one case is unknown in advance: it depends on the model, the
 endpoint and the prompt length. The report counts the calls made in `calls`.
 
 A live run deletes `<evals.report_dir>/live-candidates/` and then writes one
-candidate line per answered case to
+candidate line per judged case to
 `<evals.report_dir>/live-candidates/<suite>.jsonl`, with the model's reply in
 `recorded.response`, so a promoted line replays as the model answered. It
-never edits the dataset. A case detail in the report has the value of each variable
-`models.credential_env` lists for the model replaced by `<hidden>`; a
-candidate line holds the model's response whole, so read it before you share
-it.
+never edits the dataset. `models.redact` replaces each declared credential's
+literal, percent-encoded (`urllib.parse.quote` with `safe=""`), and standard/urlsafe
+base64 UTF-8 forms in case details and candidate replies. Other re-encodings
+and split copies are not covered. A declared non-empty credential shorter than
+eight characters is a config refusal naming its variable.
+
+A reply redacted by an adapter or the harness is not scored. Its outcome is
+`unjudged`, its detail is `unjudged: reply contained a credential`, and its
+scored response hash is null. The suite fails with `case-unjudged` regardless
+of the threshold. Redacted replies and answers a scorer refused produce no
+promotion candidate: replay cannot recover whether such an answer was judged.
+
+An incomplete model reply is a case error with its finish reason, including
+when an edit agent declines it. The next case continues and the failed case
+produces no promotion candidate. A model process start failure is also a case
+error, carrying its error code.
 
 ## Promoting a live answer
 
@@ -133,6 +153,10 @@ it.
 | Code | Meaning |
 |------|---------|
 | 0 | Every suite passed |
-| 1 | A suite failed: `below-threshold`, `case-error` or `stale-recording` |
-| 2 | Refused: bad config, a malformed or empty dataset, the call cap, a null or unknown model, a `evals.report_dir` git does not ignore, or a git command that ran and failed |
+| 1 | A suite failed: `below-threshold`, `case-error`, `stale-recording` or `case-unjudged` |
+| 2 | Usage or other refusal: a config merge-conflict hunk, a malformed or empty dataset, the call cap, a null or unknown model, invalid model options, an `evals.report_dir` git does not ignore, or a git command that ran and failed |
 | 11 | The live backend is absent (live only): `BACKEND_ABSENT` |
+| 14 | Configuration refused: an invalid `evals` setting or a setting the live model reads (`CONFIG`) |
+
+The shared exit-code table is in
+[`docs/guides/limits-and-troubleshooting.md`](../docs/guides/limits-and-troubleshooting.md#exit-codes).

@@ -77,7 +77,7 @@ def main(argv=None, root=None):
         sys.stdout.write(value + "\n")
     else:
         sys.stdout.write(json.dumps(value, sort_keys=True) + "\n")
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

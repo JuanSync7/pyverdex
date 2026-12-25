@@ -175,7 +175,7 @@ def test_each_tree_changing_event_outside_the_roots_is_a_violation(
     assert ig.classify(event, inside_only, _rule(), (inside,)) is None
 
 
-def test_a_link_is_judged_by_its_destination_only(tmp_path):
+def test_a_symbolic_link_is_judged_by_its_destination_only(tmp_path):
     inside = _inside(tmp_path)
     out = str(_outside(tmp_path))
     rule = _rule()
@@ -183,10 +183,67 @@ def test_a_link_is_judged_by_its_destination_only(tmp_path):
         ig.classify("os.symlink", (out + "/t", inside + "/l", -1), rule, (inside,))
         is None
     )
+
+
+@pytest.mark.parametrize("relative", [False, True])
+def test_a_hard_link_cannot_bring_an_outside_inode_into_scratch(tmp_path, relative):
+    inside = _inside(tmp_path)
+    outside = _outside(tmp_path) / "live"
+    source = str(outside)
+    descriptor = -1
+    if relative:
+        descriptor = os.open(str(outside.parent), os.O_RDONLY)
+        source = outside.name
+    try:
+        got = ig.classify(
+            "os.link", (source, inside + "/alias", descriptor, -1), _rule(), (inside,)
+        )
+        assert got is not None and got.axis == "writes"
+        assert got.target == str(outside)
+    finally:
+        if descriptor != -1:
+            os.close(descriptor)
+
+
+def test_a_hard_link_source_symlink_cannot_hide_an_outside_inode(tmp_path):
+    inside = _inside(tmp_path)
+    outside = _outside(tmp_path) / "live"
+    source = Path(inside) / "source"
+    source.symlink_to(outside)
+    got = ig.classify(
+        "os.link", (str(source), inside + "/alias", -1, -1), _rule(), (inside,)
+    )
+    assert got is not None and got.target == str(outside)
     assert (
-        ig.classify("os.link", (out + "/t", inside + "/h", -1, -1), rule, (inside,))
+        ig.classify(
+            "os.link", (inside + "/file", inside + "/alias", -1, -1), _rule(), (inside,)
+        )
         is None
     )
+
+
+@pytest.mark.parametrize("second_name", ["live.db", "live.db-wal"])
+def test_store_copies_with_colliding_names_keep_independent_siblings(
+    tmp_path, second_name
+):
+    stores = [tmp_path / "left" / "live.db", tmp_path / "right" / second_name]
+    for index, store in enumerate(stores):
+        store.parent.mkdir()
+        store.write_bytes(str(index).encode())
+        store.with_name(store.name + "-wal").write_bytes(b"wal" + str(index).encode())
+    policy = _policy(tmp_path, stores=[str(store) for store in stores])
+    dest = str(tmp_path / "copies")
+    copies = [
+        ig.copy_store(policy, str(tmp_path), str(store), dest) for store in stores
+    ]
+    assert copies[0] != copies[1]
+    for index, copy in enumerate(copies):
+        assert copy.read_bytes() == str(index).encode()
+        assert (
+            copy.with_name(copy.name + "-wal").read_bytes()
+            == b"wal" + str(index).encode()
+        )
+        assert ig.copy_store(policy, str(tmp_path), str(stores[index]), dest) == copy
 
 
 def test_removing_a_link_is_judged_by_the_link_not_what_it_points_at(tmp_path):
@@ -862,21 +919,21 @@ def test_a_listed_store_is_copied_with_its_siblings(tmp_path):
     policy = _policy(tmp_path, stores=[str(live)])
     dest = tmp_path / "t" / "stores"
     got = ig.copy_store(policy, str(tmp_path), str(live), str(dest))
-    assert got == dest / "live.db"
+    assert got == dest / "store-0" / "live.db"
     assert got.read_bytes() == b"main"
-    assert (dest / "live.db-wal").read_bytes() == b"wal"
-    assert not (dest / "live.db-shm").exists()
-    assert sorted(p.name for p in dest.iterdir()) == ["live.db", "live.db-wal"]
+    assert got.with_name("live.db-wal").read_bytes() == b"wal"
+    assert not got.with_name("live.db-shm").exists()
+    assert sorted(p.name for p in got.parent.iterdir()) == ["live.db", "live.db-wal"]
 
 
 def test_a_second_store_copy_changes_nothing(tmp_path):
     live = _store(tmp_path)
     policy = _policy(tmp_path, stores=[str(live)])
     dest = tmp_path / "t" / "stores"
+    copy = ig.copy_store(policy, str(tmp_path), str(live), str(dest))
+    first = {p.name: p.read_bytes() for p in copy.parent.iterdir()}
     ig.copy_store(policy, str(tmp_path), str(live), str(dest))
-    first = {p.name: p.read_bytes() for p in dest.iterdir()}
-    ig.copy_store(policy, str(tmp_path), str(live), str(dest))
-    assert {p.name: p.read_bytes() for p in dest.iterdir()} == first
+    assert {p.name: p.read_bytes() for p in copy.parent.iterdir()} == first
 
 
 def test_an_unlisted_or_absent_store_is_refused_naming_the_key(tmp_path):
@@ -1002,9 +1059,11 @@ def _memory_config(tmp_path, memory, floor=0, disk=None):
 
 
 def _shm(tmp_path):
-    """A stand-in for a memory-backed directory: one that exists."""
+    """A stand-in for a memory-backed directory: one that exists, closed to
+    other writers whatever umask the suite runs under."""
     shm = tmp_path / "shm"
     shm.mkdir(exist_ok=True)
+    shm.chmod(0o755)
     return shm.resolve()
 
 
@@ -1066,7 +1125,15 @@ def test_a_memory_root_below_the_free_space_floor_falls_back_naming_both(tmp_pat
     assert got.path == disk and got.medium == "disk", got
     assert "MiB free" in got.note and str(floor) in got.note, got
     assert _FLOOR_KEY in got.note, got
-    assert not os.path.exists("%s-%d" % (memory, os.getuid()))
+    mine = "%s-%d" % (memory, os.getuid())
+    assert not os.path.exists(mine)
+    # Nothing prunes the memory root while sessions fall back, so the note
+    # names what earlier sessions left there; an absent root has nothing.
+    assert mine not in got.note, got
+    os.mkdir(mine)
+    got = ig.choose_scratch(checkout, {}, _systemp(tmp_path))
+    assert got.path == disk and "%s holds" % mine in got.note, got
+    assert os.path.isdir(mine)
 
 
 @pytest.mark.parametrize("planted", ["open-mode", "symlink", "file"])

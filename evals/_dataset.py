@@ -2,7 +2,7 @@
 title: Eval datasets — JSONL suites parsed into typed cases
 layer: n/a
 public_api: no
-summary: parse_cases reads one suite's JSONL text into frozen Case records, holding each line to the shape config/evals/eval-case.schema.json states (no unknown or missing key at any level, a closed doer and scorer vocabulary, the scorer's own parameter check, sha256 patterns, provenance that agrees with itself) plus what a schema cannot state (a repeated JSON key, a response hash that does not match its text, a repeated id); load_suites reads every file in config/project.json `evals.dataset_dir`. Every fault is a DatasetError naming path:line, and an empty suite, an empty directory or a stray file is an error, never a skip.
+summary: parse_cases reads one suite's JSONL text into frozen Case records, holding each line to the shape config/evals/eval-case.schema.json states (no unknown or missing key at any level, a closed doer and scorer vocabulary, the scorer's own parameter check, sha256 patterns, provenance that agrees with itself) plus what a schema cannot state (a repeated JSON key, a response hash that does not match its text, a repeated id); load_suites reads every file in config/project.json `evals.dataset_dir`. JSON constants NaN and Infinity are refused; decoded JSON past scripts/config_loader.py JSON_MAX_DEPTH and decoder recursion exhaustion are DatasetError. Every fault is a DatasetError naming path:line, and an empty suite, an empty directory or a stray file is an error, never a skip.
 """
 
 from __future__ import annotations
@@ -280,6 +280,10 @@ def _case(
     )
 
 
+def _refuse_constant(name: str) -> object:
+    raise ValueError("%s is not a JSON value" % name)
+
+
 def parse_cases(
     text: str,
     *,
@@ -313,11 +317,20 @@ def parse_cases(
         try:
             if not line.strip():
                 raise _LineError("blank line inside the suite")
-            obj = json.loads(line, object_pairs_hook=_refuse_duplicates)
+            obj = json.loads(
+                line,
+                object_pairs_hook=_refuse_duplicates,
+                parse_constant=_refuse_constant,
+            )
+            config_loader.check_json_depth(obj)
             case = _case(obj, suite, where, schema_version, scorers)
         except _LineError as exc:
             refusal = DatasetError("%s: %s" % (shown_where, exc))
             refusal.__cause__ = exc
+        except RecursionError:
+            refusal = DatasetError(
+                "%s: JSON nesting exceeds keel's limit" % shown_where
+            )
         except ValueError as exc:
             safe = _safe_library_error(exc)
             refusal = DatasetError("%s: not valid JSON (%s)" % (shown_where, safe))

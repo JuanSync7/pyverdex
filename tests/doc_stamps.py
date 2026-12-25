@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.join(_ROOT, "scripts"))
 sys.path.insert(0, os.path.join(_ROOT, "scripts", "jobs"))
 
 import check_structure  # noqa: E402
+import config_loader  # noqa: E402
 import review_docs  # noqa: E402
 
 
@@ -33,7 +34,7 @@ def newest_stamp(root):
                 text = fh.read()
             span = review_docs.updated_span(text)
             value = text[span[0] : span[1]] if span else None
-            if value and review_docs.ISO_DATE.match(value):
+            if value and config_loader.is_iso_date(value):
                 day = datetime.datetime.strptime(value, "%Y-%m-%d").date()
                 newest = day if newest is None or day > newest else newest
     assert newest is not None, "no stamped document under %s" % root

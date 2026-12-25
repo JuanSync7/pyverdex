@@ -1,4 +1,4 @@
-# RAG knobs — copy to rag.local.toml and tune. NO secrets here (use .env).
+# RAG knobs — copy to rag.local.toml and tune. NO secrets here (use the environment).
 # No loader ships: this file is a pattern for the one your app writes, and
 # nothing in the template reads it.
 [retrieval]

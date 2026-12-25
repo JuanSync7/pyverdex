@@ -10,20 +10,21 @@ tags: [conventions, frontmatter, taxonomy]
 summary: Single source of truth for labeling (frontmatter) and the directory taxonomy.
 id: conventions
 created: 2026-06-17
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
 # Conventions
 
 This file defines **how files are labeled** and **what each directory
-means**. It is the contract that `README.md`/`CLAUDE.md` files and coding
+means**. It is the contract that `README.md`/`AGENTS.md` files and coding
 agents follow. If you change the scheme, change it here first.
 
 ## 1. Frontmatter (labeling for sort/route)
 
-Every Markdown doc (`README.md`, `CLAUDE.md`, design docs, specs) starts
-with a YAML frontmatter block. This is what lets tools, agents, and
+Every Markdown doc (`README.md`, `AGENTS.md`, design docs, specs) starts
+with a YAML frontmatter block, except the one-line `CLAUDE.md` import file
+(§5). This is what lets tools, agents, and
 humans sort and route files without reading the body.
 
 ```yaml
@@ -37,23 +38,55 @@ status: stable                       # draft|stable|deprecated|template (ADRs: p
 owner: team-or-person
 public_api: src/backend/__init__.py  # the boundary file, or "none"
 tags: [server, domain]
-summary: One-line purpose, <=120 chars.
+summary: What this file is for, in one sentence.
 # --- corpus core (for the company "one brain": ingest/dedup/age/govern) ---
 id: backend                          # stable, unique; keep it when you move the file
 created: 2026-06-14
-updated: 2026-06-14                  # = touched: never earlier than the last commit's author date (gated)
+updated: 2026-06-14
 visibility: internal                 # public | internal | confidential | restricted
 canonical: true                      # true = authoritative; or a path/id to the source of truth
 ---
 ```
 
-**KINDS:** `readme` `rules` `package` `module` `tests` `test-doc` `doc`
-`spec` `design` `adr` `config` `script` `agent` `mcp` `api` `wiki`
-`demo` `model` `eval` `container` `ops` `tool`.
+A frontmatter block opens only when its first line is exactly `---` after
+trailing whitespace is stripped, as `scripts/corpus_level.py` `opens_frontmatter`
+decides for every reader. The closer follows the same rule; `----`, `---x`
+and indented dashes are content. `check_A` reports a leading byte-order mark,
+a duplicate top-level key of any name and any quoted top-level key with the
+file, line and repair. A byte-order mark does not exempt a document selected
+by its keys: selection reads those keys as if the mark were absent.
+The stamp writers refuse duplicate `updated:` keys. In governed files the
+restamp writer also refuses every quoted or duplicate top-level key and a
+leading byte-order mark.
+Stamp writers and the freshness reviewer name a stamped file and its reason
+when it carries a byte-order mark or a quoted or repeated `updated` key,
+whether or not `check_A` governs it. The stamp conflict resolver refuses the
+last two and keeps a byte-order mark as it is. A stamped file carries a frontmatter
+`updated` key in any of those spellings.
 
-`form` describes a document's purpose, is required on `kind: doc` and forbidden on other kinds, and takes its closed values from `FORMS` beside `KINDS` in `scripts/check_structure.py`, enforced by `check_A`.
+**KINDS:** `DOCUMENT_KINDS` in `scripts/document_kinds_data.py` is the one
+registry of shipped kinds, allowed folders, per-kind status lists and the
+defence-record obligation for `design` and `spec`.
+`check_A` derives its kind and status membership errors from that registry.
+`tests/integration/test_document_kinds_gate.py` binds each governed document to
+its kind's folders and statuses under the `document-kind-home` expiring-tier
+check. Unknown kinds and zero governed documents fail.
+Folder entries include descendants; `.` means root files only and `**` means
+every folder. The `doc` row takes every folder, so a
+directory a project declares can hold a plain document. check_Y retains the ADR number-space and folder rule.
+A project adds its own kind through `config/project.json` `document_kinds.extra`:
+`{"project-note": {"homes": ["docs/notes"], "statuses": ["open", "closed"]}}`.
+Each row requires nonempty, unique home and status lists. Project homes are
+canonical relative folders or `.`, and `document_kinds.extra_homes` adds such
+folders to a shipped kind: `{"design": ["docs/plans"]}`. Names and statuses are lowercase words
+joined by hyphens. A shipped kind cannot be rebound, even to an identical row.
+The loader's `KEYS` row validates the extension; the gate also judges project
+kinds outside the usual governed folders. Status transitions belong to
+`tests/integration/test_status_transition_gate.py`.
 
-`schema` names the version of this frontmatter format the document is written in, as one value `family/n`: the family is `keel-doc` and `n` is a plain integer without leading zeros. It is required on every document `check_A` governs and is written first, so a project's own edit of `updated:` merges beside it without a conflict (a project's edit of its first key does share a hunk with it: the update leaves an ordinary conflict at the stamp line, names the file, and the project resolves it by keeping both lines, the stamp first). `check_A` gives a separate error for each fault: the key is missing, the value is not of the form `family/n`, the family is not `keel-doc`, the version is not in `KNOWN_DOC_VERSIONS` beside `REQUIRED_KEYS` in `scripts/check_structure.py`, the key is written quoted (`"schema":`), or the key is written twice. The number moves only when the format's fields change, and a file moves to the new one when it is next edited, so `check_A` holds a set of known versions. `scripts/jobs/stamp_docs.py` is the one writer of the stamp. It is not for Python docstring headers, tool specs or JSON records, which keep their own labels.
+`form` describes a document's purpose, is required on `kind: doc` and forbidden on other kinds, and takes its closed values from `FORMS` in `scripts/check_structure.py`, enforced by `check_A`.
+
+`schema` names the version of this frontmatter format the document is written in, as one value `family/n`: the family is `keel-doc` and `n` is a plain integer without leading zeros. It is required on every document `check_A` governs and is written first. A project's own edit of `updated:` merges beside it without a conflict unless `updated:` sits directly beside the stamp. Adjacent edits share a hunk, which `scripts/jobs/resolve_stamp_conflicts.py` leaves for the project to resolve. A project's edit of its first key also shares a hunk with the stamp: `scripts/jobs/resolve_stamp_conflicts.py` keeps both lines, the stamp first, only when the file's sole hunk is the template's base lines plus one leading schema line, the project frontmatter has no schema key, stage 1 exists, and both rebuilt sides match Git's merge outputs from stages 2/1/3; it names every refused file for the project to resolve. `check_A` gives a separate error for each fault: the key is missing, the value is not of the form `family/n`, the family is not `keel-doc`, the version is not in `KNOWN_DOC_VERSIONS` beside `REQUIRED_KEYS` in `scripts/check_structure.py`, any top-level key is written quoted, or any top-level key is written twice. The number moves only when the format's fields change, and a file moves to the new one when it is next edited, so `check_A` holds a set of known versions. `scripts/jobs/stamp_docs.py` is the one writer of the stamp. It is not for Python docstring headers, tool specs or JSON records, which keep their own labels.
 
 **LAYERS:** `frontend` `backend` `shared` `app` `cross-cutting` `n/a`.
 
@@ -65,7 +98,7 @@ failure mode:
 | Field | Values | Why the brain needs it |
 |-------|--------|------------------------|
 | `id` | stable slug, unique | cite/track a doc across renames & moves (path is not stable) |
-| `created` / `updated` | ISO dates | rank by recency; flag stale content. `updated` means *touched*: never earlier than the author date (`%as`) of the file's last commit, and today's date when the file is modified — gated by `tests/integration/test_doc_freshness.py` (`scripts/jobs/review_docs.py`) |
+| `created` / `updated` | calendar dates, bare `YYYY-MM-DD` (no quotes, no trailing comment) | rank by recency; flag stale content. Check A refuses any other value, a placeholder included. `updated` means *touched*: never earlier than the author date (`%as`) of the file's last commit, and today's date when the file is modified — gated by `tests/integration/test_doc_freshness.py` (`scripts/jobs/review_docs.py`) |
 | `visibility` | `public`/`internal`/`confidential`/`restricted`, least restrictive first | never surface a confidential doc to the wrong audience |
 | `canonical` | `true` or a path/id | dedup: when the same fact lives in N places, point mirrors at the one source of truth |
 
@@ -91,8 +124,10 @@ name, and no sort order, decides its level, and renaming a directory cannot
 publish it. A `README.md` that cannot be read, a dangling or
 looping link or a link to a directory included, passes on
 `unreadable-readme`, a value outside the vocabulary that outranks every level,
-so check_corpus refuses each node below it: one such `README.md` blocks every
-node in its directory and below until it is repaired. So in the corpus no child is ever
+so live readers serve no node below it: one such `README.md` blocks every
+node in its directory and below until it is repaired. The corpus build refuses a listed
+Markdown or Python source it cannot read as confined UTF-8 before publishing
+any output, naming that source; a source link outside the tree is refused too. So in the corpus no child is ever
 at a looser level than a `README.md` above it: to make a child `public`, lower
 the `README.md` above it. A governed document that states a less restrictive
 level than a `README.md` above it is an error naming that `README.md`
@@ -151,9 +186,16 @@ readers check the file now:
   before each model call;
 - the doc reviewer, for each finding's file and for the style rules it
   retrieves through `query_corpus.py`;
-- the showcase's node detail and markdown body, which reads the file, and
-  through them the static export's node pages and each body in
-  `/llms-full.txt`.
+- the showcase (`src/backend/showcase`), through every accessor: node detail
+  and its neighbour refs, the markdown body, search, the doc tree, the counts,
+  both llms files, and the links of the curated features and principles (a
+  link whose target is not served now is dropped and its entry kept), and
+  through them the static export. It takes the `README.md` chain the corpus
+  build ranks a node by, the `README.md` of every directory a link reaches
+  the file from included, and keeps a parsed level only while the SHA-256 of
+  the file and of each `README.md` on that chain is the one it was read
+  under; a `README.md` that is a directory, a dangling link or unreadable
+  serves nothing.
 
 These five readers, `query_corpus.py` and the three agents with the MCP
 server, read a corpus only with the files of the checkout that keeps it. A
@@ -170,26 +212,27 @@ the checkout out from the path as written and never resolves a symlink, so a
 `wiki/` or a `corpus.json` linked into another checkout is still the corpus of
 the checkout that holds the link (`tests/unit/scripts/test_corpus_level.py`).
 
-The rest act on the corpus as built, and still list a reclassified node's
-title and summary until `make site-data` rebuilds it: the showcase's doc tree,
-search, counts and the neighbour refs in a served node's detail; the
-`/llms.txt` index; the heading and path `/llms-full.txt` prints above a
-withheld body; and the static export's `tree.json`. The index enforcer
-(`agents/index_enforcer/_brain.py`) fills only a gap `config_loader.is_served`
-serves on the levels of the corpus its report step loaded, and never asks
-`stated_now`. A fresh run on a clean tree runs `scripts/jobs/build_corpus.py`
-on the checkout the agent ships in before that report step, and does not read
-the build's exit status. That build, and the link check after it, act on the
-checkout the agent ships in whatever `root` names, while the report step loads
-the corpus under `root`. So a fresh run with `root` set to another checkout
-also fills from stale levels: that checkout's corpus as last built, which a
-file made stricter since the build still serves. A run resumed after a crash restarts at the step its
-last checkpoint names, with the corpus that checkpoint saved; past the report
-step it neither rebuilds nor reads a file's level again. So a file made
-stricter between the crash and the resume can still have its gap sent to a
-model, and the commit step writes the saved corpus back.
-`stated_now` reads the README.md chain of the path the corpus keeps and of the
-file it really is (`readme_chain`). The corpus build also ranks a file by the
+The index enforcer (`agents/index_enforcer/_brain.py`) selects gaps through
+`config_loader.is_served_now`, checking both the corpus level and the level
+`scripts/corpus_level.py` `stated_now` reads from the file and its walked
+README chain under the requested root. It rechecks eligibility at selection
+and commit, including after a resume. A missing or unreadable level, a stricter
+live level and an unserved corpus level each leave the gap unfilled.
+On an executing run with a clean structure report, its build and link steps
+operate on `state["root"]`; a nonzero status raises `ToolReportUnreadable`
+before reporting or filling gaps. The report step loads that root's corpus.
+A resumed run continues from its saved cursor and may keep the checkpoint's
+corpus, but the commit step reloads the corpus on disk. It merges generated
+summaries only into still-served gaps with the same node id, path and text
+excerpt. Authored summaries, newer nodes and edges survive the merge.
+A missing disk corpus refuses the commit and preserves the checkpoint.
+`query_corpus.py` and the showcase pass the full walked chain to the live
+level reader, including every alias and the build exclusions.
+A directory that cannot be listed raises `corpus_level.ChainWalkRefused`;
+the showcase serves no file judged under that incomplete chain, and retrieval
+exits CONFIG naming the directory before printing any nodes.
+Other callers of `stated_now` read the README.md chain of the path the corpus
+keeps and of the file it really is (`readme_chain`). The corpus build also ranks a file by the
 chain of every other path that links to it (`scripts/check_structure.py`
 `served_chain`). A README.md that only another link's path passes through, made
 stricter after the build, takes effect at the next build.
@@ -270,6 +313,18 @@ skips a path `shell.excluded_paths` covers.
 
 ## 2. Directory taxonomy
 
+`tests/integration/test_heading_contract_gate.py` checks the root README's
+ordered headings and folder README skeletons against `DOCUMENT_KINDS` in
+`scripts/document_kinds_data.py`. The `heading-contract` expiring-tier check
+also judges new ADR headings, including `Alternatives considered`.
+Only template-space `K-` ADRs below `adr.template_contract_from` (5) are exempt;
+project-space ADRs are judged from 0001. `What ships here` remains check_S's.
+A kind's optional `headings` tuple supplies its ordered headings, and a nested
+tuple is a group in either order. The `readme` row holds only headings any project
+needs. A kind's
+`defence_record` flag supplies that heading in its folder README skeleton,
+whose record is judged only by the defence-record gate.
+
 | Dir | kind | What goes in | What does NOT |
 |-----|------|--------------|---------------|
 | `src/frontend` | package | UI, client, view logic | server/domain logic |
@@ -280,7 +335,7 @@ skips a path `shell.excluded_paths` covers.
 | `tests/integration` | tests | 2+ real components, by scenario | full-stack journeys |
 | `tests/e2e`    | tests | full system, user journeys | unit-level asserts |
 | `tests/smoke`  | tests | "is it alive" post-deploy checks | exhaustive cases |
-| `test-docs`    | test-doc | test plans, coverage register, strategy | the tests themselves |
+| `test-docs`    | test-doc | test plans and strategy; `make trace` derives `.evidence/traceability/matrix.json` | the tests themselves (`tests/`), or a hand coverage register |
 | `docs`         | doc | architecture, specs, design, guides, ADRs | API code |
 | `agents`       | agent | autonomous/LLM agent brains | the MCP/API transport |
 | `mcp`          | mcp | MCP servers exposing tools | business logic (call into `src/`) |
@@ -294,7 +349,6 @@ skips a path `shell.excluded_paths` covers.
 | `ops`          | ops | deploy, IaC, runbooks, dashboards | app code |
 | `models`       | model | model backends the app/agents run on (adapters + registry, e.g. Claude Code headless) | domain logic (that's `src/`) |
 | `runtimes`     | package | agent control-flow engines: a neutral `Plan` + `Runtime` (adapters + registry, e.g. LangGraph) | domain/business logic (that's `src/`) |
-| `playbooks`    | doc | byte-exact copies of vault playbooks and their lock, written only by `scripts/playbook_copies.py` (ADR K-0029) | hand edits, code, or a copy that is not under the lock |
 | `agents/tools` | tool | shared, thin `*.tool.md` tool-use specs (markdown adapters over `scripts/`) | tool logic (stays in `scripts/`) |
 
 Note: `scripts/` holds library modules by exception: every scripts module
@@ -325,10 +379,20 @@ The table above is the whole vocabulary of top-level directories, and `check_B`
 holds the project root to it. A non-hidden top-level directory is an error unless
 it is a row of the table or the project declares it by name in
 `config/project.json` `structure.extra_toplevel` (§15). Every top-level
-directory, from the table or declared, carries `README.md` and `CLAUDE.md`, and
-`check_B` errors on a missing one. Every directory directly under `agents/`
-carries the same two files, and `check_B` errors on a missing one there too:
+directory, from the table or declared, carries `README.md` and `AGENTS.md` with
+frontmatter, plus the one-line `CLAUDE.md` pointer. Check B errors on a missing
+`README.md` or `CLAUDE.md`. Check I requires the `AGENTS.md`/`CLAUDE.md` sibling
+pair and validates the exact pointer. Check A validates the frontmatter in
+`README.md` and `AGENTS.md`. Every directory directly under `agents/` carries
+the same three files, enforced by the same checks:
 each agent directory `agents/<name>/` (§13) and the shared `agents/tools/` (§10).
+Link the directory's `README.md` and `AGENTS.md` from the label table in
+`docs/README.md`. In a template checkout, add the row to its Jinja twin too:
+`tests/integration/test_doc_index.py`
+`test_every_shipped_document_is_reachable_from_the_root_readme` reads the
+twin's table and fails when a missing row leaves a shipped label document
+unreachable from the root README. In a generated project review alone holds
+the row.
 No other nested directory is required to carry them; where one does, `check_A`
 validates their frontmatter. Hidden directories (§5) and the tool directories
 named in `IGNORE_DIRS` in `scripts/check_structure.py` are outside the rule. An
@@ -352,7 +416,7 @@ in a file an agent edit cannot reach
 (`check_S`): a pipe table follows the heading; its first
 column is `Member`, each cell the member's path in backticks relative to the
 README's own directory (a directory member ends in `/`); every member of the
-directory appears exactly once and nothing else does (`README.md`, `AGENT.md`,
+directory appears exactly once and nothing else does (`README.md`, `AGENTS.md`,
 `CLAUDE.md`, `__init__.py`, `__pycache__` and `.jinja` twins are labels,
 packaging and template metadata, not members); and a `Not for` column states, for every row, what a reader must
 **not** reach for that member to do — naming the sibling that does it. That
@@ -424,7 +488,7 @@ second.
 | `.gitignore` `.editorconfig` `.gitattributes` | ✅ | repo hygiene |
 | `.github/workflows/` or `.gitlab-ci.yml` | ✅ | CI definitions |
 | `.claude/` (`settings.json`, `skills/`, `commands/`) | ✅ | agent config shared with the team |
-| `.env.example` | ✅ | documents required env vars (no real values: `tests/integration/test_committed_secrets_gate.py` fails one under a secret name) |
+| `.env.example` | ✅ | names the environment variables `scripts/config_loader.py` reads, with no value (`tests/integration/test_config_default_lines_docs.py` fails a missing one; `tests/integration/test_committed_secrets_gate.py` fails one under a secret name) |
 | `.vscode/` `.idea/` | ⚠️ optional | editor config — commit only a minimal shared subset |
 | `.env` `.env.local` | ❌ | real secrets — gitignored |
 | `.venv/` `.pytest_cache/` `.mypy_cache/` `.ruff_cache/` | ❌ | tool caches/venvs — generated, gitignored |
@@ -433,13 +497,16 @@ Rule: a dot-dir that holds **decisions** (CI, agent rules, editor norms)
 is committed and may carry a `README.md`; a dot-dir that holds
 **generated state or secrets** is gitignored and never scaffolded.
 
-### Agent-rules file: `AGENT.md` is canonical, `CLAUDE.md` is a symlink
+### Agent-rules file: `AGENTS.md` is canonical, `CLAUDE.md` imports it
 
-The per-directory agent-rules file is **`AGENT.md`** (the vendor-neutral
-name). `CLAUDE.md` is a symlink to the sibling `AGENT.md` so Claude Code
-and any other agent tool read the same rules. Edit `AGENT.md`; never edit
-the symlink. The checker requires a readable `CLAUDE.md` — the symlink
-satisfies it — so this is backward-compatible.
+The per-directory agent-rules file is **`AGENTS.md`** (the vendor-neutral
+name). `CLAUDE.md` is a regular file that holds exactly the bytes `@AGENTS.md`
+and a newline, which Claude Code reads as an import of the sibling
+`AGENTS.md`, so Claude Code and any other agent tool read the same rules.
+Edit `AGENTS.md`; never edit the import line. A symlink is refused: it
+breaks on platforms and archives that do not keep links. The import file
+carries no frontmatter and no walker that stamps, indexes or publishes
+Markdown reads it (`scripts/corpus_level.py` `is_import_stub`).
 
 ## 6. Enforcement (this is checked, not just documented)
 
@@ -453,14 +520,14 @@ pre-commit hook) fails the build if the conventions above drift:
 
 | Rule | What it verifies |
 |------|------------------|
-| Frontmatter | every `README.md`/`CLAUDE.md` (+ `docs/**`, `test-docs/**` md) has the required keys with valid `kind`/`layer`/`status`/`visibility`, and states no visibility less restrictive than a `README.md` above it (§1) |
+| Frontmatter | every `README.md`/`AGENTS.md` (+ `docs/**`, `test-docs/**` md) has the required keys with valid `kind`/`layer`/`status`/`visibility`, and states no visibility less restrictive than a `README.md` above it (§1) |
 | Corpus id | every `id` is unique across the corpus |
 | Corpus canonical | a path-like `canonical` pointer resolves to a real file |
 | Corpus lifecycle | `status: deprecated` and `status: superseded` both require `superseded_by` |
-| Closed taxonomy (§2) | every non-hidden top-level directory is a §2 row or declared in `config/project.json` `structure.extra_toplevel`; a declared name exists and is not already a row; every top-level directory and every directory directly under `agents/` (each `agents/<name>/` and `agents/tools/`) has both `README.md` and `CLAUDE.md`; an undeclared symlinked directory warns; `structure.project_checks` is absent, null or a declared name, and a declared project-checks directory holds at least one module |
-| Package boundary (§3) | every `src/` dir with `.py` has an `__init__.py` that defines `__all__` |
+| Closed taxonomy (§2) | check_B requires every non-hidden top-level directory to be a §2 row or declared in `config/project.json` `structure.extra_toplevel`; a declared name exists and is not already a row; every top-level directory and every directory directly under `agents/` (each `agents/<name>/` and `agents/tools/`) has `README.md` and `CLAUDE.md`; an undeclared symlinked directory warns; `structure.project_checks` is absent, null or a declared name, and a declared project-checks directory holds at least one module. Check I requires the `AGENTS.md`/`CLAUDE.md` sibling pair and the exact one-line pointer. Check A validates `README.md` and `AGENTS.md` frontmatter. |
+| Package boundary (§3) | every `src/` dir with `.py` has an `__init__.py` whose `__all__` is one top-level literal list or tuple of strings, each name listed once and either bound by an import, def, class or assignment in the module body or in an if, try or with block there, served by a module-level `__getattr__`, or supplied by a sibling module file (`<name>.py`) or package (`<name>/__init__.py`) (a name with no sibling that the tree cannot show bound is a "cannot be judged" finding, and only a warning when a star import may supply it; any reference to exec, eval, globals, vars or locals, or an edit of `sys.modules`, can remove one and makes every listed name unjudgeable; `__all__` must occur exactly once in the module, as its one assignment), judged from the syntax tree and sibling paths by `standard_checks.judge_init`; `scripts/standard_checks.py` runs the same rule on any repository. Under every other code root an `__init__.py` that holds a statement beyond a docstring is judged by the same rule as a warning, and none is required |
 | `__init__` is the API (§3) | no absolute import of another package's `_private` module, no `from pkg import _sub`, and no imported `pkg._sub` attribute chain of a private submodule or subpackage from outside `pkg/` (a relative import that climbs out of the package is judged the same) |
-| Unparseable source (error) | a `.py` file a check reads but cannot parse is one error naming it; a `SyntaxError` under an interpreter older than `config/project.json` `layers.backend.python`'s floor is instead one warning per run that counts the files and names both versions, and `make check-all` and `make verify`, which reach `check-python` first, judge them |
+| Unparseable source (error) | a `.py` file a check reads but cannot parse is one error naming it; a `SyntaxError` under an interpreter older than `pyproject.toml` `project.requires-python`'s readable floor is instead one warning per run that counts the files and names both versions, and `make check-all` and `make verify`, which reach `check-python` first, judge them. `scripts/optional_import.py` supplies the shared declared-floor reader; no readable floor keeps the parse failure an error. Only `check-python` applies the 3.10 minimum |
 | Import layer order (§3) | not a `check_structure.py` letter: `tests/integration/test_import_layers_gate.py` (`make test`) resolves every import through `import_layers.search_roots` and fails one that points into a higher layer of `import_layers.order`, a file no prefix places, a prefix on disk that places no file, a malformed block and a walk with no edge. It cannot see an import made through `importlib`, `__import__` or a `sys.path` entry no search root names |
 | Swallowed errors (`docs/guides/python-style.md`) | not a `check_structure.py` letter: `tests/integration/test_swallowed_error_gate.py` (`make test`) fails a bare `except:`, and an `except Exception` or `except BaseException` with no `raise` whose body only passes, continues, breaks, or returns or assigns a fixed value such as `None`, `-1` or `[]`, unless a `# noqa: BLE001` or `# noqa: E722` on its clause gives a reason; it also fails every such suppression with a blank reason. Through `scripts/expiring_tier.py` it fails a narrow `except` that only passes, continues or breaks, or only returns or assigns a fixed value, `None` included, in place of the error, a `contextlib.suppress(...)` call and an `ignore_errors=True` argument, unless a `# noqa: DROP001`, `DROP002` or `DROP003` gives a reason. It cannot see a handler that does work but never looks at the error |
 | A test shows it can fail (`tests/README.md`) | not a `check_structure.py` letter: `tests/integration/test_assertion_quality_gate.py` (`make test`) reads every test function under `test_quality.assertions.roots` and fails, at its file, line and function, one with no assertion in its body or in a helper it calls by name (same module, or a module under the roots it imports, `test_quality.assertions.helper_depth` calls deep), with only truthy-constant assertions, with a tautology (one name or attribute chain compared with itself; two calls never are), or with a handler in its body that only passes or continues; a run over zero tests and a stale `test_quality.assertions.exempt` entry fail too. It reads the syntax tree and runs nothing, so an assertion that never executes passes |
@@ -471,7 +538,7 @@ pre-commit hook) fails the build if the conventions above drift:
 | Accountability (error) | `config/project.json` `accountability.default_owner` is read through `scripts/config_loader.py` on every run, and a value outside the §12 owner grammar, or `TBD` or the word `null` in any letter case, is an error naming the key; a tool/agent doc whose `owner` is `TBD`, in any letter case, inherits it, and with none set (absent or `null`, the loader's default) or a refused value each such doc is an error naming it and the key; any governed doc or `README.md` whose `owner` is outside the §12 grammar, such as a quoted or commented placeholder, is an error naming it and the grammar, whatever its `kind`; a tool/agent doc whose `owner` is a written null (`null` in any letter case, or `~`) is an error naming it; a missing or empty `owner` warns |
 | Tool/agent binding (error) | each agent `tools.md` ↔ each spec's `## Used by` agree (both ways); `tool_command` invokes `public_api` |
 | Project facts (§15) | `config/project.json` agrees with the tree: declared `path`/`stack`/`enabled` transport dirs exist, `enabled` ⊆ `available`, `backend.python` matches `pyproject`; an absent `config/project.json` or a `layers.frontend.root` resolving outside the project is an error; an **undeclared** leftover stack/transport dir warns |
-| Agent-rules symlink (§5) | every `CLAUDE.md` is a symlink to its sibling `AGENT.md`; every `AGENT.md` has that sibling |
+| Agent-rules import (§5) | every `CLAUDE.md` is a regular file holding exactly `@AGENTS.md` and a newline, beside an `AGENTS.md`; every `AGENTS.md` has that `CLAUDE.md` |
 | Owned-exception boundary (§18) | in library code (`src`/`models`/`runtimes`/`agents`), no `raise` of an exception **type** imported from a foreign (non-local, non-stdlib) module — wrap it in an owned error; `# practice-ok: <reason>` waives |
 | Frozen-config gate (§18) | a class carrying the declared marker (`config/practices.json` `tokens.config_marker`, `# practice: frozen-config`) must be provably immutable (frozen dataclass / `NamedTuple` / attrs-frozen); keyed on the marker, never a `*Config` name suffix; `# practice-ok` waives |
 | Naked-tensor domain (warn) | only when the `cuda` profile is enabled (`project.json` `practices.profiles`), a parameter annotated with a bare tensor base type (`tokens.tensor_base_types`) and no shape comment **warns** — an advisory heuristic, never an error |
@@ -479,14 +546,15 @@ pre-commit hook) fails the build if the conventions above drift:
 | Template twin parity (§15) | every `*.jinja` twin is declared in `config/project.json` `template.twins` as `parity`, `divergence` or `generated`, and matches that declaration — a `parity` twin carries no non-templated line the plain file has lost, a `divergence` twin actually differs, a `generated` twin has no plain sibling. Render-free, so it runs in the 3.6 gate; silent in a generated project, which has no twins |
 | Help parity | every `## `-annotated Makefile target is one the `help` recipe's own grep pattern lists (read from the recipe, never restated), so no target is documented-but-invisible to `make help`; a recipe the check cannot read is a stated WARN |
 | Cross-references | shared Markdown fence scanning uses CommonMark opener and closer rules, and HTML block types 1 to 7 as stated in `docs/guides/doc-style.md`; every relative Markdown link in prose (file, directory, `#anchor`) names something that exists, and every `§N` citation names a numbered section: a bare `§N` always cites this file, a section of any other document is cited by naming it (`docs/guides/python-style.md §3`). Read from prose and from code/config; links inside code are illustrations and are not read |
+| Conflict markers | no text file a commit could carry holds a line that opens or closes a merge conflict, a half-resolved one included; the grammar is `scripts/jobs/conflict_guard.py`'s, so a setext underline passes |
 | Check catalogue | `docs/guides/deterministic-checks.md` and the triggers agree on one membership: every catalogued script exists, an error-tier row is reachable from `make check-all`, a report row is run by some target, every script `check-all` reaches is catalogued, and the hooks table names exactly the hooks `.pre-commit-config.yaml` declares |
 | Tool spec body (§10) | a `kind: tool` spec's body is the seven sections in order (Command, Purpose, When to use, Args, Output, Side effects, Used by); `## Side effects` opens with its `tool_effect` in upper case; `## When to use` carries at least one `- NOT ...` bullet |
 | Rosters (§2) | a README `config/project.json` `rosters.readmes` lists, and no other README, declares `## What ships here`, which names every member of its directory exactly once and nothing else, in a `Member` first column, and every row's `Not for` cell is filled |
 | Practice mechanisms (§15) | every `config/practices.json` entry's `enforced_by` names a mechanism that exists — a check id registered in `scripts/checks_data.py` (`check:CHECK-<LETTER>`), a script, test or doc path (and numbered section) in the tree, a Makefile target; `ruff:`/`mypy:` codes are the tools' own vocabulary |
-| Policy reachability | a practice enforced BY a document names that document within one hop of the root `AGENT.md` — named there, or named in a document named there — so a rule an agent never reads cannot be declared enforced |
+| Policy reachability | a practice enforced BY a document names that document within one hop of the root `AGENTS.md` — named there, or named in a document named there — so a rule an agent never reads cannot be declared enforced |
 | Writer rerun declaration (§7) | a module that writes to the filesystem declares `effect: writes` and what a second run does (`rerun:` — `fixed-point`, `append-only` or `unsafe`); a `fixed-point` claim names a `rerun_proof:` in the same grammar as `enforced_by` above. A shell script outside `tests/` states `effect:` in its opening comment block (§1) every time, because no detector reads shell, and is held to the same fields. The detector resolves each call's base (`os.replace`, never `str.replace`), so it under-reports rather than over-reports: a declared write it cannot see is a stated WARN, never a pass. See [`docs/guides/idempotency.md`](docs/guides/idempotency.md) |
 | Make-target effect labels (§7) | every `## `-annotated Makefile target opens its help with one bracketed effect label — `local`, `tree`, `read`, `cost`, `write`, comma-separated in that order, `local` alone; a target annotated twice carries one label; a composite's label covers what its prerequisites and `$(MAKE)` calls reach; a `[write]` target (or one whose name ends in a `make_targets.write_shapes` suffix and that `make_targets.write_shape_exempt` does not name) opens its recipe with `$(WRITE_GUARD)` and no `-` prefix; a labelled recipe that calls `$(WRITE_GUARD)` anywhere in any line (a `$$`-escaped reference is text) is `[write]`; and the guard (make comments stripped) opens with the `$(if $(findstring i,$(firstword -$(MAKEFLAGS))),$(error ...))` clause that stops make under `-i`, tests exactly the `make_targets.unattended_vars` names, has no `-` prefix of its own, and exits 1; no makefile holds a `.IGNORE` rule; the `make_targets` policy in `config/project.json` is well-formed. A recursion the check cannot resolve is a stated WARN. See [`docs/adr/keel/K-0011-make-target-effect-labels.md`](docs/adr/keel/K-0011-make-target-effect-labels.md) and, for the exemption and the converse, [`docs/adr/keel/K-0015-write-shape-exemptions-and-guarded-recipe-converse.md`](docs/adr/keel/K-0015-write-shape-exemptions-and-guarded-recipe-converse.md) |
-| Child-process environment (§7) | every subprocess/asyncio spawn in a `.py` at the root or under any top-level directory but `tests/` passes `env=` built by `build_child_env` (`scripts/child_env.py`), directly or through a name bound only to it and afterwards only read; `os.system`/`popen`/`exec*`/`spawn*`, `pty.spawn` and `subprocess.getoutput` are errors, as is a spawn API referenced without a call and a spawn name bound two ways in one scope; names resolve per Python scope; the helper's arguments never carry `os.environ`/`os.getenv`, directly or through a name within the module; `config/project.json` `child_env`, `models.credential_env`, `models.allowed_hosts` and `evidence.run_date` are well-formed and `child_env.names` lists the variable `evidence.run_date.env` names, no allowlist source admits a `child_env.repo_context_names` variable or a configuration-injection variable (`child_env.config_injection_names`, or a name under a `child_env.config_injection_prefixes` entry, a prefix covering one included), no name is both, `child_env.credential_value_patterns` is a non-empty map of label to a regular expression that compiles with no late global flag (an error names the label, never the pattern), `child_env.login_name_schemes` lists lower-case URL schemes, and `child_env.credentialed_values` names only a variable the allowlist copies, each with a reason. A packaged copy of the helper that `packaged_child_env.path` declares is imported by its derived names only while `scripts/child_env_copy.py --check` finds it current, and a relative import of it stays a finding. A spawn through an unresolvable receiver, and a parent value crossing a function parameter, are not seen. See [docs/adr/keel/K-0012-child-process-environment-allowlist.md](docs/adr/keel/K-0012-child-process-environment-allowlist.md) |
+| Child-process environment (§7) | every subprocess/asyncio spawn in a `.py` at the root or under any top-level directory but `tests/` passes `env=` built by `build_child_env` (`scripts/child_env.py`), directly or through a name bound only to it and afterwards only read; `os.system`/`popen`/`exec*`/`spawn*`, `pty.spawn` and `subprocess.getoutput` are errors, as is a spawn API referenced without a call and a spawn name bound two ways in one scope; names resolve per Python scope; the helper's arguments never carry `os.environ`/`os.getenv`, directly or through a name within the module; `config/project.json` `child_env`, `models.credential_env`, `models.allowed_hosts` and `evidence.run_date` are well-formed and `child_env.names` lists the variable `evidence.run_date.env` names, no allowlist source admits a `child_env.repo_context_names` variable or a configuration-injection variable (`child_env.config_injection_names`, or a name under a `child_env.config_injection_prefixes` entry, a prefix covering one included), no name is both, `child_env.credential_value_patterns` is a non-empty map of label to a regular expression that compiles with no late global flag (an error names the label, never the pattern), `child_env.login_name_schemes` lists lower-case URL schemes, and `child_env.credentialed_values` names only a variable the allowlist copies, each with a reason. A packaged copy of the helper that `packaged_child_env.path` declares is imported by its derived names only while `scripts/child_env_copy.py --check` finds it current, and a relative import of it stays a finding. A receiver bound once to an imported module, and a parent value passed through the parameters of a same-module undecorated function to the helper's `extra`, are findings of the `spawn-flow` expiring tier; any other receiver the AST cannot resolve, and a value crossing any other call, are not seen. See [docs/adr/keel/K-0012-child-process-environment-allowlist.md](docs/adr/keel/K-0012-child-process-environment-allowlist.md) |
 | ADR number spaces (§19) | `config/project.json` `adr` is well-formed once the tree holds a `kind: adr` document; an ADR in the project space is `NNNN-<slug>.md` and never carries the template prefix; an ADR in the template space is `<prefix>NNNN-<slug>.md` and is one `adr.template_adrs` lists, and every listed name is a file there; a `kind: adr` document lives directly in one of the two spaces; a number is unique within its space (once in each space is clean); an ADR's frontmatter `kind` is `adr` and its `title` begins `ADR-NNNN:` or `ADR-<prefix>NNNN:` for its own file. Both spaces empty is a WARN. A kept copy of a retired template ADR shares its `id:` with the template's file, which check_A reports. See [docs/adr/keel/K-0013-template-and-project-adr-number-spaces.md](docs/adr/keel/K-0013-template-and-project-adr-number-spaces.md) |
 | Work naming (§20) | `config/project.json` `work_naming` is well-formed once the tree holds a plan doc; every first cell of a plan doc's slice table is a slice id; a slice table sits under exactly one campaign heading, its rows name that campaign and run from `S1` in document order (a duplicate names both lines, a gap names the missing slice); a campaign is declared by one heading across all plan docs, and campaigns run from 1 with no gap; a mention in any Markdown prose, bare or with the project's own `name:` prefix, names a declared campaign or slice, and an id-shaped token outside the grammar (`CMP-1.S02`) is an error, not a mention of its campaign. A plan doc that declares no slice is a WARN. `tests/integration/test_work_trailers.py` judges the `Slice:` and `Backlog:` commit trailers, because check_structure does not read git |
 | Shipped-doc drift (§15) | a shipped document (any Markdown outside `doc_drift.history_paths`, and its `.md.jinja` twin) names in prose no concrete campaign or slice id in the `work_naming` grammar, whatever its prefix, and no `doc_drift.forbidden_phrases` pattern; a loopback port it names, fenced or not, is declared by some non-Markdown file (a git-ignored file is not read, since generated views copy Markdown text); and no shipped source file names a path under an unconditional `docs/` exclusion, including history, tables and fences, except a test module with the module-level copier-absent `pytest.mark.skipif` guard using `_TEMPLATE_ONLY` (other exclusions, including Copier defaults, generated views and template-only tools, and conditional entries are outside this rule). Code spans and fences are illustrations for the prose rules. Not in `check_structure.py`: `tests/integration/test_doc_drift.py` is a pytest gate under `make verify` and `make test`, not pre-commit, because it reads copier.yml through yaml and the file list through git. The same test holds the newcomer documents `doc_drift` names: the entry documents' direct links, the README layout tree, each guide's audience, the limits guide's waivers and exit codes, and the upgrade guide's copier steps. `tests/integration/test_reference_drift.py`, also a pytest gate under `make verify` and `make test`, holds the two reference documents `doc_drift` names: the settings reference's rows equal every setting the tree reads, each with its literal default, and the feature catalogue's rows equal every feature the tree declares, each stating its limits and a Ships cell that copier.yml `_exclude` agrees with under every answer set copier.yml allows |
@@ -494,7 +562,7 @@ pre-commit hook) fails the build if the conventions above drift:
 | Exit helper (`docs/guides/python-style.md`) | not a `check_structure.py` letter: `tests/integration/test_exit_gate.py` (`make test`) reads every Python file's syntax tree and fails an exit written outside `scripts/exit_codes.py` (`sys.exit`, an argparse `.exit(...)`, `raise SystemExit`, a SystemExit subclass, the builtins `exit` and `quit`, each of those reached through `builtins`, and an import that renames one; `os._exit` is accepted only as a call inside the child branch of a fork, by the shape `docs/guides/limits-and-troubleshooting.md` states, and every other form of it fails, the child branch included), an entry block whose `finish(...)` is handed anything that cannot be read as an `ExitCode` member returned through `report(...)` or a wrapped tool's status returned through `passthrough(...)`, a returned name bound by anything but a plain assignment, an entry block that calls a function of its module and drops the value it returns, and a `report` or `fail` call with a missing or blank-literal message part or a code that is not a failure member, and a `fail` or `finish` call outside the entry block of a module another project module imports (§3); it reads every shell script `scripts/shell_gate.py` finds too, less `scripts/exit_codes.sh`, and fails one that does not source that helper or ends other than through `exit "$EXIT_<NAME>"`, `exit_fail` or `exit_passthrough` over a wrapped tool's status (a bare `exit 3` or `exit $?` is a finding at its line), and no shell script at all unless `shell.no_scripts` gives the reason, judging none while `shell.enabled` is false; `scripts/exit_code_table.py --check` (`make check-exit-codes`, from `make check-all`) fails when the exit-code table in the `doc_drift.limits_guide` document is not what the enum and the scripts `make <doc_drift.gate_target>` runs say, in either direction. Neither sees an exit reached through `getattr`, `os.abort`, `os.kill` or an uncaught exception, argparse's own `--help` and usage exits, a status dropped by another callable (`asyncio.run(main())`), a shell `set -e`, `trap`, `exec` or `eval`, or whether a message part is useful |
 
 Missing `owner` is a warning, not a failure. If you change the scheme
-(KINDS / LAYERS / STATUSES / VISIBILITIES) or a check, update **both**
+(the document-kind registry / LAYERS / VISIBILITIES) or a check, update **both**
 this file AND `scripts/check_structure.py`.
 
 `check_structure.py` is the structural gate, but it is not the only
@@ -598,7 +666,7 @@ under `HOME`, use the network, and read the parent's environment from
 
 A long script on a host other people share takes their CPU and memory, so
 `scripts/launch.py` is the one place that decides where a script runs:
-`scripts/launch.py -- make verify`. It reads the `launcher` block of
+`python3 scripts/launch.py -- make verify`. It reads the `launcher` block of
 `config/project.json` (§15) and prints one stderr line naming the decision and
 its three reasons, the host kind, the script length and the farm, never a host
 name. A farm job, a host the git-ignored `launcher.own_hosts_file` lists as one
@@ -631,7 +699,7 @@ tune:
 | runtime, app-wide, language-neutral | RAG chunk size, top-k, max context, ports, timeouts | `config/` — committed `default.*` / `*.example.*`, grouped by concern (e.g. `config/rag.example.toml`, copied to an untracked `config/rag.local.toml` for local values); no TOML loader ships, so the reader is code you write (`scripts/config_loader.py` reads only the JSON manifests of §15) |
 | model-backend selection / launch | which embedding model or reranker adapter + flags | `models/config/` — next to the registry that picks by name |
 | build-time, component-coupled | frontend font, colours, footer (design tokens) | with the frontend package (`src/frontend/<app>/src/styles` / theme) — the build is the consumer |
-| secret | API keys, tokens | the environment / `.env` (gitignored) — **never** `config/`; a secret variable gets a `scripts/config_loader.py` `KEYS` row with `secret=True`, and `tests/integration/test_committed_secrets_gate.py` fails a file a commit could carry that gives its name a value |
+| secret | API keys, tokens | the environment (a gitignored `.env` is yours to load: nothing in the template reads one) — **never** `config/`; a secret variable gets a `scripts/config_loader.py` `KEYS` row with `secret=True`, and `tests/integration/test_committed_secrets_gate.py` fails a file a commit could carry that gives its name a value |
 | child-process environment | which variable NAMES a child receives; which an adapter's child also receives | `config/project.json` `child_env`, `models.credential_env` — names only; values stay in the environment |
 | credential destination | which hosts an adapter that sends a credential itself may send it to | `config/project.json` `models.allowed_hosts` — exact `host` or `host:port` entries, empty by default |
 
@@ -671,7 +739,7 @@ Why it's safe:
 - cdmon **preserves foreign top-level frontmatter keys** and writes only
   under `cdm:`. Our keys survive its `heal`/`lint --fix`.
 - cdmon **discovers docs by explicit registration**, not by scanning
-  frontmatter — so it ignores our `README.md`/`CLAUDE.md` unless you
+  frontmatter — so it ignores our `README.md`/`AGENTS.md` unless you
   register them in its config. No accidental management.
 - Our validator **ignores nested frontmatter keys**, so the `cdm:` block
   never collides with our top-level keys.
@@ -694,7 +762,8 @@ shared. A `kind: tool` spec (`agents/tools/<name>.tool.md`) is a **thin
 adapter** that tells any LLM agent how to invoke a `scripts/` doer — the
 tool's logic stays in the script (cross-ref §7/§9). Frontmatter:
 `public_api` (the wrapped script, validated to exist), `tool_command`
-(the exact argv), `tool_effect` (a word of the enum in
+(the exact argv, which runs that script as the program, as the first argument
+of a python interpreter, or as its `-m` module), `tool_effect` (a word of the enum in
 `config/tool_spec/tool-spec.schema.json`, the only owner of the vocabulary and
 of the keys a spec adds; `check_F` reads it through `tool_spec.schema`),
 and a real `owner`. Body sections, gated in this order (`check_F`): Command,
@@ -793,7 +862,7 @@ A new `agents/<name>/` is done when it has: `__init__.py` (defines
 `__all__`, re-exports the public entrypoint), a private `_brain.py`
 (policy/prompt; gets its model from `models.get_model`, never a
 provider), a markdown `prompt.md` (system prompt), a `tools.md`
-manifest, and `README.md` + `AGENT.md` (+ `CLAUDE.md` symlink). Default
+manifest, and `README.md` + `AGENTS.md` (+ the one-line `CLAUDE.md` import). Default
 any model call / state change to **dry-run** (`execute=False`). The
 `index_enforcer`/`wiki_navigator` examples return frozen dataclasses
 (not a bare `str` like `triage`) because retrieval needs structured
@@ -878,7 +947,10 @@ It is keyed **by layer/concern, never one global `language`**:
   the §2 taxonomy, as a plain list of names (`["parked"]`; empty by default).
   `check_B` errors on an undeclared top-level directory, on a declared name that
   does not exist (stale) or is already a §2 row (redundant), and on a declared
-  directory without `README.md` and `CLAUDE.md`. Names only: the directory's own
+  directory without `README.md` or `CLAUDE.md`. Its undeclared-directory hint
+  names those two files only; check I also requires the `AGENTS.md` sibling and
+  the exact one-line `CLAUDE.md` pointer. Check A validates `README.md` and
+  `AGENTS.md` frontmatter. Names only: the directory's own
   `README.md` `summary:` says why it exists.
 - `structure.project_checks` — absent or `null` (off) or one `extra_toplevel`
   name: the directory of this project's own structure checks
@@ -936,8 +1008,11 @@ It is keyed **by layer/concern, never one global `language`**:
   exactly); and `live`, holding `model` (`null`: `make eval-live` is refused),
   `max_calls` (`0`: the approved call cap, checked before any call) and
   `model_options` (`{}`: keyword arguments for the adapter `model` names).
-  `evals/_config.py` refuses, naming the dotted key, a missing, unknown or
-  ill-typed key and a path that is absolute or climbs out with `..`.
+  `spend_basis` maps an adapter name to `billed`, `notional` or `unknown`,
+  which a live report records beside its call count; it may be left out, and an
+  adapter it does not name is `unknown`.
+  `evals/_config.py` refuses, naming the dotted key, any other missing key, an
+  unknown or ill-typed key and a path that is absolute or climbs out with `..`.
 - `traceability` — requirement traceability (§17; `scripts/traceability.py`,
   `scripts/trace_requirements.py`): `id_prefixes` (the closed list of id
   prefixes, each row a `prefix` such as `REQ-`, a `family` from `requirement`
@@ -1012,8 +1087,8 @@ It is keyed **by layer/concern, never one global `language`**:
   default `none`; `wait_seconds`, default 900; `adapters`, each of kind `none`
   or `argv` with a `submit` argv, an `env`, an `inside_env` list and its two
   reserved statuses). `load_launcher_config` refuses an unknown key, a missing
-  one and a malformed value, and both scripts stop with exit 2 before reading
-  anything else.
+  one and a malformed value, and both scripts stop with exit 14 (`CONFIG`) before
+  reading anything else.
 - `adr` — the two ADR number spaces (§19): `project_dir` (the project's own
   ADRs, `docs/adr`), `template_dir` (the ADRs the template ships,
   `docs/adr/keel`; it must differ from `project_dir`), `template_prefix` (the
@@ -1132,7 +1207,7 @@ a refusal; only `ConfigAbsent` takes the absent-file defaults.
 `docs/adr/keel/K-0022-one-config-loader.md` is the accepted decision.
 
 Why JSON here, and why this and not prose: a manifest is read by **code** (a
-deterministic gate), whereas `AGENT.md` prose is read by a **model**
+deterministic gate), whereas `AGENTS.md` prose is read by a **model**
 (advisory) — they're complementary, not rivals. JSON specifically because the
 checker must run under the host's old `python3` in pre-commit, where `tomllib`
 (3.11+) is absent; stdlib `json` parses everywhere. TOML stays right for
@@ -1188,7 +1263,7 @@ See `docs/guides/agent-runtimes.md` (how-to) and
 
 Code here is produced by **bounded, gated loops**, not one-shot edits — and any
 agent working in the repo follows them by default (the imperative form is in the
-root `AGENT.md`; the playbook with examples is `docs/guides/dev-loops.md`). These
+root `AGENTS.md`; the playbook with examples is `docs/guides/dev-loops.md`). These
 govern *how you work*; their executable analog — a loop a program runs unattended
 — is a `Plan` on a `Runtime` (§16, `runtimes/`), the same shape expressed as data.
 
@@ -1199,7 +1274,7 @@ govern *how you work*; their executable analog — a loop a program runs unatten
   convergence pass and one TDD cycle (+ an e2e scenario if user-facing). Splitting
   by layer or dimension is for read-only review/research sweeps, not for building.
 - **Test-first (TDD).** New or changed `src/` behavior is driven by its mirror
-  unit test (root `AGENT.md`; `tests/AGENT.md`): red (a test that fails for the
+  unit test (root `AGENTS.md`; `tests/AGENTS.md`): red (a test that fails for the
   right reason) → green (smallest change that passes) → refactor (with the suite
   green). A public symbol without a test is unfinished.
 - **Bounded convergence loop.** When a change spans more than one file or can't
@@ -1216,12 +1291,16 @@ govern *how you work*; their executable analog — a loop a program runs unatten
   surface; name it by scenario, not by a source file.
 - **Requirement traceability.** A requirement a `kind: spec` document states
   is named by a test or is a documented gap. A requirement is a heading that
-  opens with an id (`REQ-0001`), and a numbered criterion is a
-  `- AC-<n>: <text>` line below it. A test names its unit with
+  opens with an id (`REQ-0001`; an ATX heading, since a line of only `=` or `-`
+  directly under text is refused), carries an `- EARS:` sentence, a `- Status:`
+  word and a `- Rationale:` line (a requirement without one is refused), and a
+  numbered criterion is a `- AC-<n>: <text>` line below it. A test names its unit with
   `@pytest.mark.req("REQ-0001#AC-1")`. A bare requirement id never covers a
   requirement that has numbered criteria.
 - **Run the ship set every round.** In a template checkout, a fix or review
-  round, doc-only included, runs `make test-ship` before full `make verify`. The loader reads
+  round, doc-only included, runs `make test-fast`, then `make test-ship`, before
+  full `make verify`. The fast tier derives the collected suite's complement
+  from `tests.ship_set`, with no second list. The loader reads
   `tests.ship_set`; `tests/integration/test_copier_ship_set.py` derives the
   modules that render a project from Copier API calls and child-process argv
   across `tests/`, following helper imports and fixture requests. It fails an

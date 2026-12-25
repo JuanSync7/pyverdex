@@ -12,6 +12,7 @@
     "model",
     "threshold",
     "calls",
+    "spend_basis",
     "result",
     "reasons",
     "detail",
@@ -24,7 +25,7 @@
     },
     "schema_version": {
       "description": "The report format's version. This const is its only owner: evals/_config.py reads it from here.",
-      "const": 1
+      "const": 2
     },
     "mode": {
       "description": "replay: recorded answers, no model call; live: the model evals.live.model names.",
@@ -51,6 +52,10 @@
       "type": "integer",
       "minimum": 0
     },
+    "spend_basis": {
+      "description": "The selected adapter's evals.spend_basis declaration; unknown in replay or when undeclared. No spend or token amounts are measured.",
+      "enum": ["billed", "notional", "unknown"]
+    },
     "result": {
       "description": "pass only when every suite passed; incomplete is the placeholder written before judging starts, so a crash leaves a red report.",
       "enum": [
@@ -73,7 +78,8 @@
           "backend-absent",
           "cap-exceeded",
           "refused",
-          "incomplete"
+          "incomplete",
+          "case-unjudged"
         ]
       }
     },
@@ -139,7 +145,8 @@
                 "backend-absent",
                 "cap-exceeded",
                 "refused",
-                "incomplete"
+                "incomplete",
+                "case-unjudged"
               ]
             }
           },
@@ -163,14 +170,15 @@
                   "pattern": "^[a-z0-9][a-z0-9-]{0,63}(?!\\n)$"
                 },
                 "outcome": {
-                  "description": "pass/fail: scored; stale: the prompt changed since recording, not scored; error: the doer or backend raised; absent: the backend could not run here; not-run: skipped after an absent backend.",
+                  "description": "pass/fail: scored; stale: the prompt changed since recording, not scored; error: the doer or backend raised; absent: the backend could not run here; not-run: skipped after an absent backend; unjudged: reply contained a credential, never scored and fails the run.",
                   "enum": [
                     "pass",
                     "fail",
                     "stale",
                     "error",
                     "absent",
-                    "not-run"
+                    "not-run",
+                    "unjudged"
                   ]
                 },
                 "scorer": {

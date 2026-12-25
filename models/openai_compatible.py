@@ -2,7 +2,7 @@
 title: OpenAI-compatible model backend
 layer: backend
 public_api: no
-summary: Adapter for any HTTP endpoint speaking the OpenAI chat-completions API. It is built only for a `base_url` that is an http or https URL with a host and no user part, query or fragment, written in unreserved URL characters, and, for http, only when the host is a loopback address literal (127.0.0.0/8 or ::1 by the stdlib ipaddress module, read through scripts/child_env.py canonical_host_entry; the name localhost is refused, since a name resolves through DNS or a hosts file), so the bearer token never crosses a network in clear text; and only for an `api_key_env` that config/project.json `models.credential_env` declares for this adapter (scripts/child_env.py load_policy), so no caller, and no config a caller forwards, can choose another environment variable to send as the bearer token; either refusal is a ValueError that names the argument and never a value. Between the two, the base_url's host and port must be listed in config/project.json `models.allowed_hosts` for this adapter, compared exactly in scripts/child_env.py canonical_host_entry's one form (an entry `host` matches only the scheme's default port, `host:port` only that port, nothing by suffix, prefix or wildcard); the shipped list is empty, so every host, the default one included, is refused until a project lists it, and the refusal names that key and the entry to add, never the path, before the credential variable is read, which it is through scripts/config_loader.py `env`, at each call. base_url is read-only after that check. A call ends `timeout` seconds after it starts, config/project.json `models.timeout_seconds` for this adapter (models/limits.py) when the caller names none: the connect, a proxy's CONNECT tunnel, the TLS handshake, the send and every read of the status line, headers and body each wait at most the time left, so a server that answers one byte at a time cannot stretch the call past it by more than one wake-up. The time running out while connecting or sending is ModelUnavailable, as urllib reports it; while the reply is read, a RuntimeError naming the endpoint, the limit and that key. Name resolution is inside the limit: a host name is resolved in a daemon thread waited on for the time left, a lookup still running then is ModelUnavailable naming the host (the thread is left to finish on its own, since a resolver call cannot be cancelled), and each address of a name with several is tried with only the time left. A reply body is read in pieces up to config/project.json `models.max_reply_bytes`: one byte more is a RuntimeError naming the endpoint and the cap, and the rest is never read. A redirect is never followed: urllib's default handler would re-send a 301, 302 or 303 as a GET with the Authorization header to a host nobody listed, so any 3xx is a RuntimeError naming the endpoint and the status, never the Location. Defence in depth, not a sandbox (docs/adr/keel/K-0018-model-endpoint-host-allowlist.md). An unreachable endpoint is ModelUnavailable (absent); an endpoint that answers with an error, or with a body that is not a chat completion, is broken, and that body is described by its keys, never quoted. An error names the endpoint by scheme, host and port, never by its path. An undeclared `api_key_env` and the declared names are shown through scripts/config_loader.py `quoted` and `joined`, hidden when one holds an `@`.
+summary: Only stop or null/absent finish_reason is accepted; every other reason raises public IncompleteReply before content is read, naming the reason only when it is a short token and by its type otherwise; an HTTP body ending before its announced Content-Length is an owned response error naming IncompleteRead. Adapter for any HTTP endpoint speaking the OpenAI chat-completions API. It is built only for a `base_url` that is an http or https URL with a host and no user part, query or fragment, written in unreserved URL characters, and, for http, only when the host is a loopback address literal (127.0.0.0/8 or ::1 by the stdlib ipaddress module, read through scripts/child_env.py canonical_host_entry; the name localhost is refused, since a name resolves through DNS or a hosts file), so the bearer token never crosses a network in clear text, and an http request goes straight to that address whatever proxy the environment names, where an https one is tunnelled through its proxy; and only for an `api_key_env` that config/project.json `models.credential_env` declares for this adapter (scripts/child_env.py load_policy), so no caller, and no config a caller forwards, can choose another environment variable to send as the bearer token; either refusal is a ValueError that names the argument and never a value. Between the two, the base_url's host and port must be listed in config/project.json `models.allowed_hosts` for this adapter, compared exactly in scripts/child_env.py canonical_host_entry's one form (an entry `host` matches only the scheme's default port, `host:port` only that port, nothing by suffix, prefix or wildcard); the shipped list is empty, so every host, the default one included, is refused until a project lists it, and the refusal names that key and the entry to add, never the path, before the credential variable is read, which it is through scripts/config_loader.py `env`, at each call. base_url is read-only after that check. A call ends `timeout` seconds after it starts, config/project.json `models.timeout_seconds` for this adapter (models/limits.py) when the caller names none: the connect, a proxy's CONNECT tunnel, the TLS handshake, the send and every read of the status line, headers and body each wait at most the time left, so a server that answers one byte at a time cannot stretch the call past it by more than one wake-up. The time running out while connecting or sending is ModelUnavailable, as urllib reports it; while the reply is read, an owned RuntimeError naming only the endpoint and exception class. Name resolution is inside the limit: a host name is resolved in a daemon thread waited on for the time left, a lookup still running then is ModelUnavailable naming the host (the thread is left to finish on its own, since a resolver call cannot be cancelled), and each address of a name with several is tried with only the time left. A reply body is read in pieces up to config/project.json `models.max_reply_bytes`: one byte more is an owned RuntimeError naming only the endpoint and _ReplyTooLarge, and the rest is never read. A redirect is never followed: urllib's default handler would re-send a 301, 302 or 303 as a GET with the Authorization header to a host nobody listed, so any 3xx is a RuntimeError naming the endpoint and the status, never the Location. Defence in depth, not a sandbox (docs/adr/keel/K-0018-model-endpoint-host-allowlist.md). An unreachable endpoint is ModelUnavailable (absent); an endpoint that answers with an error, or with a body that is not a chat completion, is broken, and that body is described by its type and member count, never quoted and never by a member's name, and an error status is a RuntimeError naming the endpoint and the code, never the server's reason phrase. Non-text message content is refused with its type name only. Declared credentials must be at least eight characters long; their literal, percent-encoded and standard/urlsafe base64 forms are replaced by `<hidden>` in a RedactedText reply before it leaves (models/redaction.py). Every _post_json exception, including HTTPException and OSError, becomes ModelUnavailable for URLError or an owned RuntimeError otherwise, naming only the endpoint, exception class and HTTP status when present, with no displayed chain or original message. An error names the endpoint by scheme, host and port, never by its path. An undeclared `api_key_env` and the declared names are shown through scripts/config_loader.py `quoted` and `joined`, hidden when one holds an `@`.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import http.client
 import io
 import ipaddress
 import json
+import re
 import socket
 import string
 import threading
@@ -21,13 +22,15 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import IO, Any, Callable, List, Optional, Tuple
+from contextlib import suppress
+from typing import IO, Any, Callable, Dict, List, Optional, Tuple
 
 from scripts import config_loader
 from scripts.child_env import canonical_host_entry, load_policy
 
-from .contracts import ModelBackend, ModelUnavailable
+from .contracts import IncompleteReply, ModelBackend, ModelUnavailable
 from .limits import max_reply_bytes, timeout_seconds
+from .redaction import declared_secrets, redact
 
 __all__ = ["OpenAICompatible"]
 
@@ -162,7 +165,12 @@ def _checked_host(
     )
 
 
-def _checked_key_env(adapter: str, api_key_env: str, declared: Tuple[str, ...]) -> str:
+def _checked_key_env(
+    adapter: str,
+    api_key_env: str,
+    declared: Tuple[str, ...],
+    loaded: Optional[Dict[str, Any]] = None,
+) -> str:
     """*api_key_env*, or ValueError when *declared* (config/project.json
     `models.credential_env.<adapter>`) does not list it."""
     if api_key_env not in declared:
@@ -171,10 +179,14 @@ def _checked_key_env(adapter: str, api_key_env: str, declared: Tuple[str, ...]) 
             "this adapter sends that variable's value to base_url, so add the "
             "name there to allow it"
             % (
-                config_loader.quoted(api_key_env),
+                config_loader.refusal_value(api_key_env, loaded),
                 _MANIFEST_KEY,
                 adapter,
-                config_loader.joined(declared) or "none",
+                ", ".join(
+                    config_loader.refusal_value(name, loaded, bare=True)
+                    for name in declared
+                )
+                or "none",
             )
         )
     return api_key_env
@@ -189,11 +201,21 @@ def _endpoint(url: str) -> str:
 
 
 def _shape(data: object) -> str:
-    """What *data* is, without its content: an endpoint may echo the request's
-    credential in an error body, and this text reaches logs and reports."""
+    """What *data* is, without its content or its members' names: an endpoint
+    may echo the request's credential in an error body or as a member name,
+    and this text reaches logs and reports."""
     if isinstance(data, dict):
-        return "an object with keys %s" % (", ".join(sorted(map(str, data))) or "none")
+        return "an object with %d member(s)" % len(data)
     return "a %s" % type(data).__name__
+
+
+def _reason(reason: object) -> str:
+    """How a refused completion's finish_reason is named: the value itself only
+    when it is a short plain token, its type otherwise, since the endpoint may
+    send an object, control characters or a whole document there."""
+    if isinstance(reason, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,32}", reason):
+        return reason
+    return "<%s, not a short token>" % type(reason).__name__
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -389,9 +411,24 @@ class _DeadlineHTTPSHandler(urllib.request.HTTPSHandler):
         return super().do_open(_DEADLINE_CLASSES[http_class], req, **http_conn_args)
 
 
-_OPENER = urllib.request.build_opener(
-    _NoRedirect, _DeadlineHTTPHandler, _DeadlineHTTPSHandler
-)
+class _TunnelProxyHandler(urllib.request.ProxyHandler):
+    """The environment's proxy for https alone, which it tunnels. urllib hands
+    an http request to its proxy whole, Authorization header included, so a
+    loopback endpoint's credential would leave the machine in clear text."""
+
+    def __init__(self) -> None:
+        proxies = urllib.request.getproxies()
+        super().__init__({k: v for k, v in proxies.items() if k == "https"})
+
+
+def _build_opener() -> urllib.request.OpenerDirector:
+    """The adapter's opener; it reads the proxy variables now, once."""
+    return urllib.request.build_opener(
+        _NoRedirect, _TunnelProxyHandler, _DeadlineHTTPHandler, _DeadlineHTTPSHandler
+    )
+
+
+_OPENER = _build_opener()
 
 
 def _urlopen(req: urllib.request.Request, timeout: float) -> Any:
@@ -400,22 +437,34 @@ def _urlopen(req: urllib.request.Request, timeout: float) -> Any:
     return _OPENER.open(req, timeout=timeout)  # own, checked URL
 
 
+class _ResponseError(RuntimeError):
+    """An HTTP call failed; only the endpoint, error class and status leave it."""
+
+
+class _ReplyTooLarge(RuntimeError):
+    """The HTTP reply exceeded the configured byte cap."""
+
+
+_READ_BYTES = 65536
+
+
 def _read_capped(resp: Any, max_bytes: int, url: str) -> bytes:
     """At most *max_bytes* of the reply body, or RuntimeError once it holds more:
-    one byte past the cap is read, never the rest."""
+    one byte past the cap is read, never the rest. Each read asks for at most
+    _READ_BYTES: a reply that names no length is read into a buffer of the size
+    asked for, so asking for a large cap at once would allocate all of it."""
     chunks: list[bytes] = []
     held = 0
     while held <= max_bytes:
-        chunk = resp.read(max_bytes + 1 - held)
+        chunk = resp.read(min(_READ_BYTES, max_bytes + 1 - held))
         if not chunk:
+            remaining = getattr(resp, "length", None)
+            if remaining:
+                raise http.client.IncompleteRead(b"", remaining)
             return b"".join(chunks)
         chunks.append(chunk)
         held += len(chunk)
-    raise RuntimeError(
-        "the reply from %s holds more than %d bytes, so it was refused unread; "
-        "the cap is config/project.json models.max_reply_bytes"
-        % (_endpoint(url), max_bytes)
-    )
+    raise _ReplyTooLarge
 
 
 def _post_json(
@@ -424,49 +473,36 @@ def _post_json(
     """POST ``payload`` as JSON and return the decoded JSON response (stdlib),
     refusing a body past *max_bytes* and a call still running *timeout*
     seconds after it started."""
-    body = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(url, data=body, headers=headers, method="POST")
-    deadline = _DEADLINE.set(time.monotonic() + timeout)
+    deadline = None
     try:
+        deadline = _DEADLINE.set(time.monotonic() + timeout)
+        body = json.dumps(payload).encode("utf-8")
+        req = urllib.request.Request(url, data=body, headers=headers, method="POST")
         with _urlopen(req, timeout) as resp:
-            return json.loads(_read_capped(resp, max_bytes, url).decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        if 300 <= exc.code < 400:
-            exc.close()
-            # `from None`, and the Location is not quoted: it can carry a
-            # path that is itself a key.
-            raise RuntimeError(
-                "the endpoint at %s answered with a redirect (HTTP %d), which is "
-                "refused because the credential would follow it; point base_url "
-                "at the URL the endpoint serves from" % (_endpoint(url), exc.code)
-            ) from None
-        raise  # the endpoint answered: present, and failing -- not absent
-    except urllib.error.URLError as exc:
-        # No route, refused, unknown host: the endpoint is not here to run.
-        raise ModelUnavailable(f"cannot reach {_endpoint(url)}: {exc.reason}") from exc
-    except socket.timeout:
-        # Connected, and the reply did not finish in time; urllib turns a
-        # timeout while connecting or sending into the URLError above.
-        raise RuntimeError(
-            "the call to %s did not finish within %s seconds, so it was ended; "
-            "the limit is config/project.json models.timeout_seconds, or the "
-            "adapter's timeout argument" % (_endpoint(url), timeout)
-        ) from None
-    except json.JSONDecodeError:
-        # `from None`: the parser's error holds the whole body it could not
-        # read, and an endpoint may echo the request's credential there.
-        raise RuntimeError(
-            "the reply from %s is not JSON; check that base_url names a "
-            "chat-completions endpoint" % _endpoint(url)
-        ) from None
-    except (http.client.InvalidURL, ValueError):
-        # `from None`: urllib's refusal quotes the path it rejected.
-        raise RuntimeError(
-            "urllib cannot build a request for %s; check base_url's path for a "
-            "character a URL cannot carry" % _endpoint(url)
-        ) from None
+            data = json.loads(_read_capped(resp, max_bytes, url).decode("utf-8"))
+            config_loader.check_json_depth(data)
+            return data
+    except Exception as exc:  # noqa: BLE001 — no foreign exception may cross this boundary
+        # HTTPException (including a raw status line), OSError, parser errors
+        # and urllib refusals can all hold credentials. Keep only safe fields,
+        # never their messages or a displayed exception chain.
+        status = ""
+        if isinstance(exc, urllib.error.HTTPError):
+            status = " (HTTP %d)" % exc.code
+            # HTTPError.close delegates to its file-like response, whose close
+            # can raise any exception, including one with unsafe text.
+            with suppress(Exception):  # noqa: DROP002 -- cleanup must preserve the original sanitized HTTP failure
+                exc.close()
+        error = (
+            ModelUnavailable
+            if isinstance(exc, urllib.error.URLError)
+            and not isinstance(exc, urllib.error.HTTPError)
+            else _ResponseError
+        )
+        raise error("%s: %s%s" % (_endpoint(url), type(exc).__name__, status)) from None
     finally:
-        _DEADLINE.reset(deadline)
+        if deadline is not None:
+            _DEADLINE.reset(deadline)
 
 
 class OpenAICompatible(ModelBackend):
@@ -517,7 +553,17 @@ class OpenAICompatible(ModelBackend):
         )
         self.model = model
         self.api_key_env = _checked_key_env(
-            self.name, api_key_env, policy.credentials.get(self.name, ())
+            self.name,
+            api_key_env,
+            policy.credentials.get(self.name, ()),
+            {
+                "child_env": {
+                    "credential_value_patterns": {
+                        label: pattern.pattern  # type: ignore[attr-defined]
+                        for label, pattern in policy.value_patterns
+                    }
+                }
+            },
         )
         # None: the configured limit, so no call waits on a socket unbounded.
         self.timeout = timeout_seconds(self.name) if timeout is None else timeout
@@ -541,13 +587,26 @@ class OpenAICompatible(ModelBackend):
         # can also override model/messages — the agent, not the world, calls this.
         payload.update(opts)
         headers = {"Content-Type": "application/json"}
+        secrets = declared_secrets(self.name)
         key = config_loader.env(self.api_key_env)
         if key:
             headers["Authorization"] = "Bearer " + key
         data = self._transport(url, payload, headers, self.timeout)
         try:
-            return data["choices"][0]["message"]["content"]
-        except (KeyError, IndexError, TypeError) as exc:
+            choice = data["choices"][0]
+            reason = choice.get("finish_reason")
+            if reason not in ("stop", None):
+                raise IncompleteReply(
+                    redact(
+                        "completion refused: finish_reason=%s" % _reason(reason),
+                        secrets,
+                    )
+                )
+            reply = choice["message"]["content"]
+        except (KeyError, IndexError, TypeError, AttributeError) as exc:
             raise RuntimeError(
                 "unexpected response from %s: %s" % (_endpoint(url), _shape(data))
             ) from exc
+        if not isinstance(reply, str):
+            raise RuntimeError("non-text reply: %s" % type(reply).__name__)
+        return redact(reply, secrets)

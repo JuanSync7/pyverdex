@@ -2,7 +2,7 @@
 title: Unit — pytest_markers (which collected tests a marker call applies to)
 kind: tests
 layer: n/a
-summary: marked_tests maps a `pytest.mark.<name>(...)` call to the collected tests it applies to — a decorator on a collected function or class, or an item of a module- or class-level `pytestmark` — and maps a call on a helper, on an uncollected class, or in a scope holding no collected test to an empty list; a call inside a function body has no entry. A definition pytest never collects marks nothing: a function or class a later statement of the same scope rebinds, a class that defines `__init__` or `__new__`, and anything under a `__test__` that is not a true constant. is_marker reads `<x>.mark.<name>` and `mark.<name>`. dir_recursed prunes a directory by pytest's `norecursedirs`, a virtual environment and `__pycache__`. marker_ids returns string-literal arguments and refuses a name, an f-string, a keyword or no argument with a reason. file_collected matches a file name against the `python_files` patterns. collection_rule_from_ini returns, outside a session, the same four ini values the running session holds, reads a project's renamed rule, imports nothing under the tests root, leaves the process environment and import path unchanged, and raises MarkerError when the ini it would read lies outside the project.
+summary: marked_tests maps a `pytest.mark.<name>(...)` call to the collected tests it applies to — a decorator on a collected function or class, or an item of a module- or class-level `pytestmark` — and maps a call on a helper, on an uncollected class, or in a scope holding no collected test to an empty list; a call inside a function body has no entry. A definition pytest never collects marks nothing: a function or class a later statement of the same scope rebinds, a class that defines `__init__` or `__new__`, and anything under a `__test__` that is not a true constant. Exception and pattern captures replace a test; bare annotations and comprehension targets preserve it, while walruses rebind it. attached_markers contains exactly the calls with nonempty marked_tests mappings. is_marker reads `<x>.mark.<name>` and `mark.<name>`. dir_recursed prunes a directory by pytest's `norecursedirs`, a virtual environment and `__pycache__`. marker_ids returns string-literal arguments and refuses a name, an f-string, a keyword or no argument with a reason. file_collected matches a file name against the `python_files` patterns. collection_rule_from_ini returns, outside a session, the same four ini values the running session holds, reads a project's renamed rule, imports nothing under the tests root, leaves the process environment and import path unchanged, and raises MarkerError when the ini it would read lies outside the project.
 """
 
 import ast
@@ -105,6 +105,148 @@ def test_a_scope_with_no_collected_test_attaches_nothing():
     assert _by_first_arg(with_test) == {"M": ["test_one"]}
 
 
+@pytest.mark.parametrize("levels", [1, 3])
+@pytest.mark.parametrize("placement", ["decorator", "class", "module"])
+def test_scope_marks_count_inherited_tests(levels: int, placement: str) -> None:
+    source = "class Base:\n    def test_one(self): pass\n"
+    parent = "Base"
+    for level in range(levels - 1):
+        name = "Middle%s" % level
+        source += "class %s(%s): pass\n" % (name, parent)
+        parent = name
+    mark = 'pytest.mark.req("M")'
+    if placement == "module":
+        source += "pytestmark = %s\n" % mark
+    if placement == "decorator":
+        source += "@%s\n" % mark
+    source += "class TestChild(%s):\n" % parent
+    source += "    pytestmark = %s\n" % mark if placement == "class" else "    pass\n"
+    assert _by_first_arg(source) == {"M": ["TestChild::test_one"]}
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        '@pytest.mark.req("M")\nclass TestChild(ImportedBase): pass\n',
+        'class TestChild(ImportedBase):\n    pytestmark = pytest.mark.req("M")\n',
+        'pytestmark = pytest.mark.req("M")\nclass TestChild(ImportedBase): pass\n',
+        'pytestmark = pytest.mark.req("M")\nfrom helper import test_one\n',
+        'pytestmark = pytest.mark.req("M")\nfrom helper import *\n',
+        'pytestmark = pytest.mark.req("M")\ntest_one = helper\n',
+        'pytestmark = pytest.mark.req("M")\ntest_one: object = helper\n',
+        'pytestmark = pytest.mark.req("M")\ntest_one, = [helper]\n',
+        'class TestChild:\n    pytestmark = pytest.mark.req("M")\n'
+        "    test_one = helper\n",
+    ],
+    ids=[
+        "imported-base-decorator",
+        "imported-base-class-mark",
+        "imported-base-module-mark",
+        "imported-test",
+        "star-imported-tests",
+        "assigned-test",
+        "annotated-assigned-test",
+        "unpacked-assigned-test",
+        "assigned-method",
+    ],
+)
+def test_unresolved_test_bindings_do_not_attach_scope_marks(source: str) -> None:
+    found = _by_first_arg(source)
+    assert found["M"] == []
+    assert pm.attached_markers(ast.parse(source), "req", _RULE) == set()
+
+
+def test_inherited_test_search_ends_at_a_cycle() -> None:
+    source = (
+        "class First(Second): pass\nclass Second(First): pass\n"
+        '@pytest.mark.req("M")\nclass TestChild(First): pass\n'
+    )
+    assert _by_first_arg(source) == {"M": []}
+
+
+def test_a_child_binding_shadows_an_inherited_test() -> None:
+    source = (
+        "class Base:\n    def test_one(self): pass\n"
+        '@pytest.mark.req("M")\nclass TestChild(Base):\n    test_one = None\n'
+    )
+    assert _by_first_arg(source) == {"M": []}
+
+
+def test_an_imported_module_is_not_an_unresolved_test() -> None:
+    source = 'pytestmark = pytest.mark.req("M")\nimport helper as test_one\n'
+    assert _by_first_arg(source) == {"M": []}
+
+
+@pytest.mark.parametrize(
+    "source, names, stopped",
+    [
+        (
+            "class Base:\n    @pytest.mark.req('M')\n    def test_one(self): pass\n"
+            "class TestChild(Base): pass\n",
+            ["TestChild::test_one"],
+            set(),
+        ),
+        (
+            "class Base:\n    __test__ = False\n    def test_one(self): pass\n"
+            "@pytest.mark.req('M')\nclass TestChild(Base): pass\n",
+            [],
+            set(),
+        ),
+        (
+            "class Base:\n    __test__ = False\n    def test_one(self): pass\n"
+            "@pytest.mark.req('M')\nclass TestChild(Base):\n    __test__ = True\n",
+            ["TestChild::test_one"],
+            set(),
+        ),
+        (
+            "class Base:\n    def test_one(self): pass\n"
+            "class Left(Base): pass\nclass Right(Base):\n    test_one = None\n"
+            "@pytest.mark.req('M')\nclass TestChild(Left, Right): pass\n",
+            [],
+            set(),
+        ),
+        (
+            "class Base:\n    def test_one(self): pass\n"
+            "@pytest.mark.req('M')\n@pytest.mark.skip\nclass TestChild(Base): pass\n",
+            ["TestChild::test_one"],
+            {"TestChild::test_one"},
+        ),
+        (
+            "class Base:\n    @pytest.mark.skip\n    def test_one(self): pass\n"
+            "@pytest.mark.req('M')\nclass TestChild(Base): pass\n",
+            ["TestChild::test_one"],
+            {"TestChild::test_one"},
+        ),
+        (
+            "@pytest.mark.req('M')\nclass CheckCase(unittest.TestCase):\n"
+            "    def test_one(self): pass\n",
+            ["CheckCase::test_one"],
+            set(),
+        ),
+        (
+            "@pytest.mark.req('M')\nclass CheckCase(unittest.TestCase):\n"
+            "    def runTest(self): pass\n",
+            ["CheckCase::runTest"],
+            set(),
+        ),
+    ],
+    ids=[
+        "inherited-method-marker",
+        "inherited-test-false",
+        "test-switch-override",
+        "diamond-mro",
+        "class-skip",
+        "method-skip",
+        "testcase-name",
+        "testcase-runTest",
+    ],
+)
+def test_collection_and_skips_share_inherited_methods(source, names, stopped):
+    source = "import pytest\nimport unittest\n" + source
+    assert _by_first_arg(source) == {"M": names}
+    assert pm.nonrunning_tests(ast.parse(source), _RULE) == stopped
+
+
 def test_the_projects_own_rule_decides_what_is_collected():
     source = (
         "import pytest\n"
@@ -122,11 +264,59 @@ def test_the_projects_own_rule_decides_what_is_collected():
 
 
 def test_marked_tests_and_attached_markers_agree_on_placement():
-    """The end-to-end gate reads attached_markers; a call it counts is a call
-    marked_tests has an entry for."""
+    """Only a marker mapped to at least one collected test is attached."""
     tree = ast.parse(_SOURCE)
     attached = pm.attached_markers(tree, "req", _RULE[:2])
-    assert attached <= set(pm.marked_tests(tree, "req", _RULE))
+    assert attached == {
+        call for call, tests in pm.marked_tests(tree, "req", _RULE).items() if tests
+    }
+
+
+@pytest.mark.parametrize(
+    "binding",
+    [
+        "try:\n    raise ValueError\nexcept ValueError as test_one:\n    pass\n",
+        "match 1:\n    case test_one:\n        pass\n",
+        "match [1]:\n    case [*test_one]:\n        pass\n",
+        "match {}:\n    case {**test_one}:\n        pass\n",
+    ],
+    ids=["except-as", "match-as", "match-star", "match-rest"],
+)
+def test_exception_and_pattern_captures_replace_a_test(binding: str) -> None:
+    source = '@pytest.mark.req("X")\ndef test_one(): pass\n' + binding
+    assert _by_first_arg(source) == {"X": []}
+
+
+@pytest.mark.parametrize(
+    "statement, live",
+    [
+        ("test_one: object\n", True),
+        ("[test_one for test_one in [1]]\n", True),
+        ("{test_one for test_one in [1]}\n", True),
+        ("{test_one: 0 for test_one in [1]}\n", True),
+        ("(test_one for test_one in [1])\n", True),
+        ("[(test_one := 1) for item in [1]]\n", False),
+        ("(test_one := 1)\n", False),
+        ("[lambda: (test_one := 1) for item in [1]]\n", True),
+        ("[[(test_one := 1) for inner in [1]] for outer in [1]]\n", False),
+    ],
+    ids=[
+        "bare-annotation",
+        "list-comprehension",
+        "set-comprehension",
+        "dict-comprehension",
+        "generator-expression",
+        "comprehension-walrus",
+        "walrus",
+        "lambda-local-walrus",
+        "nested-comprehension-walrus",
+    ],
+)
+def test_only_bindings_in_the_tests_scope_replace_it(
+    statement: str, *, live: bool
+) -> None:
+    source = '@pytest.mark.req("X")\ndef test_one(): pass\n' + statement
+    assert _by_first_arg(source) == {"X": ["test_one"] if live else []}
 
 
 def _call(text):
@@ -154,6 +344,49 @@ def test_a_tuple_pytestmark_is_read_like_a_list():
     ]
     assert len(calls) == 2
     assert pm.attached_markers(tree, "req", _RULE[:2]) == {id(n) for n in calls}
+
+
+def test_annotated_pytestmarks_apply_at_module_and_class_level():
+    source = (
+        "import pytest\n"
+        'pytestmark: list = [pytest.mark.req("M")]\n'
+        "def test_a(): pass\n"
+        "class TestBox:\n"
+        '    pytestmark: object = pytest.mark.req("C")\n'
+        "    def test_b(self): pass\n"
+    )
+    assert _by_first_arg(source) == {
+        "M": ["TestBox::test_b", "test_a"],
+        "C": ["TestBox::test_b"],
+    }
+    tree = ast.parse(source)
+    assert pm.attached_markers(tree, "req", _RULE[:2]) == {
+        id(node)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and pm.is_marker(node.func, "req")
+    }
+
+
+def test_a_pytestmark_annotation_without_a_value_attaches_nothing():
+    source = "import pytest\npytestmark: object\ndef test_a(): pass\n"
+    assert _by_first_arg(source) == {}
+    assert pm.attached_markers(ast.parse(source), "req", _RULE[:2]) == set()
+
+
+def test_nonrunning_tests_respects_closest_marks_and_local_base_skips():
+    tree = ast.parse(
+        "import pytest\nimport unittest\n"
+        "pytestmark = pytest.mark.xfail(run=False)\n"
+        "@pytest.mark.xfail\ndef test_live(): pass\n"
+        "def test_off(): pass\n"
+        "@unittest.skip('off')\nclass Base(unittest.TestCase): pass\n"
+        "class TestBox(Base):\n"
+        "    @pytest.mark.xfail\n    def test_inherited_skip(self): pass\n"
+    )
+    assert pm.nonrunning_tests(tree, _RULE) == {
+        "test_off",
+        "TestBox::test_inherited_skip",
+    }
 
 
 # Each source holds one marker call, `X`, on a definition pytest never
@@ -343,6 +576,8 @@ def test_marker_ids_reads_string_literals_or_says_why_not(text, ids, reason):
         ("tests/test_dir/helpers.py", ("test_*.py",), False),
         ("test_top.py", ("test_*.py",), True),
         ("tests/unit/check_a.py", ("tests/unit/check_*.py",), True),
+        ("tests/e2e/scen.py", ("e2e/*.py",), True),
+        ("tests/e2e/scen.py", ("e2e/scen.py",), True),
         ("tests/e2e/check_a.py", ("tests/unit/check_*.py",), False),
         ("tests/unit/test_a.py", (), False),
     ],
@@ -397,3 +632,74 @@ def test_the_rule_is_the_projects_own_and_never_a_parents(tmp_path):
     )
     with pytest.raises(pm.MarkerError, match="collection rule"):
         pm.collection_rule_from_ini(str(project), "tests")
+
+
+@pytest.mark.parametrize(
+    "imports, decorator",
+    [
+        ("import pytest", "pytest.fixture"),
+        ("import pytest", "pytest.fixture()"),
+        ("import pytest as p", "p.fixture"),
+        ("from pytest import fixture", "fixture"),
+        ("from pytest import fixture as f", "f()"),
+        ("import pytest_asyncio", "pytest_asyncio.fixture"),
+        ("from pytest_asyncio import fixture as f", "f()"),
+        ("", "property"),
+        ("from builtins import property as p", "p"),
+    ],
+)
+def test_fixtures_and_properties_are_not_tests(imports, decorator):
+    source = (
+        "import pytest\n" + imports + "\n"
+        "pytestmark = pytest.mark.req('M')\n"
+        "@" + decorator + "\ndef test_client(): pass\n"
+        "@pytest.mark.skip\ndef test_off(): pass\n"
+    )
+    assert _by_first_arg(source) == {"M": ["test_off"]}
+    assert pm.nonrunning_tests(ast.parse(source), _RULE) == {"test_off"}
+
+
+@pytest.mark.parametrize("target", ["Base", "TestChild"])
+def test_external_class_switches_apply_to_the_lineage(target):
+    source = (
+        "import pytest\npytestmark = pytest.mark.req('M')\n"
+        "class Base:\n    def test_one(self): pass\n"
+        "class TestChild(Base):\n    def test_own(self): pass\n"
+        + target
+        + ".__test__ = False\n"
+    )
+    assert _by_first_arg(source) == {"M": []}
+
+
+@pytest.mark.parametrize(
+    "decorator, stopped",
+    [
+        ("pytest.mark.skipif(True, reason='off')", True),
+        ("pytest.mark.skipif(condition=True, reason='off')", True),
+        ("pytest.mark.skipif(False, True, reason='off')", True),
+        ("pytest.mark.skipif(False, reason='live')", False),
+        ("pytest.mark.skipif('False', reason='live')", False),
+        ("unittest.skipIf(True, 'off')", True),
+        ("unittest.skipIf(condition=True, reason='off')", True),
+        ("unittest.skipIf(False, 'live')", False),
+        ("unittest.skipUnless(False, 'off')", True),
+        ("unittest.skipUnless(condition=False, reason='off')", True),
+        ("unittest.skipUnless(True, 'live')", False),
+    ],
+)
+def test_literal_conditional_skips_are_decided(decorator, stopped):
+    source = (
+        "import pytest\nimport unittest\n@" + decorator + "\ndef test_one(): pass\n"
+    )
+    assert pm.nonrunning_tests(ast.parse(source), _RULE) == (
+        {"test_one"} if stopped else set()
+    )
+
+
+@pytest.mark.parametrize("base", ["ImportedBase", "Generic[T]"])
+def test_unresolved_bases_preserve_the_childs_own_tests(base):
+    source = (
+        "import pytest\npytestmark = pytest.mark.req('M')\n"
+        "class TestChild(" + base + "):\n    def test_own(self): pass\n"
+    )
+    assert _by_first_arg(source) == {"M": ["TestChild::test_own"]}

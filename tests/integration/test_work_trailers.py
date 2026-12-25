@@ -287,21 +287,47 @@ def subject_findings(root, env=None):
     return out
 
 
+def _boundary_note(key):
+    """Say how a project with older history leaves it out of the gate.
+
+    The text holds for every value the key takes: the range judged is
+    boundary..HEAD, so the boundary commit itself is outside it, and null opens
+    no boundary at all. It does not say every commit is then judged: the subject
+    gate counts a merge and never judges its subject, whatever the key holds."""
+    return (
+        "config/project.json %s names a commit. That commit and every commit "
+        "reachable from it are not judged. null sets no boundary. "
+        "Set it to the last commit to leave out, or reword the commits "
+        "where history can still be rewritten." % key
+    )
+
+
+def _subject_failure(result):
+    return "%d finding(s) in %d commit(s), %d merge(s) not judged:\n%s\n%s" % (
+        len(result["findings"]),
+        result["commits"],
+        result["merges"],
+        "\n".join(result["findings"]),
+        _boundary_note("commit_subject.adoption_boundary"),
+    )
+
+
+def _trailer_failure(result):
+    return "%d finding(s) in %d commit(s):\n%s\n%s" % (
+        len(result["findings"]),
+        result["commits"],
+        "\n".join(result["findings"]),
+        _boundary_note("work_naming.adoption_boundary"),
+    )
+
+
 def test_every_commit_subject_matches_policy():
     """The real history uses the same matcher as the message-file CLI."""
     result = subject_findings(_ROOT)
     if result["skip"]:
         pytest.skip(result["skip"])
     assert result["refusal"] is None, result
-    assert not result["findings"], (
-        "%d finding(s) in %d commit(s), %d merge(s) not judged:\n%s"
-        % (
-            len(result["findings"]),
-            result["commits"],
-            result["merges"],
-            "\n".join(result["findings"]),
-        )
-    )
+    assert not result["findings"], _subject_failure(result)
 
 
 def test_every_work_trailer_names_a_declared_slice():
@@ -310,11 +336,7 @@ def test_every_work_trailer_names_a_declared_slice():
     result = trailer_findings(_ROOT)
     if result["skip"]:
         pytest.skip(result["skip"])
-    assert not result["findings"], "%d finding(s) in %d commit(s):\n%s" % (
-        len(result["findings"]),
-        result["commits"],
-        "\n".join(result["findings"]),
-    )
+    assert not result["findings"], _trailer_failure(result)
 
 
 # --- the rule, pinned on throwaway repositories -------------------------------
@@ -615,6 +637,28 @@ def test_subject_boundary_fails_closed(toy):
         TrailerGateError, match="commit_subject.adoption_boundary.*not an ancestor"
     ):
         subject_findings(root, env)
+
+
+def test_subject_failure_names_its_boundary_key(toy):
+    root, env, _commit = toy
+    _subject_boundary(root, None)
+    message = _subject_failure(subject_findings(root, env))
+    assert "init" in message
+    assert "config/project.json commit_subject.adoption_boundary" in message
+    assert "work_naming" not in message
+    assert "reachable from it are not judged. null sets no boundary." in message
+
+
+def test_trailer_failure_names_its_boundary_key(toy):
+    root, env, commit = toy
+    commit("feat: bad trailer\n\nSlice: CMP-9.S9")
+    result = trailer_findings(root, env)
+    assert result["findings"], result
+    message = _trailer_failure(result)
+    assert "CMP-9.S9" in message
+    assert "config/project.json work_naming.adoption_boundary" in message
+    assert "commit_subject" not in message
+    assert "reachable from it are not judged. null sets no boundary." in message
 
 
 def test_subject_null_boundary_judges_initial_commit(toy):

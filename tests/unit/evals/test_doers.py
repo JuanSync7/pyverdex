@@ -136,3 +136,12 @@ def test_an_agent_doer_refuses_a_malformed_case_text(doer, fault):
     with pytest.raises(ValueError, match=doer):
         DOERS[doer](text, seen)
     assert seen.prompts == []
+
+
+def test_a_lone_surrogate_in_a_reply_has_a_hash_of_its_own():
+    import hashlib
+
+    from evals import sha256_text
+
+    assert sha256_text(chr(0xD800)) != sha256_text(chr(0xD801))
+    assert sha256_text("ACK") == "sha256:" + hashlib.sha256(b"ACK").hexdigest()

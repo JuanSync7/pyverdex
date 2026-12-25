@@ -2,9 +2,10 @@
 title: Unit — check_structure check_S (roster parity)
 kind: tests
 layer: n/a
-summary: check_S errors when a roster README disagrees with its directory — a member it does not name, a row naming something that is not a member, a missing `Member` first column, a missing `Not for` column, or a `Not for` cell left empty — and when config/project.json `rosters.readmes` disagrees with the READMEs that carry `## What ships here`: a listed README without the table, a listed path with no file, a malformed or doubled entry, or a headed README the list does not name. The list, not the heading, is the switch, so renaming the heading cannot silence the check, and an absent key fails closed.
+summary: check_S errors when a roster README disagrees with its directory — a member it does not name, a row naming something that is not a member, a missing `Member` first column, a missing `Not for` column, or a `Not for` cell left empty — and when config/project.json `rosters.readmes` disagrees with the READMEs that carry `## What ships here`: a listed README without the table, a listed path with no file, a malformed or doubled entry, or a headed README the list does not name. The list, not the heading, is the switch, so renaming the heading cannot silence the check, and an absent key fails closed. A README is a roster when the parsed section named `What ships here` exists, the same section the table reader uses, so a lookalike heading or one inside a code fence is no roster and a listed README without the exact section is an error.
 """
 
+import json
 import sys
 from pathlib import Path
 
@@ -126,7 +127,7 @@ def test_members_are_computed_from_a_directory_listing():
     directories are not members; a directory member carries a slash."""
     listing = [
         "README.md",
-        "AGENT.md",
+        "AGENTS.md",
         "CLAUDE.md",
         "__init__.py",
         "__pycache__",
@@ -249,4 +250,81 @@ def test_renaming_the_heading_of_a_listed_roster_fails_check_s(tmp_path, monkeyp
 
 def test_check_s_without_the_key_fails_closed(tmp_path, monkeypatch):
     errs = _tree(tmp_path, monkeypatch, None, _README)
+    assert len(errs) == 1 and "not listed" in errs[0], errs
+
+
+# --- the roster is the parsed section, the same one the table reader uses --------
+
+
+@pytest.fixture
+def _tree_state(monkeypatch):
+    """run_checks rebinds module state; monkeypatch restores keel's afterwards."""
+    for name in ("ROOT", "errors", "warnings", "GOVERNED"):
+        monkeypatch.setattr(cs, name, getattr(cs, name))
+    monkeypatch.setattr(cs, "_CONFIG_READ", dict(cs._CONFIG_READ))
+    monkeypatch.setattr(cs, "_READ_REPORTED", set(cs._READ_REPORTED))
+    monkeypatch.setattr(cs, "CHECKS", (("S", cs.check_S),))
+
+
+def _roster_tree(tmp_path, text, listed=("scripts/README.md",)):
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    (scripts / "build_corpus.py").write_text("", encoding="utf-8")
+    (scripts / "README.md").write_text(text, encoding="utf-8")
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "project.json").write_text(
+        json.dumps({"rosters": {"readmes": list(listed)}}), encoding="utf-8"
+    )
+    return [m for _l, _t, m in cs.run_checks(str(tmp_path), project_checks=False)]
+
+
+_ONE_ROW = (
+    "| Member | Purpose | Not for |\n|---|---|---|\n"
+    "| `build_corpus.py` | builds | linking it (that is `link_corpus.py`) |\n"
+)
+
+
+def test_a_registered_readme_with_the_exact_heading_and_table_passes(
+    tmp_path, _tree_state
+):
+    assert _roster_tree(tmp_path, "# S\n\n## What ships here\n\n" + _ONE_ROW) == []
+
+
+@pytest.mark.parametrize(
+    "heading",
+    [
+        "## What ships here (old)",
+        "## What ships here now",
+        "### What ships here",
+        "## what ships here",
+    ],
+)
+def test_a_registered_readme_whose_heading_is_not_the_exact_one_is_an_error(
+    tmp_path, _tree_state, heading
+):
+    errs = _roster_tree(tmp_path, "# S\n\n" + heading + "\n\n" + _ONE_ROW)
+    assert len(errs) == 1, errs
+    assert "scripts/README.md" in errs[0] and "What ships here" in errs[0], errs
+    assert "rosters.readmes" in errs[0], errs
+
+
+def test_a_registered_readme_whose_only_heading_sits_in_a_code_fence_is_an_error(
+    tmp_path, _tree_state
+):
+    text = "# S\n\n```\n## What ships here\n\n" + _ONE_ROW + "```\n"
+    errs = _roster_tree(tmp_path, text)
+    assert len(errs) == 1 and "rosters.readmes" in errs[0], errs
+
+
+def test_an_unlisted_readme_with_a_lookalike_heading_is_not_a_roster(
+    tmp_path, _tree_state
+):
+    text = "# S\n\n## What ships here (old)\n\n" + _ONE_ROW
+    assert _roster_tree(tmp_path, text, listed=()) == []
+
+
+def test_an_unlisted_readme_with_the_exact_heading_is_still_an_error(
+    tmp_path, _tree_state
+):
+    errs = _roster_tree(tmp_path, "# S\n\n## What ships here\n\n" + _ONE_ROW, listed=())
     assert len(errs) == 1 and "not listed" in errs[0], errs

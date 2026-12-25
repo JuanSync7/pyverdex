@@ -2,9 +2,10 @@
 title: Integration — a manifest the loader refuses fails `make check` with one finding
 kind: tests
 layer: n/a
-summary: scripts/check_structure.py reads config/project.json through scripts/config_loader.py, so a key written twice, a merge-conflict hunk, bytes that are not UTF-8, an empty file and a top level that is not an object each give exactly one error that names the file and the fault, and run_checks returns that finding; the CLI refuses either project or practices input with one stderr line and exit 14 (2 for a hunk). Practices sections fully match [0-9]{1,4} and section faults exit CONFIG without exposing an @ payload; malformed source proof sections stay one FAILURE finding. Repeated runs reset section and loader-refusal provenance. Before this the last duplicate value won in silence (exit 0) and a hunk at line 1 broke every check into dozens of findings. The registry config/practices.json is read the same way. A walk over zero planted faults is a failure.
+summary: scripts/check_structure.py reads config/project.json through scripts/config_loader.py, so a key written twice, a merge-conflict hunk, bytes that are not UTF-8, an empty file and a top level that is not an object each give exactly one error that names the file and the fault, and run_checks returns that finding; the CLI refuses either project or practices input with one stderr line and exit 14 (2 for a hunk). Practices sections fully match [0-9]{1,4} and section faults exit CONFIG without exposing an @ payload; malformed source proof sections stay one FAILED finding. Repeated runs reset section and loader-refusal provenance. Section cases take a baseline only when they compare findings or exit status against it. Before this the last duplicate value won in silence (exit 0) and a hunk at line 1 broke every check into dozens of findings. The registry config/practices.json is read the same way. A case that reads the gate's findings takes them on its own copy before its plant and counts only those the gate adds after it (a multiset difference), and the source-proof case counts its copy's errors before its plant and expects one more after it, so a finding the same copy reported before the plant is not counted as the plant's; a tree whose own config/project.json or config/practices.json is refused, or whose registry has a section fault of its own, still fails cases here, because they plant into those two files. test_the_populated_tree_starts_clean stays absolute. A walk over zero planted faults is a failure.
 """
 
+import collections
 import json
 import os
 import shutil
@@ -45,9 +46,8 @@ _FAULTS = {
 }
 
 
-@pytest.fixture
-def populated_tree(tmp_path):
-    """Keep the real owned documents, twins and rosters that expose fallbacks.
+def _copy_tree(destination):
+    """Copy the checkout to `destination` as a clean git work tree and return it.
 
     Two halves, each with its own job. The copy leaves out every directory the
     one reader returns for the real checkout (`left_out_trees`), so a vendored
@@ -69,7 +69,7 @@ def populated_tree(tmp_path):
         )
         return skipped
 
-    copy = Path(shutil.copytree(_ROOT, tmp_path / "repo", symlinks=True, ignore=ignore))
+    copy = Path(shutil.copytree(_ROOT, destination, symlinks=True, ignore=ignore))
     subprocess.run(
         ["git", "init", "--quiet"],
         cwd=copy,
@@ -81,12 +81,78 @@ def populated_tree(tmp_path):
     return copy
 
 
+@pytest.fixture
+def populated_tree(tmp_path):
+    """Keep the real owned documents, twins and rosters that expose fallbacks."""
+    return _copy_tree(tmp_path / "repo")
+
+
 def _errors(root):
+    """Return the gate's error messages for `root`, as it reports them.
+
+    The checks a project declares in `structure.project_checks` are not run.
+    """
     return [
         m
         for _letter, tier, m in cs.run_checks(str(root), project_checks=False)
         if tier == "error"
     ]
+
+
+def _new_findings(found, baseline):
+    """Return the findings in `found` that `baseline` does not account for.
+
+    `baseline` is what the same copy reported before the plant. A multiset
+    difference in `found`'s order: a finding that appears twice where the
+    baseline has it once counts once. A baseline finding missing
+    from `found` is not reported, because a refused manifest can make the gate
+    drop one.
+    """
+    unspent = collections.Counter(baseline)
+    new = []
+    for finding in found:
+        if unspent[finding] > 0:
+            unspent[finding] -= 1
+        else:
+            new.append(finding)
+    return new
+
+
+def test_both_new_findings_are_returned():
+    assert _new_findings(["a", "b"], []) == ["a", "b"]
+
+
+def test_a_refusal_found_twice_over_a_baseline_of_one_is_one_new_finding():
+    assert _new_findings(["r", "x", "r"], ["r", "x"]) == ["r"]
+
+
+def test_nothing_new_is_empty():
+    assert _new_findings(["x", "y"], ["y", "x"]) == []
+
+
+def test_a_baseline_finding_missing_from_found_is_not_new():
+    assert _new_findings(["r"], ["x", "y"]) == ["r"]
+
+
+def test_a_tree_with_an_error_of_its_own_still_shows_one_refusal(populated_tree):
+    """The class: the plant is judged against the copy's own errors, not zero."""
+    before = _errors(populated_tree)
+    # A package whose __init__.py cannot be read: the gate reports an error the
+    # copy did not have, so the plant below is judged against a non-empty list.
+    package = populated_tree / "src" / "zz_own"
+    package.mkdir()
+    (package / "module.py").write_text("")
+    (package / "__init__.py").symlink_to(package / "absent.py")
+    own = _errors(populated_tree)
+    added = _new_findings(own, before)
+    init_findings = [f for f in added if "src/zz_own/__init__.py:" in f]
+    assert len(init_findings) == 1, added
+    assert "is a dangling symlink" in init_findings[0], init_findings
+    path = populated_tree / "config" / "project.json"
+    path.write_bytes(b'{"zz": 1, "zz": 2}')
+    new = _new_findings(_errors(populated_tree), own)
+    assert len(new) == 1, new
+    assert "config/project.json" in new[0] and "appears twice" in new[0], new
 
 
 def test_the_table_plants_a_fault():
@@ -95,17 +161,24 @@ def test_the_table_plants_a_fault():
 
 
 def test_the_populated_tree_starts_clean(populated_tree):
-    assert _errors(populated_tree) == []
+    assert _errors(populated_tree) == [], (
+        "these are this tree's own structure errors; scripts/check_structure.py "
+        "(make check) reports them. The cases in this file that read the gate's "
+        "findings count only what a plant adds over the same copy, so an error "
+        "listed here does not fail them unless it sits in config/project.json "
+        "or config/practices.json, which they plant into."
+    )
 
 
 @pytest.mark.parametrize("filename", cs.JSON_CONFIGS)
 def test_a_config_directory_in_a_populated_tree_is_one_refusal(
     populated_tree, filename
 ):
+    before = _errors(populated_tree)
     path = populated_tree / filename
     path.unlink()
     path.mkdir()
-    found = _errors(populated_tree)
+    found = _new_findings(_errors(populated_tree), before)
     assert len(found) == 1, found
     assert filename in found[0], found
     assert "cannot be read (" in found[0], found
@@ -116,6 +189,7 @@ def test_a_config_directory_in_a_populated_tree_is_one_refusal(
 def test_a_manifest_the_loader_refuses_is_one_finding_naming_the_file(
     populated_tree, fault, filename
 ):
+    before = _errors(populated_tree)
     body, says = _FAULTS[fault]
     path = populated_tree / filename
     mode = path.stat().st_mode
@@ -138,7 +212,7 @@ def test_a_manifest_the_loader_refuses_is_one_finding_naming_the_file(
     else:
         path.write_bytes(body)
     try:
-        found = _errors(populated_tree)
+        found = _new_findings(_errors(populated_tree), before)
     finally:
         path.chmod(mode)
     assert len(found) == 1, found
@@ -210,8 +284,9 @@ def test_each_practice_section_fault_remains_one_redacted_finding(
     populated_tree, position
 ):
     """Control: the base already reports these faults without a traceback."""
+    before = _errors(populated_tree)
     _plant_section_fault(populated_tree, position)
-    found = _errors(populated_tree)
+    found = _new_findings(_errors(populated_tree), before)
     assert len(found) == 1 and "section" in found[0], found
     assert "private-payload" not in found[0]
 
@@ -235,12 +310,16 @@ def test_each_practice_section_fault_is_config_without_payload(
 def test_an_existing_adr_section_uses_the_grammar(
     populated_tree, capsys, section, expected
 ):
+    if not expected:
+        before = _errors(populated_tree)
+        exit_before = cs.main(["--root", str(populated_tree)])
+        capsys.readouterr()
     path = populated_tree / "config/practices.json"
     registry = json.loads(path.read_text())
     adr = next((populated_tree / "docs/adr/keel").glob("*.md"))
     adr.write_text(adr.read_text() + "\n## 3. Section\n")
     relative = adr.relative_to(populated_tree).as_posix()
-    with (populated_tree / "AGENT.md").open("a") as rules:
+    with (populated_tree / "AGENTS.md").open("a") as rules:
         rules.write("\nRead `" + relative + "`.\n")
     registry["practices"].append(
         {
@@ -249,10 +328,14 @@ def test_an_existing_adr_section_uses_the_grammar(
         }
     )
     path.write_text(json.dumps(registry))
+    if not expected:
+        # A valid section adds nothing, so the gate answers as it did before.
+        expected = exit_before
+        assert _new_findings(_errors(populated_tree), before) == []
     assert cs.main(["--root", str(populated_tree)]) == expected
     out, err = capsys.readouterr()
     assert "Traceback" not in out + err
-    if expected:
+    if expected and section != "3":
         assert "config/practices.json" in out + err
 
 
@@ -267,18 +350,27 @@ def test_source_proof_section_fault_stays_failure(
         else '"""\n' + fields + '"""\nopen(p, "w")\n'
     )
     path = populated_tree / "scripts" / ("proof.sh" if shell else "proof.py")
-    path.write_text(source)
     monkeypatch.setattr(cs, "CHECKS", (("V", cs.check_V),))
+    # Count arithmetic is right here and nowhere else: the plant is a new script,
+    # so it adds one finding and refuses no manifest that could drop another.
+    # Counted as main counts, project checks included.
+    before = sum(
+        1 for _letter, tier, _m in cs.run_checks(str(populated_tree)) if tier == "error"
+    )
+    path.write_text(source)
     assert cs.main(["--root", str(populated_tree)]) == 1
     out, err = capsys.readouterr()
     assert "rerun_proof" in out and "Traceback" not in out + err
-    assert "1 error(s)" in out, out
+    assert "%d error(s)" % (before + 1) in out, out
 
 
 @pytest.mark.parametrize("fault", ["section", "duplicate", "conflict"])
 def test_run_checks_resets_section_and_refusal_provenance(
     populated_tree, capsys, fault
 ):
+    before = _errors(populated_tree)
+    exit_before = cs.main(["--root", str(populated_tree)])
+    capsys.readouterr()
     path = populated_tree / "config/practices.json"
     own = path.read_bytes()
     if fault == "section":
@@ -295,14 +387,14 @@ def test_run_checks_resets_section_and_refusal_provenance(
         2 if fault == "conflict" else 14
     )
     capsys.readouterr()
-    assert len(_errors(populated_tree)) == 1
+    assert len(_new_findings(_errors(populated_tree), before)) == 1
     if fault == "section":
         assert cs._PRACTICE_SECTION_FAULTS and not cs._CONFIG_REFUSALS
     else:
         assert cs._CONFIG_REFUSALS and not cs._PRACTICE_SECTION_FAULTS
     path.write_bytes(own)
-    assert _errors(populated_tree) == []
+    assert _new_findings(_errors(populated_tree), before) == []
     assert cs._PRACTICE_SECTION_FAULTS == {} and cs._CONFIG_REFUSALS == {}
-    assert cs.main(["--root", str(populated_tree)]) == 0
+    assert cs.main(["--root", str(populated_tree)]) == exit_before
     out, err = capsys.readouterr()
     assert "Traceback" not in out + err

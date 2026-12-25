@@ -15,6 +15,7 @@ import pytest
 pytestmark = pytest.mark.unit
 _ROOT = Path(__file__).resolve().parents[3]
 _MODULES = (
+    "atomic_write",
     "config_loader",
     "child_env",
     "bounded_match",

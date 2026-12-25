@@ -9,7 +9,7 @@ tags: [adr, gate, freshness, verify, child-env, evidence]
 summary: "A make verify that crossed midnight turned red on every document touched that day, because the freshness judge read the clock again late in the run. The gate's driver now reads the clock once, before the first goal, and hands that date to every goal in the variable config/project.json evidence.run_date.env names. The judge reads the variable after --today and SOURCE_DATE_EPOCH and before the clock, which adds one step to the order ADR-K-0010 decision 5 states. A supplied date is checked on every read: it may be earlier than the clock by at most evidence.run_date.max_age_days and never later. A commit the test suite makes inside a run is dated by the run as well, so the date git records agrees with the stamps the run wrote. The same slice makes two more gate rules fail closed: a git command that ran and failed is refused rather than read as no git, and the driver refuses an evidence path reached through a symlink."
 id: docs-adr-0019-one-date-per-gate-run
 created: 2026-10-12
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -97,8 +97,9 @@ Two other gate rules were weaker than their own documents said.
    it and write nothing.
 8. **The driver checks its paths for symlinks.** Before the ignore check and
    before the first write, `scripts/gate_evidence.py` passes the record, its
-   temporary file and every goal's junit report to `through_symlink` and
-   refuses with exit 2 when any resolves through one.
+   temporary file (now the exclusive one `scripts/atomic_write.py` creates,
+   which no link can redirect) and every goal's junit report to
+   `through_symlink` and refuses with exit 2 when any resolves through one.
 9. **A commit the test suite makes is dated by the run.**
    `tests/hermetic_git.py` `git_env_vars` builds the git environment of every
    test, and `tests/conftest.py` applies it to the whole session. When the

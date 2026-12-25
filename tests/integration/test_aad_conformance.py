@@ -21,6 +21,7 @@ import re
 import sys
 from pathlib import Path
 
+import config_loader
 import pytest
 
 import optional_deps
@@ -34,11 +35,29 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(_ROOT / "src"))
 
-from demo.aad_reference_agent import DESCRIPTOR, app  # noqa: E402
+from demo.aad_reference_agent import DESCRIPTOR, EchoSurface, app  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
-_SCHEMA_PATH = _ROOT / "config" / "agent_surface" / "aad-v1.0.schema.json"
+
+@pytest.mark.parametrize("question", ["<b>question</b>", '"quoted" & <tag>'])
+def test_reference_reply_escapes_question_markup(question):
+    from html import escape
+
+    reply = EchoSurface().ask(question)
+    assert question in reply.answer
+    assert reply.html == "<p>%s</p>" % escape(reply.answer)
+
+
+_SCHEMA_KEY = ("agent_surface", "schema")
+_SCHEMA_PATH = (
+    _ROOT
+    / config_loader.resolve(
+        config_loader.read(str(_ROOT)),
+        config_loader.rows(_SCHEMA_KEY),
+        config_loader.CONFIG_FILE,
+    )[_SCHEMA_KEY]
+)
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 
 
@@ -126,3 +145,12 @@ def test_malformed_slug_is_rejected_at_render():
 
     with pytest.raises(pydantic.ValidationError):
         card_to_aad(AgentCard(slug="INVALID_SLUG", name="x"))
+
+
+def test_configured_schema_accepts_the_exported_descriptor():
+    jsonschema = optional_deps.importorskip("jsonschema", extra="dev")
+    schema = config_loader.read(str(_ROOT), str(_SCHEMA_PATH.relative_to(_ROOT)))
+    validator = jsonschema.validators.validator_for(schema)(schema)
+    assert [error.message for error in validator.iter_errors(DESCRIPTOR)] == []
+    # The same schema must be able to refuse, or the line above proves nothing.
+    assert list(validator.iter_errors({})) != []

@@ -2,7 +2,7 @@
 title: Unit — gate_evidence (the gate's evidence record writer)
 kind: tests
 layer: n/a
-summary: The driver's parts and its fail-closed main. junit_counts classifies each testcase once (error before failure before skipped) and ignores the suite attributes; a missing or unparseable report is null, never 0; zero tests and an all-skipped suite are red; a failed or errored test is red even when every goal exited 0; every project-check stem check_structure runs is a checks key the schema admits; render is canonical. run_goals runs each goal in order with the allowlisted environment and the outer make's flags and command-line variables as argv, stops at the first failure unless MAKEFLAGS carries k, and make_mode reads only MAKEFLAGS' single-letter word. main passes a failing goal's code through, never returns 0 when the writer crashes, refuses zero goals, a record path git does not ignore and a bad evidence block with exit 2, leaves a red placeholder when interrupted, writes nothing on a dry run, and strips the absolute root from check messages. The writer and git_tree parse and import at the old-python floor.
+summary: The driver's parts and its fail-closed main. junit_counts classifies each testcase once (error before failure before skipped) and ignores the suite attributes; a missing report is null, never 0; an unreadable or unparseable report counts as one error; zero tests and an all-skipped suite are red; a failed or errored test is red even when every goal exited 0; every project-check stem check_structure runs is a checks key the schema admits; render is canonical. run_goals runs each goal in order with the allowlisted environment and the outer make's flags and command-line variables as argv, stops at the first failure unless MAKEFLAGS carries k, and make_mode reads only MAKEFLAGS' single-letter word. main passes a failing goal's code through, never returns 0 when the writer crashes, refuses zero goals, a record path git does not ignore and a bad evidence block with exit 2, leaves a red placeholder when interrupted, writes nothing on a dry run, and strips the absolute root from check messages. The writer and git_tree parse and import at the old-python floor.
 """
 
 import datetime
@@ -14,6 +14,7 @@ import subprocess
 import sys
 import traceback
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -26,6 +27,34 @@ import gate_evidence as ge  # noqa: E402
 import hermetic_git  # noqa: E402
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_record_publication_leaves_a_fixed_temp_sibling_untouched(
+    tmp_path: Path, *, linked: bool
+) -> None:
+    target = tmp_path / "verify.json"
+    sibling = tmp_path / "verify.json.tmp"
+    unrelated = tmp_path / "unrelated"
+    unrelated.write_text("unrelated contents\n", encoding="utf-8")
+    if linked:
+        sibling.symlink_to(unrelated)
+    else:
+        sibling.write_text("unrelated contents\n", encoding="utf-8")
+    text = '{"result":"fail"}\n'
+
+    ge.write_record(str(tmp_path), target.name, text)
+
+    assert sibling.read_text(encoding="utf-8") == "unrelated contents\n"
+    assert unrelated.read_text(encoding="utf-8") == "unrelated contents\n"
+    assert sibling.is_symlink() is linked
+    assert target.read_text(encoding="utf-8") == text
+    before = target.stat()
+    ge.write_record(str(tmp_path), target.name, text)
+    after = target.stat()
+    assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
+    assert set(tmp_path.iterdir()) == {target, sibling, unrelated}
+
 
 _SCHEMA_REL = "config/evidence/gate-record.schema.json"
 
@@ -46,7 +75,9 @@ _PASSING = """<?xml version="1.0" encoding="utf-8"?>
 """
 
 
-def _counts(passed=0, failed=0, skipped=0, errors=0):
+def _counts(
+    passed: int = 0, failed: int = 0, skipped: int = 0, errors: int = 0
+) -> dict[str, int]:
     return {"passed": passed, "failed": failed, "skipped": skipped, "errors": errors}
 
 
@@ -77,12 +108,18 @@ class _Runner:
     passing junit report written for each goal named in *reports*, and every
     call recorded."""
 
-    def __init__(self, codes=None, reports=("test",), raises=None, report=_PASSING):
+    def __init__(
+        self,
+        codes: dict[str, int] | None = None,
+        reports: tuple[str, ...] = ("test",),
+        raises: dict[str, BaseException] | None = None,
+        report: str = _PASSING,
+    ) -> None:
         self.codes = codes or {}
         self.reports = reports
         self.raises = raises or {}
         self.report = report
-        self.calls = []
+        self.calls: list[dict[str, Any]] = []
 
     def __call__(self, argv, cwd=None, env=None):
         self.calls.append({"argv": list(argv), "cwd": cwd, "env": env})
@@ -142,8 +179,24 @@ def repo(tmp_path, monkeypatch):
     return proj
 
 
-def _record(proj, gate="verify"):
+def _record(proj: Path, gate: str = "verify") -> Any:
     return json.loads((proj / ".evidence" / (gate + ".json")).read_text("utf-8"))
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a mode-0200 file")
+def test_a_red_run_replaces_an_unreadable_green_record(repo):
+    argv = ["--gate", "verify", "--", "make", "test"]
+    assert ge.main(argv, _Runner()) == ge.ExitCode.OK
+    assert _record(repo)["result"] == "pass"
+    target = repo / ".evidence/verify.json"
+    target.chmod(0o200)
+    try:
+        assert ge.main(argv, _Runner(report=_JUNIT)) == ge.ExitCode.RED_RECORD
+        assert target.stat().st_mode & 0o7777 == 0o200
+    finally:
+        target.chmod(0o600)
+    assert _record(repo)["result"] == "fail"
+    assert _record(repo)["tests"] == _counts(3, 1, 1, 2)
 
 
 # --- junit_counts -------------------------------------------------------------
@@ -155,11 +208,11 @@ def test_junit_counts_classify_each_testcase_once(tmp_path):
     assert ge.junit_counts(str(report)) == _counts(3, 1, 1, 2)
 
 
-def test_a_missing_or_unparseable_report_is_null_not_zero(tmp_path):
+def test_a_missing_report_is_null_and_a_cut_report_counts_as_an_error(tmp_path):
     assert ge.junit_counts(str(tmp_path / "absent.xml")) is None
     cut = tmp_path / "cut.xml"
     cut.write_text(_JUNIT[: len(_JUNIT) // 2], encoding="utf-8")
-    assert ge.junit_counts(str(cut)) is None
+    assert ge.junit_counts(str(cut)) == _counts(errors=1)
     assert ge.overall([_target("test")], None, tree_changed=False, checks_ok=True) == (
         "fail",
         ["no-test-report"],
@@ -417,7 +470,8 @@ def test_a_green_run_writes_a_complete_record(repo):
     assert rec["targets"][0]["tests"] is None
     assert rec["targets"][1]["tests"] == _counts(passed=1)
     assert sorted(rec["checks"]) == sorted(c[0] for c in ge.check_structure.CHECKS)
-    assert not (repo / ".evidence" / "verify.json.tmp").exists()
+    assert list((repo / ".evidence").glob("*.tmp")) == []
+    assert list((repo / ".evidence").glob(".*.tmp")) == []
 
 
 def test_main_passes_a_failing_goal_code_through_and_writes_a_red_record(repo):
@@ -735,6 +789,20 @@ def _tmp_file_is_a_symlink(repo, victim):
     return ".evidence/verify.json.tmp"
 
 
+def test_a_fixed_temp_symlink_does_not_refuse_the_run(repo, tmp_path):
+    victim = _victim(tmp_path)
+    before = _snapshot(victim)
+    rel = _tmp_file_is_a_symlink(repo, victim)
+    runner = _Runner()
+
+    assert ge.main(["--gate", "verify", "--", "make", "test"], runner) == 0
+
+    assert runner.calls
+    assert _record(repo)["result"] == "pass"
+    assert (repo / rel).is_symlink()
+    assert _snapshot(victim) == before
+
+
 def _report_file_is_a_symlink(repo, victim):
     (repo / ".evidence" / "junit").mkdir(parents=True)
     (repo / ".evidence" / "junit" / "test.xml").symlink_to(
@@ -765,7 +833,6 @@ _LINKS = {
     "dir-is-a-symlink": _dir_is_a_symlink,
     "parent-is-a-symlink": _parent_is_a_symlink,
     "record-file-is-a-symlink": _record_file_is_a_symlink,
-    "tmp-file-is-a-symlink": _tmp_file_is_a_symlink,
     "report-file-is-a-symlink": _report_file_is_a_symlink,
     "report-dir-is-a-symlink": _report_dir_is_a_symlink,
     "link-inside-the-tree": _a_link_that_stays_inside_the_tree,
@@ -797,7 +864,7 @@ def test_a_record_or_report_path_through_a_symlink_is_refused_before_any_write(
     repo, tmp_path, capsys, plant, goals
 ):
     """`evidence.dir` is judged as text by the config check and by git's ignore
-    rule; a symlinked component points the record, its temporary file and the
+    rule; a symlinked component points the record and the
     report a goal's stale copy is deleted from somewhere neither looked."""
     victim = _victim(tmp_path)
     named = _LINKS[plant](repo, victim)
@@ -987,6 +1054,27 @@ def test_a_supplied_date_the_run_could_not_have_is_refused_before_any_goal(
     assert not (repo / ".evidence").exists()
 
 
+def test_a_fault_outside_the_run_date_block_names_its_own_remedy(
+    repo, monkeypatch, capsys
+):
+    """Reading the variable goes through the loader, which refuses an unrelated
+    key too; another date would not clear that."""
+    monkeypatch.delenv(_RUN_DATE, raising=False)
+    _with_run_date(repo)
+    path = repo / "config" / "project.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["models"] = {"credential_env": 5}
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    runner = _Runner()
+    code = ge.main(["--gate", "verify", "--", "make", "test"], runner, _Clock())
+    said = capsys.readouterr().err
+    assert code is ge.ExitCode.CONFIG, said
+    assert "models.credential_env" in said
+    assert "correct config/project.json where the message points" in said
+    assert "unset %s" % _RUN_DATE not in said
+    assert runner.calls == []
+
+
 @pytest.mark.parametrize(
     "block, names, key",
     [
@@ -1002,7 +1090,13 @@ def test_a_bad_run_date_block_is_refused(repo, capsys, block, names, key):
     runner = _Runner()
     code = ge.main(["--gate", "verify", "--", "make", "test"], runner)
     assert code is ge.ExitCode.CONFIG
-    assert key in capsys.readouterr().err
+    said = capsys.readouterr().err
+    assert key in said
+    with pytest.raises(ge.run_date.RunDateConfigError) as refused:
+        ge.run_date.policy(
+            json.loads((repo / "config" / "project.json").read_text(encoding="utf-8"))
+        )
+    assert refused.value.remedy in said
     assert runner.calls == []
     assert not (repo / ".evidence").exists()
 
@@ -1070,3 +1164,45 @@ def test_schema_os_errors_keep_the_reason_and_hide_the_path(
     assert ("does not exist" if number == 2 else reason) in printed
     assert "<hidden: it holds an @>" in printed
     assert "EVIDENCE_SENTINEL" not in printed
+
+
+@pytest.mark.parametrize("goals", [[], ["test"]])
+def test_a_failed_initial_writer_invalidates_a_previous_green(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    goals: list[str],
+) -> None:
+    assert ge.main(["--gate", "verify", "--", "make", "test"], _Runner()) == 0
+
+    def full(*args: object) -> None:
+        raise OSError(28, "disk full")
+
+    monkeypatch.setattr(ge, "write_record", full)
+    runner = _Runner()
+    assert (
+        ge.main(["--gate", "verify", "--", "make"] + goals, runner)
+        == ge.ExitCode.FAILED
+    )
+    assert not (repo / ".evidence/verify.json").exists()
+    assert not runner.calls
+    assert "is red" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("broken", ["cut", "unreadable"])
+def test_one_broken_report_beside_a_good_report_keeps_the_gate_red(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    runner = _Runner(reports=("good", "bad"))
+    parse = ge.ET.parse
+
+    def read(path: str) -> Any:
+        if str(path).endswith("/bad.xml"):
+            if broken == "unreadable":
+                raise PermissionError("unreadable report")
+            raise ge.ET.ParseError("cut report")
+        return parse(path)
+
+    monkeypatch.setattr(ge.ET, "parse", read)
+    assert ge.main(["--gate", "verify", "--", "make", "good", "bad"], runner) != 0
+    assert _record(repo)["result"] == "fail"

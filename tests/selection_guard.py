@@ -146,7 +146,7 @@ def check_full_gate(args, addopts):
                 source,
                 "remove the selection or use a tier target or direct pytest",
             )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 def main():

@@ -1,6 +1,6 @@
 """
 title: Assertion quality — a test function shows it can fail
-summary: Judges test functions without executing them: reports missing assertions, any tautology in a test or reachable helper, and handlers in the test that drop errors. Folds bounded literal arithmetic, comparisons and boolean operations through the AST, respects lexical and comprehension scopes, counts raises/warns expectations only as entered with items or callable checks, and follows every helper within the configured roots and depth, deduplicating cycle findings. Credits deferred generator calls only when consumed by iteration, unpacking, delegation or configured bare callees in their declared argument position; resolves TestCase receivers by single lexical bindings, instance parameters and receiver displays. Collects inherited and nested tests and TestCase assertions, and rejects empty roots, zero tests and stale exemptions; comparisons of calls remain real checks.
+summary: Judges test functions without executing them: reports missing assertions, any recognised tautology in a test or reachable helper, and handlers in the test that drop errors. Folds bounded literal arithmetic, comparisons, an operand compared with itself, identity membership, stable boolean complements, walrus values and unshadowed builtin quantifiers through the AST, respecting lexical and comprehension scopes. Counts raises/warns expectations only as entered with items or callable checks, and follows every helper within the configured roots and depth, deduplicating cycle findings. Credits generator helpers when themselves iterated with the matching sync or async protocol by a test, configured consumer or known builtin consuming method, or entered as a with item; consuming their enclosing container or passing them to an unresolved consumer supplies no generator credit, coroutine helpers when awaited or handed to a call or with item, and deferred generator expressions only when consumed by iteration, unpacking, delegation, configured bare callees in their declared argument position or known builtin consuming methods; resolves TestCase receivers by single lexical bindings, instance parameters and receiver displays. Collects inherited and nested tests and TestCase assertions, and rejects empty roots, zero tests and stale exemptions; comparisons of calls remain real checks.
 """
 
 import ast
@@ -8,7 +8,18 @@ import builtins
 import operator
 import os
 import sys
-from typing import Any, Callable, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    FrozenSet,
+    List,
+    NamedTuple,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+)
 
 _SCRIPTS = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"
@@ -68,12 +79,17 @@ _UNITTEST_EXPECTS: Dict[str, Optional[int]] = {
 }
 # A mock's own assertions: assert_called_with, assert_not_called and the rest.
 _MOCK_ASSERT_PREFIX = "assert_"
-# The comparisons that hold whenever both sides are the same object.
+# The comparisons that hold whenever both sides are the same object, and the
+# ones that fail whenever they are.
 _ALWAYS_TRUE = (ast.Eq, ast.Is, ast.LtE, ast.GtE)
+# Self-inequality can be true for NaN, so its negation can fail.
+_ALWAYS_FALSE = (ast.IsNot, ast.Lt, ast.Gt)
 _SELF_NAMES = ("self", "cls")
 # Test syntax is input to the gate: bound intermediate allocations before a
 # literal power, shift or sequence repetition can exhaust the scanner.
 _LITERAL_LIMIT = 4096
+# Bound only the additional rules; legacy folding keeps its existing decisions.
+_EXPRESSION_DEPTH = 64
 _UNKNOWN = object()
 _BINARY: Dict[type[ast.operator], Callable[[Any, Any], Any]] = {
     ast.Add: operator.add,
@@ -464,25 +480,74 @@ def _shadow(symbols: Dict[str, Tuple[str, Optional[str]]], name: str) -> None:
     symbols[name] = ("", None)
 
 
-def _is_tautology(test: ast.expr) -> bool:
-    truth = _truth(test)
-    if truth is not None:
-        return truth
-    if isinstance(test, ast.Compare):
-        operands = [test.left] + test.comparators
-        return any(
-            isinstance(op, _ALWAYS_TRUE)
+def _is_tautology(test: ast.expr, scope: "_Scope", bindings: "_BindingIndex") -> bool:
+    try:
+        return _truth(test, scope, bindings, new_rules=_new_rules_fit(test)) is True
+    except RecursionError:  # noqa: DROP001 -- an expression too deep to judge is not proven a tautology
+        # Stack exhaustion is uncertainty, independently of interpreter limits.
+        return False
+
+
+def _new_rules_fit(test: ast.expr) -> bool:
+    """Whether the additional recognisers fit their depth and work budget."""
+    pending: List[Tuple[ast.AST, int]] = [(test, 0)]
+    remaining = _LITERAL_LIMIT
+    while pending:
+        node, depth = pending.pop()
+        remaining -= 1
+        if remaining < 0 or depth > _EXPRESSION_DEPTH:
+            return False
+        for child in ast.iter_child_nodes(node):
+            if len(pending) >= remaining:
+                return False
+            pending.append((child, depth + 1))
+    return True
+
+
+def _self_comparison(test: ast.Compare, *, new_rules: bool) -> Optional[bool]:
+    """Truth of call-free self-comparisons and membership in a display holding
+    the operand. A false pair decides the chain; a true chain needs every
+    pair to hold. Self-inequality and unsupported pairs stay undecided."""
+    operands = [test.left] + test.comparators
+    holds = []
+    for left, op, right in zip(operands[:-1], test.ops, operands[1:], strict=True):
+        if any(
+            isinstance(node, ast.Call)
+            for expr in (left, right)
+            for node in ast.walk(expr)
+        ):
+            holds.append(False)
+            continue
+        left_dump = ast.dump(left)
+        if (
+            new_rules
+            and isinstance(op, (ast.In, ast.NotIn))
+            and isinstance(left, ast.Name)
+            and isinstance(right, (ast.List, ast.Tuple, ast.Set))
+            and not any(isinstance(item, ast.Starred) for item in right.elts)
             and not any(
-                isinstance(node, ast.Call)
+                isinstance(node, (ast.NamedExpr, ast.Await, ast.Yield, ast.YieldFrom))
                 for expr in (left, right)
                 for node in ast.walk(expr)
             )
-            and ast.dump(left) == ast.dump(right)
-            for left, op, right in zip(
-                operands[:-1], test.ops, operands[1:], strict=True
+            and any(
+                isinstance(item, ast.Name) and left_dump == ast.dump(item)
+                for item in right.elts
             )
-        )
-    return False
+        ):
+            # Repeated bare names load the same object; arithmetic, properties
+            # and subscripts may create fresh objects, so identity cannot help.
+            if isinstance(op, ast.NotIn):
+                return False
+            holds.append(True)
+            continue
+        if left_dump != ast.dump(right):
+            holds.append(False)
+            continue
+        if isinstance(op, _ALWAYS_FALSE):
+            return False
+        holds.append(isinstance(op, _ALWAYS_TRUE))
+    return True if all(holds) else None
 
 
 def _literal(expr: ast.expr) -> Any:
@@ -577,13 +642,21 @@ def _constant_value(expr: ast.expr) -> object:
         return _UNKNOWN
 
 
-def _truth(expr: ast.expr) -> Optional[bool]:
-    """Known truth from bounded literal folding or boolean structure, else None."""
+def _truth(
+    expr: ast.expr, scope: "_Scope", bindings: "_BindingIndex", *, new_rules: bool
+) -> Optional[bool]:
+    """Truth of recognised bounded expressions, else None."""
     constant = _constant_value(expr)
     if constant is not _UNKNOWN:
         return bool(constant)
     if isinstance(expr, ast.Constant):
         return bool(expr.value)
+    if new_rules and isinstance(expr, ast.NamedExpr):
+        return _truth(expr.value, scope, bindings, new_rules=new_rules)
+    if new_rules and isinstance(expr, ast.Call):
+        return _quantifier_truth(expr, scope, bindings)
+    if isinstance(expr, ast.Compare):
+        return _self_comparison(expr, new_rules=new_rules)
     if isinstance(expr, (ast.Tuple, ast.List, ast.Set)):
         if any(isinstance(item, ast.Starred) for item in expr.elts):
             return (
@@ -599,10 +672,32 @@ def _truth(expr: ast.expr) -> Optional[bool]:
             else (None if expr.keys else False)
         )
     if isinstance(expr, ast.UnaryOp) and isinstance(expr.op, ast.Not):
-        value = _truth(expr.operand)
+        value = _truth(expr.operand, scope, bindings, new_rules=new_rules)
         return not value if value is not None else None
     if isinstance(expr, ast.BoolOp):
-        values = [_truth(value) for value in expr.values]
+        values = [
+            _truth(value, scope, bindings, new_rules=new_rules) for value in expr.values
+        ]
+        # A call or assignment between the pair can change the repeated value.
+        if new_rules and not any(
+            isinstance(
+                node, (ast.Call, ast.NamedExpr, ast.Await, ast.Yield, ast.YieldFrom)
+            )
+            for node in ast.walk(expr)
+        ):
+            positive: Set[str] = set()
+            negative: Set[str] = set()
+            for term in expr.values:
+                negated = isinstance(term, ast.UnaryOp) and isinstance(term.op, ast.Not)
+                operand = (
+                    term.operand if negated and isinstance(term, ast.UnaryOp) else term
+                )
+                # Only a bare name promises the same value across the pair;
+                # equal syntax can dispatch properties or overloaded operators.
+                if isinstance(operand, ast.Name):
+                    (negative if negated else positive).add(operand.id)
+            if positive & negative:
+                return isinstance(expr.op, ast.Or)
         if isinstance(expr.op, ast.Or):
             return (
                 True
@@ -615,6 +710,51 @@ def _truth(expr: ast.expr) -> Optional[bool]:
             else (True if all(v is True for v in values) else None)
         )
     return None
+
+
+def _quantifier_truth(
+    call: ast.Call, scope: "_Scope", bindings: "_BindingIndex"
+) -> Optional[bool]:
+    """Recognise empty quantifiers and always-true synchronous comprehensions."""
+    if (
+        not isinstance(call.func, ast.Name)
+        or call.func.id not in ("all", "any")
+        or scope.binds(call.func.id)
+        or call.func.id in bindings.scope.bindings
+        or "*" in bindings.scope.bindings
+        or len(call.args) != 1
+        or call.keywords
+    ):
+        return None
+    argument = call.args[0]
+    literal = _constant_value(argument)
+    if isinstance(literal, (tuple, list, set, dict, str, bytes)) and not literal:
+        return call.func.id == "all"
+    if not isinstance(argument, (ast.GeneratorExp, ast.ListComp, ast.SetComp)):
+        return None
+    if any(generator.is_async for generator in argument.generators):
+        return None
+    if isinstance(argument, ast.GeneratorExp) and _Execution._async_generator(argument):
+        return None
+    inner = bindings.scopes[argument]
+    if _truth(argument.elt, inner, bindings, new_rules=True) is not True:
+        return None
+    # all holds even if filters remove every row; any requires a surviving row.
+    if call.func.id == "all":
+        return True
+    for generator in argument.generators:
+        iterable = _constant_value(generator.iter)
+        if (
+            not isinstance(iterable, (tuple, list, set, dict, str, bytes))
+            or not iterable
+        ):
+            return None
+        if any(
+            _truth(condition, inner, bindings, new_rules=True) is not True
+            for condition in generator.ifs
+        ):
+            return None
+    return True
 
 
 def _is_expectation(
@@ -652,7 +792,7 @@ class _Body(NamedTuple):
     real: int
     tautology: List[int]
     swallowed: List[int]
-    calls: List[ast.Call]
+    calls: List[Tuple[ast.Call, Set[str]]]
 
 
 class _Binding(NamedTuple):
@@ -731,6 +871,8 @@ class _Scope:
 
 
 _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+# What a consumer receives whole and can iterate: its items are run, not it.
+_HELD = (ast.Starred, ast.List, ast.Tuple, ast.Set, ast.Dict, *_COMPREHENSIONS)
 _Comprehension = ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
 
 
@@ -884,6 +1026,10 @@ class _BindingIndex:
             entries[0] = _Binding(None, self.scopes[func], "receiver")
 
 
+# The prefix of an iteration mode that applies after a value is awaited.
+_AWAITED = "awaited "
+
+
 class _Execution:
     """Bindings and nodes that can run, with generator consumption propagated."""
 
@@ -892,13 +1038,17 @@ class _Execution:
         func: _Function,
         consumers: Dict[str, str],
         bindings: _BindingIndex,
+        handed: FrozenSet[str] = frozenset(),
     ) -> None:
+        # How the caller iterates what this function returns.
+        self.handed = handed
         # Reuse the outer index so closure values keep their defining scopes.
         self.scope = bindings.scopes[func]
         self.scopes = bindings.scopes
         self.module_bindings = bindings.scope
         self.active: Dict[ast.AST, _Scope] = {}
-        self.consumed: Set[Tuple[ast.expr, _Scope, bool]] = set()
+        self.consumed: Set[Tuple[ast.expr, _Scope, str]] = set()
+        self.resumed: Dict[ast.Call, Set[str]] = {}
         self.consumers = consumers
         for statement in func.body:
             self._walk(statement, self.scope)
@@ -912,6 +1062,7 @@ class _Execution:
         # only suspension in the generator's own body makes it async.
         pending: List[ast.AST] = [value.elt]
         for index, generator in enumerate(value.generators):
+            pending.append(generator.target)
             if index:
                 pending.append(generator.iter)
             pending.extend(generator.ifs)
@@ -939,17 +1090,110 @@ class _Execution:
     def _consume(
         self, value: ast.expr, scope: _Scope, *, asynchronous: bool = False
     ) -> None:
-        if (value, scope, asynchronous) in self.consumed:
+        self._resume(value, scope, "async" if asynchronous else "sync")
+
+    def _method_receiver(
+        self, value: ast.expr, scope: _Scope, seen: Optional[Set[_Binding]] = None
+    ) -> Optional[str]:
+        """The builtin type of a literal receiver or an unshadowed constructor."""
+        if isinstance(value, ast.Name):
+            binding = scope.lookup(value.id)
+            if (
+                binding is not None
+                and binding.value is not None
+                and binding.kind == "alias"
+                and binding not in (seen or set())
+            ):
+                return self._method_receiver(
+                    binding.value, binding.scope, (seen or set()) | {binding}
+                )
+        elif isinstance(value, ast.Constant) and isinstance(value.value, (str, bytes)):
+            return type(value.value).__name__
+        elif isinstance(value, ast.List):
+            return "list"
+        elif isinstance(value, ast.Set):
+            return "set"
+        elif isinstance(value, ast.Dict):
+            return "dict"
+        elif isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
+            name = value.func.id
+            if (
+                name in ("str", "bytes", "list", "set", "dict", "bytearray")
+                and not self.module_bindings.bindings.get(name)
+                and not scope.binds(name)
+            ):
+                return name
+        return None
+
+    def _resume(self, value: ast.expr, scope: _Scope, mode: str) -> None:
+        """Record iteration or awaiting through aliases without running a helper."""
+        if (value, scope, mode) in self.consumed:
             return
-        self.consumed.add((value, scope, asynchronous))
+        self.consumed.add((value, scope, mode))
+        if isinstance(value, ast.Name):
+            binding = scope.lookup(value.id)
+            if binding and binding.value is not None:
+                if binding.kind == "alias":
+                    self._resume(binding.value, binding.scope, mode)
+                elif binding.kind == "display":
+                    self._resume_items(binding.value, binding.scope, mode)
+        elif isinstance(value, ast.IfExp):
+            self._resume(value.body, scope, mode)
+            self._resume(value.orelse, scope, mode)
+        elif isinstance(value, ast.BoolOp):
+            for operand in value.values:
+                self._resume(operand, scope, mode)
+        elif isinstance(value, ast.NamedExpr):
+            self._resume(value.value, scope, mode)
+        elif mode == "consumer" and isinstance(value, _HELD):
+            self._resume_items(value, scope, mode)
+        elif isinstance(value, ast.Call):
+            self.resumed.setdefault(value, set()).add(mode)
+        elif isinstance(value, ast.Await) and mode.endswith("sync"):
+            self._resume(value.value, scope, _AWAITED + mode)
+        elif isinstance(value, ast.GeneratorExp) and mode in ("sync", "async"):
+            if self._async_generator(value) != (mode == "async"):
+                return
+            self._comprehension(value, scope, consumed=True)
+
+    def _resume_items(self, value: ast.expr, scope: _Scope, mode: str) -> None:
+        """Resume what a container holds: whoever receives the container, or
+        loops over it, can run each item."""
+        if (value, scope, "items of " + mode) in self.consumed:
+            return
+        self.consumed.add((value, scope, "items of " + mode))
         if isinstance(value, ast.Name):
             binding = scope.lookup(value.id)
             if binding and binding.kind == "alias" and binding.value is not None:
-                self._consume(binding.value, binding.scope, asynchronous=asynchronous)
-        elif isinstance(value, ast.GeneratorExp):
-            if self._async_generator(value) != asynchronous:
-                return
-            self._comprehension(value, scope, consumed=True)
+                self._resume_items(binding.value, binding.scope, mode)
+        elif isinstance(value, ast.Starred):
+            self._resume_items(value.value, scope, mode)
+        elif isinstance(value, ast.IfExp):
+            self._resume_items(value.body, scope, mode)
+            self._resume_items(value.orelse, scope, mode)
+        elif isinstance(value, (ast.List, ast.Tuple, ast.Set)):
+            for item in value.elts:
+                if isinstance(item, ast.Starred):
+                    self._resume_items(item.value, scope, mode)
+                else:
+                    self._resume(item, scope, mode)
+        elif isinstance(value, ast.Dict):
+            if mode == "consumer":
+                for item in value.values:
+                    self._resume(item, scope, mode)
+            else:
+                for key, item in zip(value.keys, value.values, strict=True):
+                    if key is None:
+                        self._resume_items(item, scope, mode)
+                    else:
+                        self._resume(key, scope, mode)
+        elif isinstance(value, _COMPREHENSIONS):
+            held = (
+                (value.value if mode == "consumer" else value.key)
+                if isinstance(value, ast.DictComp)
+                else value.elt
+            )
+            self._resume(held, self.scopes[value], mode)
 
     def _comprehension(
         self, node: _Comprehension, scope: _Scope, *, consumed: bool
@@ -982,6 +1226,16 @@ class _Execution:
                 node, scope, consumed=not isinstance(node, ast.GeneratorExp)
             )
             return
+        if isinstance(node, ast.Call):
+            for argument in node.args + [keyword.value for keyword in node.keywords]:
+                self._resume(argument, scope, "consumer")
+        elif isinstance(node, ast.withitem):
+            self._resume(node.context_expr, scope, "context")
+        elif isinstance(node, ast.Return) and node.value is not None:
+            # The caller of a helper that returns a coroutine can await it.
+            self._resume(node.value, scope, "consumer")
+            for mode in sorted(self.handed):
+                self._resume(node.value, scope, mode)
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
             name = node.func.id
             entries = self.module_bindings.bindings.get(name, [])
@@ -1005,6 +1259,34 @@ class _Execution:
                 and (position == "first" or len(node.args) == 1)
             ):
                 self._consume(node.args[0], scope)
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            receiver = self._method_receiver(node.func.value, scope)
+            method = node.func.attr
+            if (
+                not node.keywords
+                and node.args
+                and not any(isinstance(arg, ast.Starred) for arg in node.args)
+                and (
+                    (
+                        receiver in ("str", "bytes")
+                        and method == "join"
+                        and len(node.args) == 1
+                    )
+                    or (
+                        receiver in ("list", "bytearray")
+                        and method == "extend"
+                        and len(node.args) == 1
+                    )
+                    or (
+                        receiver == "dict"
+                        and method == "update"
+                        and len(node.args) == 1
+                    )
+                    or (receiver == "set" and method == "update")
+                )
+            ):
+                for argument in node.args:
+                    self._consume(argument, scope)
         elif isinstance(node, ast.Assign) and any(
             isinstance(target, (ast.Tuple, ast.List)) for target in node.targets
         ):
@@ -1013,6 +1295,8 @@ class _Execution:
             self._consume(node.iter, scope, asynchronous=isinstance(node, ast.AsyncFor))
         elif isinstance(node, (ast.Starred, ast.YieldFrom)):
             self._consume(node.value, scope)
+        elif isinstance(node, ast.Await):
+            self._resume(node.value, scope, "await")
         for child in ast.iter_child_nodes(node):
             self._walk(child, scope)
 
@@ -1051,13 +1335,14 @@ def _read(
     symbols: Dict[str, Tuple[str, Optional[str]]],
     consumers: Dict[str, str],
     bindings: _BindingIndex,
+    handed: FrozenSet[str] = frozenset(),
 ) -> _Body:
     """What *func*'s body asserts, the handlers in it that swallow, and the
     calls it makes in its own scope, including nested blocks; a nested
     function contributes assertions only when called as a helper."""
     real, tautology, swallowed = 0, [], []
-    calls: List[ast.Call] = []
-    execution = _Execution(func, consumers, bindings)
+    calls: List[Tuple[ast.Call, Set[str]]] = []
+    execution = _Execution(func, consumers, bindings, handed)
     nodes = execution.active
     # A call through a comprehension's own name cannot reach a helper of
     # this scope, but an assertion method called through it still asserts.
@@ -1065,7 +1350,7 @@ def _read(
     entered = {node.context_expr for node in nodes if isinstance(node, ast.withitem)}
     for node in nodes:
         if isinstance(node, ast.Assert):
-            if _is_tautology(node.test):
+            if _is_tautology(node.test, nodes[node], bindings):
                 tautology.append(node.lineno)
             else:
                 real += 1
@@ -1079,14 +1364,16 @@ def _read(
                     ):
                         continue
                 expression = _unittest_expression(node)
-                if expression is not None and _is_tautology(expression):
+                if expression is not None and _is_tautology(
+                    expression, nodes[node], bindings
+                ):
                     tautology.append(node.lineno)
                 else:
                     real += 1
             elif _is_expectation(node, symbols, entered=node in entered):
                 real += 1
             elif node not in shadowed:
-                calls.append(node)
+                calls.append((node, execution.resumed.get(node, set())))
         elif isinstance(node, ast.ExceptHandler) and _swallows(node):
             swallowed.append(node.lineno)
     return _Body(real, tautology, swallowed, calls)
@@ -1147,7 +1434,7 @@ class _Judge:
 
     def helpers_assert(
         self,
-        calls: List[ast.Call],
+        calls: List[Tuple[ast.Call, Set[str]]],
         module: _Module,
         cls: Optional[str],
         caller: _Function,
@@ -1163,7 +1450,7 @@ class _Judge:
         tautologies: Set[Tuple[str, int]] = set()
         if level > self.depth:
             return real, tautologies
-        for call in calls:
+        for call, resumed in calls:
             target = self.callee(call, module, cls, caller)
             if target is None or target in seen:
                 continue
@@ -1171,11 +1458,36 @@ class _Judge:
             found = helper_module.lookup(target[1])
             if found is None:
                 continue
+            generator = any(
+                isinstance(node, (ast.Yield, ast.YieldFrom))
+                for node in source_tree.scope_nodes(found[0])
+            )
+            mode = None
+            if isinstance(found[0], ast.AsyncFunctionDef):
+                mode = "async" if generator else "await"
+            elif generator:
+                mode = "sync"
+            if mode is not None and mode not in resumed:
+                allowed = {"context"} if generator else {"consumer", "context"}
+                if not allowed.intersection(resumed):
+                    continue
+            # A generator's own iteration ends in its body; any other helper
+            # returns a value its caller goes on to iterate.
+            handed: Set[str] = set()
+            if mode is None:
+                handed = {given for given in resumed if given.endswith("sync")}
+            elif mode == "await":
+                handed = {
+                    given[len(_AWAITED) :]
+                    for given in resumed
+                    if given.startswith(_AWAITED)
+                }
             body = _read(
                 found[0],
                 helper_module.symbols(found[0]),
                 self.consumers,
                 helper_module.binding_index,
+                frozenset(handed),
             )
             tautologies.update((target[0], line) for line in body.tautology)
             deeper_real, deeper = self.helpers_assert(

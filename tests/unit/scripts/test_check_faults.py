@@ -71,6 +71,23 @@ def test_mutable_marked_config_fails(repo):
     assert "not provably immutable" in cs.errors[0], cs.errors
 
 
+def test_rebound_frozen_alias_names_the_rebinding_line(repo):
+    _write(
+        repo,
+        "config/practices.json",
+        json.dumps({"tokens": {"config_marker": "practice: frozen-config"}}),
+    )
+    _write(
+        repo,
+        "src/pkg/mod.py",
+        "from attrs import frozen as seal\ndef seal(cls): return cls\n"
+        "# practice: frozen-config\n@seal\nclass Settings: pass\n",
+    )
+    cs.check_K()
+    assert len(cs.errors) == 1, cs.errors
+    assert "name 'seal' is rebound at line 2" in cs.errors[0], cs.errors
+
+
 def test_tensor_without_shape_warns(repo):
     _write(
         repo,
@@ -88,11 +105,63 @@ def test_tensor_without_shape_warns(repo):
     assert "parameter 'x' is a naked Tensor" in cs.warnings[0], cs.warnings
 
 
-def test_copied_agent_rules_fail(repo):
-    _write(repo, "AGENT.md", "# Rules\n")
-    _write(repo, "CLAUDE.md", "# Copied rules\n")
+def _agent_pair(root, claude_bytes):
+    """A directory with AGENTS.md and a regular CLAUDE.md of *claude_bytes*."""
+    _write(root, "AGENTS.md", "# Rules\n")
+    (root / "CLAUDE.md").write_bytes(claude_bytes)
+
+
+def test_import_line_claude_file_passes(repo):
+    _agent_pair(repo, b"@AGENTS.md\n")
     cs.check_I()
-    assert len(cs.errors) == 1 and "must be a symlink" in cs.errors[0], cs.errors
+    assert cs.errors == [], cs.errors
+
+
+@pytest.mark.parametrize(
+    "content",
+    [b"# Copied rules\n", b"@AGENTS.md\nextra text\n", b""],
+    ids=["copied rules", "import line plus extra text", "empty"],
+)
+def test_claude_file_with_other_bytes_fails(repo, content):
+    _agent_pair(repo, content)
+    cs.check_I()
+    assert len(cs.errors) == 1, cs.errors
+    assert "CLAUDE.md: must hold exactly" in cs.errors[0], cs.errors
+    assert "@AGENTS.md" in cs.errors[0] and "one newline" in cs.errors[0], cs.errors
+
+
+def test_claude_import_line_without_newline_fails(repo):
+    _agent_pair(repo, b"@AGENTS.md")
+    cs.check_I()
+    assert len(cs.errors) == 1, cs.errors
+    assert "must hold exactly" in cs.errors[0], cs.errors
+    assert "one newline" in cs.errors[0], cs.errors
+
+
+def test_claude_symlink_fails_even_when_it_resolves_to_the_import_line(repo):
+    """A link is refused for being a link: its target's bytes are not judged."""
+    _write(repo, "AGENTS.md", "# Rules\n")
+    _write(repo, "ONE.md", "@AGENTS.md\n")
+    (repo / "CLAUDE.md").symlink_to("AGENTS.md")
+    cs.check_I()
+    assert len(cs.errors) == 1, cs.errors
+    assert "CLAUDE.md: is a symlink" in cs.errors[0], cs.errors
+    assert "regular file" in cs.errors[0] and "@AGENTS.md" in cs.errors[0], cs.errors
+
+
+def test_claude_file_without_sibling_rules_file_fails(repo):
+    (repo / "CLAUDE.md").write_bytes(b"@AGENTS.md\n")
+    cs.check_I()
+    assert len(cs.errors) == 1, cs.errors
+    assert "CLAUDE.md: has no sibling AGENTS.md" in cs.errors[0], cs.errors
+
+
+def test_rules_file_without_claude_file_fails(repo):
+    _write(repo, "AGENTS.md", "# Rules\n")
+    cs.check_I()
+    assert len(cs.errors) == 1, cs.errors
+    assert "AGENTS.md: has no sibling CLAUDE.md" in cs.errors[0], cs.errors
+    assert "@AGENTS.md" in cs.errors[0], cs.errors
 
 
 def test_undeclared_template_twin_fails(repo):
@@ -143,7 +212,7 @@ def test_unreachable_policy_fails(repo):
             {"practices": [{"id": "fault", "enforced_by": ["doc:docs/policy.md"]}]}
         ),
     )
-    _write(repo, "AGENT.md", "# Rules\n")
+    _write(repo, "AGENTS.md", "# Rules\n")
     _write(repo, "docs/policy.md", "# Unreachable policy\n")
     cs.check_U()
     assert len(cs.errors) == 1 and "docs/policy.md" in cs.errors[0], cs.errors

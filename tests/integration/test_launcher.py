@@ -2,7 +2,7 @@
 title: Integration — the launcher and the search script, as real processes in a scratch repository
 kind: tests
 layer: n/a
-summary: A scratch git repository holding scripts/launch.py, scripts/long_scripts.py, the siblings they import, keel's config/project.json and keel's .gitignore runs the launcher as a real process, with a fake farm program on PATH where a farm is configured. With the shipped config and no own-hosts file a dry run prints exactly one line, `run here limited` at the configured niceness, writes nothing and runs nothing, and a real run prints the same one line, runs the command and records it as a shared-host run. An own-hosts pattern makes the host own, a recorded success within the threshold makes the script short, an argv adapter chosen in a copy of the config submits unless a variable its inside_env names is set, and a local-only script stays here. A farm that never allocates falls back to a limited run, under nice, when the host is spare, and stops with exit 12, running nothing and recording no-capacity, when it is busy or its load is unknown; a farm that refuses ends with exit 2. Neither a busy farm nor the entry the file holds while a command runs, what a killed launch leaves, replaces a measured run over the threshold, so the search script still proposes it. A farm job receives exactly the allowlisted environment plus the adapter's rendered variables, never a planted secret, and a credential reaches it only when launcher.credentials names it for that launch key; otherwise the launch is refused before anything runs. The durations file is git-ignored, whole canonical JSON with one entry per key, and records a failure with its status and an interruption as 130. A state path reached through a symlink, a state path git would list and a git that runs and fails are refused with exit 2 before anything runs. The search script is read-only and ends on each verdict: no recorded runs is exit 13 (ExitCode.NOTHING_JUDGED), a short record exit 0, an unlisted long record exit 1 with a `propose:` line, and a linked durations file exit 2. Not a writer: it writes only under pytest's tmp_path. In-process main refuses oversized load integers with CONFIG before running a command or writing a duration record, without a traceback.
+summary: A scratch git repository holding scripts/launch.py, scripts/long_scripts.py, the siblings they import, keel's config/project.json and keel's .gitignore runs the launcher as a real process, with a fake farm program on PATH where a farm is configured. With the shipped config and no own-hosts file a dry run prints exactly one line, `run here limited` at the configured niceness, writes nothing and runs nothing, and a real run prints the same one line, runs the command and records it as a shared-host run. An own-hosts pattern makes the host own, a recorded success within the threshold makes the script short, an argv adapter chosen in a copy of the config submits unless a variable its inside_env names is set, and a local-only script stays here. A farm that never allocates falls back to a limited run, under nice, when the host is spare, and stops with exit 12, running nothing and recording no-capacity, when it is busy or its load is unknown; a farm that refuses ends with exit 2. Neither a busy farm nor the entry the file holds while a command runs, what a killed launch leaves, replaces a measured run over the threshold, so the search script still proposes it. A farm job receives exactly the allowlisted environment plus the adapter's rendered variables, never a planted secret, and a credential reaches it only when launcher.credentials names it for that launch key; otherwise the launch is refused before anything runs. The durations file is git-ignored, whole canonical JSON with one entry per key, and records a failure with its status; interruptions return 130 and record interrupted with whole seconds unless the prior measurement is over the threshold and longer. Isolated SIGINT, SIGTERM, SIGKILL and timeout runs preserve a longer prior long record and keep it visible to the search script. Both farm-status keys refuse every ExitCode member through CONFIG before running or writing. A state path reached through a symlink, a state path git would list and a git that runs and fails are refused with exit 2 before anything runs. The search script is read-only and ends on each verdict: no recorded runs is exit 13 (ExitCode.NOTHING_JUDGED), a short record exit 0, an unlisted long record exit 1 with a `propose:` line, and a linked durations file exit 2. Not a writer: it writes only under pytest's tmp_path. In-process main refuses oversized load integers with CONFIG before running a command or writing a duration record, without a traceback.
 @covers scripts/launch.py
 @covers scripts/long_scripts.py
 """
@@ -483,7 +483,8 @@ def test_a_full_farm_or_a_killed_run_keeps_a_measured_long_record_for_long_scrip
         runner=killed,
         loadavg=lambda: (1e6, 1e6, 1e6),
     )
-    assert seen == [{key: long_run}], seen
+    assert len(seen) == 1
+    assert {k: v for k, v in seen[0][key].items() if k != "launch_id"} == long_run
     capsys.readouterr()
 
 
@@ -524,7 +525,7 @@ def test_each_decision_line_is_flushed_before_the_command_it_names_starts(
         loadavg=lambda: (0.0, 0.0, 0.0),
         nicer=lambda n: None,
     )
-    assert rc == ExitCode.SUCCESS, err.flushed + err.held
+    assert rc == ExitCode.OK, err.flushed + err.held
     # The farm attempt starts after the first line is out, the fallback after
     # the second, so a reader of the pipe sees each reason before the output.
     assert seen == [1, 2], (seen, err.flushed, err.held)
@@ -679,6 +680,64 @@ def test_the_durations_file_is_ignored_whole_canonical_and_records_failure_and_i
     assert _git(repo, env, "status", "--porcelain").stdout == ""
 
 
+@pytest.mark.parametrize("ending", ["SIGINT", "SIGTERM", "SIGKILL", "timeout"])
+def test_signal_or_timeout_keeps_the_complete_record(
+    tmp_path: Path, ending: str
+) -> None:
+    repo, env = _build(tmp_path)
+    command: tuple[str, ...]
+    if ending == "timeout":
+        command = ("timeout", "0.1s", "python3", "-c", "import time; time.sleep(30)")
+        status = 124
+    else:
+        command = (
+            "python3",
+            "-c",
+            "import os, signal; signal.signal(signal.SIGINT, signal.SIG_DFL); "
+            "os.kill(os.getpid(), signal.%s)" % ending,
+        )
+        status = {"SIGINT": 130, "SIGTERM": 143, "SIGKILL": 137}[ending]
+    key = " ".join(command)
+    path = repo / _LAUNCHER["durations_file"]
+    path.parent.mkdir(parents=True)
+    previous = {
+        "outcome": "succeeded",
+        "seconds": _LAUNCHER["long_after_seconds"] + 1,
+        "status": 0,
+        "where": "shared-host",
+    }
+    path.write_text(launch.durations_text({}, key, previous), encoding="utf-8")
+    before = path.read_bytes()
+    run = _launch(repo, env, command=command)
+    assert run.returncode == status
+    assert path.read_bytes() == before
+    proposed = _long(repo, env)
+    assert proposed.returncode == ExitCode.FAILED
+    assert "propose: " + json.dumps(key) in proposed.stdout
+
+
+@pytest.mark.parametrize("field", ["not_allocated_status", "farm_error_status"])
+@pytest.mark.parametrize("member", list(ExitCode))
+def test_colliding_farm_status_is_config_before_any_launch(
+    tmp_path: Path, field: str, member: ExitCode
+) -> None:
+    repo, env = _build(tmp_path)
+    manifest = _edited(_farm)
+    manifest["launcher"]["farm"]["adapters"][_argv_adapter()][field] = int(member)
+    _write_manifest(repo, manifest)
+    before = _digest(repo)
+    run = _launch(repo, env)
+    _refused(
+        run,
+        "launcher.farm.adapters.%s.%s" % (_argv_adapter(), field),
+        "is %d" % member,
+        "ExitCode.%s" % member.name,
+        code=ExitCode.CONFIG,
+    )
+    assert _digest(repo) == before
+    assert not (repo / _LAUNCHER["durations_file"]).exists()
+
+
 def test_a_symlinked_or_tracked_state_path_is_refused_before_anything_runs(tmp_path):
     repo, env = _build(tmp_path)
     marker = tmp_path / "ran"
@@ -745,6 +804,27 @@ def test_oversized_load_is_config_before_a_command_runs(
     assert "launcher.spare.max_load_per_cpu" in captured.err
     assert "Traceback" not in captured.err
     assert not (tmp_path / _LAUNCHER["durations_file"]).exists()
+
+
+def test_a_secret_argument_is_in_neither_the_output_nor_the_record(tmp_path):
+    repo, env = _build(tmp_path)
+    value = "SYNTH-" + "123456"
+    record = {"outcome": "succeeded", "seconds": 9999, "status": 0, "where": "own-host"}
+    path = repo / _LAUNCHER["durations_file"]
+    path.parent.mkdir()
+    path.write_text(json.dumps({"tool --token " + value: record}), encoding="utf-8")
+    proposed = _long(repo, env)
+    assert "tool --token <hidden>" in proposed.stdout, proposed
+    assert value not in proposed.stdout + proposed.stderr
+
+    command = ("python3", "-c", "import sys", "--token", value, "api-key=" + value)
+    run = _launch(repo, env, command=command)
+    assert run.returncode == 0, run
+    text = path.read_text(encoding="utf-8")
+    for shown in (run.stdout, run.stderr, text):
+        assert value not in shown, shown
+    key = "python3 -c import sys --token <hidden> api-key=<hidden>"
+    assert list(_durations(repo)) == [key]
 
 
 def test_a_bad_block_and_a_missing_command_are_refused(tmp_path):

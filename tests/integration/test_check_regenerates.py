@@ -87,9 +87,11 @@ def _unrestored(text, tree_targets, excused=()):
 
 
 def _tree_targets(root):
+    effects, diagnostics = cs.target_effects(str(root))
+    assert diagnostics == [], diagnostics
     return {
         target
-        for target, (labels, _reason) in cs.target_effects(str(root)).items()
+        for target, (labels, _reason) in effects.items()
         if labels and "tree" in labels
     }
 

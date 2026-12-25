@@ -596,7 +596,7 @@ def test_library_methods_are_behaviour_and_properties_are_data(
                 "scorer",
                 {"name": "regex", "params": {"pattern": "(?P<private@value>x)"}},
             ),
-            "scorer.params: <hidden: it holds an @>",
+            "scorer.params: eval scorer: regex.pattern has invalid regular expression syntax; correct regex.pattern to a valid, smaller regular expression",
         ),
     ],
     ids=[
@@ -662,3 +662,31 @@ def test_file_values_are_hidden_throughout_the_exception_chain(
             for linked in (current.__cause__, current.__context__)
             if linked is not None
         )
+
+
+@pytest.mark.parametrize("depth", [101, 1000])
+def test_dataset_depth_is_a_named_refusal(depth):
+    obj = _case()
+    obj["scorer"] = {"name": "json_fields", "params": {"fields": {"n": 0}}}
+    text = _line(obj).replace('"n":0', '"n":' + "[" * depth + "0" + "]" * depth)
+    with pytest.raises(DatasetError, match="unit.jsonl:1:.*nest"):
+        _parse(text)
+
+
+@pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
+def test_dataset_refuses_non_json_constants(constant):
+    obj = _case()
+    obj["scorer"] = {"name": "json_fields", "params": {"fields": {"n": 0}}}
+    text = _line(obj).replace('"n":0', '"n":' + constant)
+    with pytest.raises(DatasetError, match="not valid JSON"):
+        _parse(text)
+
+
+@pytest.mark.parametrize(
+    "pattern", ["a{99999999999999999999}", "(" * 1000 + "a" + ")" * 1000]
+)
+def test_dataset_regex_compile_resource_errors_are_named(pattern):
+    obj = _case()
+    obj["scorer"] = {"name": "regex", "params": {"pattern": pattern}}
+    with pytest.raises(DatasetError, match="unit.jsonl:1:.*regex.*pattern"):
+        _parse(_line(obj))

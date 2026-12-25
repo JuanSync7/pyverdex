@@ -10,7 +10,7 @@ tags: [documentation, style, rosters, citations, freshness, guide]
 summary: The canonical statement of how documentation is written in this repo — the judgment half above the gated floor. What a document is for, one claim per sentence, the discriminator between siblings (rosters and NOT lines), the citation grammar, freshness as a fact, the plain imperative over BCP 14, idempotency stated and proven, and what the gate checks versus what a reviewer must judge. The twin of python-style.md.
 id: docs-guides-doc-style
 created: 2026-09-02
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -26,7 +26,7 @@ its `- NOT` line (`check_F`), every `##`-annotated target is in `make help`
 one membership (`check_R`) — and
 `scripts/jobs/review_docs.py` proves that `updated:` is not a lie. This guide is
 itself held to that standard: `check_U` fails the build if it stops being named
-within one hop of the root `AGENT.md` (named there, or in a document named
+within one hop of the root `AGENTS.md` (named there, or in a document named
 there), because a style guide nobody is pointed at governs nothing. Everything else
 on this page is what those checks cannot decide and a reviewer, human or
 agent, holds you to. Where a rule below is gated, the gate is named; where
@@ -52,13 +52,21 @@ paragraph, and it does not do a sibling's job:
 | `kind` | Its job | Not its job |
 |---|---|---|
 | `readme` | orient: what is here, what each member is for, what it is *not* for | teach a procedure (a guide) or record a decision (an ADR) |
-| `rules` (`AGENT.md`) | the imperatives an agent follows in this directory | explain why at length (link the rule that does) |
+| `rules` (`AGENTS.md`) | the imperatives an agent follows in this directory | explain why at length (link the rule that does) |
 | `doc` | a living document whose purpose is declared by `form` | record an immutable decision (an ADR) |
 | `adr` | one decision, its context, its alternatives, at one moment — immutable once accepted | a living catalogue (supersede it; never edit the decision) |
-| `design` | a bounded-convergence record: status table, passes, decisions, corrections | ship to a generated project (keel-only design records are pruned) |
+| `design` | per-feature technical design, code contracts and campaign plans (`plan_kinds` in `config/project.json`) | a run record, or a keel-only plan placed in `docs/design/`, which `copier.yml` ships (put that plan in the `internals/` cabinet, which it excludes) |
 | `spec` / `tool` | a contract: command, purpose, when (and when NOT) to use, args, output, effects | narrative |
 
-`form` describes a document's purpose, is required on `kind: doc` and forbidden on other kinds, and takes its closed values from `FORMS` beside `KINDS` in `scripts/check_structure.py`, enforced by `check_A`.
+`form` describes a document's purpose, is required on `kind: doc` and forbidden on other kinds, and takes its closed values from `FORMS` in `scripts/check_structure.py`, enforced by `check_A`.
+
+`tests/integration/test_heading_contract_gate.py` checks root README and new
+ADR heading order against the optional `headings` tuples in
+`scripts/document_kinds_data.py` `DOCUMENT_KINDS`. Folder READMEs carry a fenced
+skeleton rendered from their kind's row; the same gate fails drift.
+Template-space K- ADRs below `adr.template_contract_from` (5) are exempt;
+project ADRs are judged from 0001. The defence-record gate owns the record,
+and check_S alone judges `What ships here`.
 
 When a document and the rule it describes disagree, the rule wins and the
 document is the thing to fix.
@@ -221,6 +229,30 @@ The judge reads the author date because cherry-pick and rebase keep it.
 `git commit --amend` without `--reset-author` also keeps the old author date;
 that is a known limit of this rule.
 
+For a generated document, keep date ownership with the freshness writer.
+Read `updated:` from the existing output in the working tree, including a
+restamp that has not been committed, and retain that line verbatim when
+rendering and when checking the output byte for byte.
+Seed a stamp from the generator's source only when the output does not exist.
+After generation changes the output, run `scripts/jobs/restamp_docs.py` before
+the freshness gate: no gate runs it for you. Generation followed by restamping and a
+byte comparison must converge without another edit.
+`scripts/assemble_fragments.py` `_render` follows this rule even when the body
+changes; `tests/integration/test_reference_fragments.py`
+`test_two_independent_entries_survive_assembly` covers a changed body followed
+by restamping and a read-only assembly check.
+
+An unchanged generated body still needs the freshness check: its stamp can be
+older than its last commit's author date, or the document can be modified in
+the working tree on a later day.
+`scripts/jobs/review_docs.py` `stale_findings` judges those cases without a
+generated-document exception, as `tests/integration/test_doc_freshness.py`
+requires.
+Reading the stamp from HEAD instead of the working-tree output would also
+undo the freshness writer's uncommitted edit.
+The writer's `resolve_today` and `target_date` use the judge's date source and
+the last commit's author date; `restamp_text` preserves a later existing stamp.
+
 A design record carries a **corrections log**: when a claim above it goes
 stale, the claim is corrected inline and the correction is logged with its
 date, so a reader can tell what was true when.
@@ -233,6 +265,8 @@ superseded`, `superseded_by`, both gated). A cross-reference in an accepted
 ADR — a link to a file that moved, a citation made ambiguous by a later
 grammar, a note that a check letter moved — may be maintained, in a one-clause
 edit that leaves the decision untouched, and that edit restamps `updated:`.
+
+`tests/integration/test_status_transition_gate.py` compares each governed document id with every ancestor status within the project root and outside the trees check_A excludes: an accepted ADR stays accepted or becomes superseded or deprecated, and a superseded or deprecated document stays in those retired states. It counts unreadable historical blobs, states why missing or shallow history or no committed governed documents is skipped, refuses zero readable past documents when governed documents were committed, and accepts only nonblank `config/project.json` `status_transitions.exempt` reasons that excuse a finding.
 
 ## 9. What is enforced, advised, and judged
 
@@ -272,3 +306,40 @@ propose one gated edit per finding, with this guide's rules retrieved from the
 corpus as its context. Each is a tier of the same
 rule: decidable, suspected, judged. None of them replaces the sentence you
 write with the reader in mind.
+
+## Defence records for designs and specifications
+
+`tests/integration/test_defence_record_gate.py` reads every `kind: design` and
+`kind: spec` document under `docs/`. Put one `## Defence record` in a document
+with one subject. A campaign plan uses `### Defence record` under each
+campaign's `##` heading. The reader is `scripts/check_structure.py`:
+`_sections(text, level=2)` keeps existing callers at level two, and
+`_pipe_table` keeps an escaped `\|` inside its cell.
+
+| Feature | Question | Answered in | Verdict | Change or cut |
+|---|---|---|---|---|
+| Feature name or requirement id | A hard question about this feature | Exact heading in this document | defended | — |
+| Another feature | What remains outside the answer? | Exact heading that describes the limit | gap | Cut: name the scope cut and its reason |
+
+Every requirement id read by `scripts/traceability.py` `read_specs` needs a
+Feature row in its own spec. Every Answered in cell names an existing heading
+in the same document. Verdict is exactly `defended` or `gap`. A gap carries
+`Change:` followed by the design change, or `Cut:` followed by the named scope
+cut. Split a partly defended answer into defended and gap rows.
+Zero design or spec documents is red unless `defence_record.no_documents`
+gives a reason in config/project.json. Set the reason to null when a document
+exists; the gate rejects stale reasons.
+The gate reports malformed requirement or criterion syntax as a DT-3 finding
+for that spec through the expiring tier and continues reading other specs.
+Only a document that predates this rule may use `defence_record.exempt` in
+config/project.json, mapping its repo-relative path to a nonempty reason.
+The gate skips DT-2 to DT-6 for that document. It rejects an entry outside
+its design/spec inventory or an entry whose document has a Defence record;
+remove either stale entry. The config loader refuses a blank reason.
+
+Findings have the form `<file>:<line>: <rule> — <fix>` and pass through
+`scripts/expiring_tier.py` under `defence-record`. The template is red on every
+finding. A generated project's recorded findings warn until
+`expiring_tier.expires`; an unrecorded finding is red immediately.
+The gate proves structure. It cannot judge whether a question is a good one
+or whether an answer holds; `make doc-review` and review hold that judgment.

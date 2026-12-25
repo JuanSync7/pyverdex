@@ -100,6 +100,27 @@ def test_a_link_becomes_a_link_edge_from_the_writing_node_to_the_doc(repo):
     assert ("guide", "docs/guide.md") in _edges(nodes["conventions"], "link")
 
 
+@pytest.mark.parametrize(
+    "link",
+    [
+        "[the\nguide](guide.md)",
+        "[guide](\nguide.md)",
+        "[guide](guide.md\n'title')",
+        "> [the\n> guide](guide.md)",
+        "- [the\n  guide](guide.md)",
+    ],
+)
+def test_a_link_wrapped_over_a_line_end_is_a_link_edge(link):
+    assert bc._raw_references("Intro\n\n" + link + "\n", "a.md") == [
+        ("link", "guide.md", ("guide.md", ""))
+    ]
+
+
+@pytest.mark.parametrize("text", ["[a\n\nb](guide.md)", "[a]`c`(guide.md)"])
+def test_text_a_reader_does_not_see_as_a_link_is_no_edge(text):
+    assert bc._raw_references(text, "a.md") == []
+
+
 def test_a_link_with_an_anchor_targets_the_section_node(repo):
     nodes = _nodes(repo)
     sec = nodes["conventions#2-taxonomy"]
@@ -168,3 +189,124 @@ def test_reference_edges_survive_the_deterministic_projection(repo):
     assert _edges(guide, "citation"), (
         "authored edges are part of what staleness compares"
     )
+
+
+@pytest.mark.parametrize("heading", ["##", "###"])
+def test_links_in_section_headings_are_references(repo, heading):
+    path = repo / "docs" / "guide.md"
+    path.write_text(
+        _fm("guide", "Guide") + heading + " [Scripts](../scripts/)\nText.\n"
+    )
+    section = next(
+        n
+        for n in _nodes(repo).values()
+        if n["kind"] == "section" and n["path"] == "docs/guide.md"
+    )
+    assert ("scripts-readme", "../scripts/") in _edges(section, "link")
+
+
+@pytest.mark.parametrize(
+    ("title", "body", "kind", "via"),
+    [
+        ("~~~ notation", "[o](other.md)", "link", "other.md"),
+        ("<details> blocks", "[o](other.md)", "link", "other.md"),
+        ("A `tick", "see `other.md`", "mention", "other.md"),
+    ],
+)
+def test_heading_markup_cannot_hide_body_references(repo, title, body, kind, via):
+    (repo / "other.md").write_text(_fm("other", "Other"))
+    (repo / "guide.md").write_text(
+        _fm("guide", "Guide") + "## " + title + "\n" + body + "\n"
+    )
+    section = next(
+        n
+        for n in _nodes(repo).values()
+        if n["kind"] == "section" and n["path"] == "guide.md"
+    )
+    assert ("other", via) in _edges(section, kind)
+
+
+def test_directory_link_to_repository_root_is_not_a_self_reference(repo):
+    (repo / "README.md").write_text(_fm("root", "Root"))
+    (repo / "docs" / "guide.md").write_text(_fm("guide", "Guide") + "[root](../)\n")
+    assert ("root", "../") in _edges(_nodes(repo)["guide"], "link")
+
+
+@pytest.mark.parametrize("directory", [False, True])
+@pytest.mark.parametrize("fragment", ["café", "caf%C3%A9"])
+def test_fragments_resolve_on_files_and_directory_readmes(repo, directory, fragment):
+    (repo / "docs" / "README.md").write_text(_fm("docs", "Docs") + "## Café\nText.\n")
+    target = "docs/" if directory else "docs/README.md"
+    link = target + "#" + fragment
+    (repo / "README.md").write_text(_fm("root", "Root") + "[section](" + link + ")\n")
+    assert ("docs#caf", link) in _edges(_nodes(repo)["root"], "link")
+
+
+@pytest.mark.parametrize("fragment", ["café", "caf%C3%A9"])
+def test_a_repeated_heading_resolves_to_its_first_section(repo, fragment):
+    body = "## Café\nFirst.\n\n## Café\nSecond.\n"
+    (repo / "docs" / "README.md").write_text(_fm("docs", "Docs") + body)
+    link = "docs/README.md#" + fragment
+    (repo / "README.md").write_text(_fm("root", "Root") + "[section](" + link + ")\n")
+    assert ("docs#caf", link) in _edges(_nodes(repo)["root"], "link")
+
+
+@pytest.mark.parametrize(
+    "prefix", ["", "# Usage\n", "#### Usage\n", "Usage\n===\n", "Usage\n---\n"]
+)
+@pytest.mark.parametrize("local", [False, True])
+def test_repeated_fragments_follow_all_renderer_headings(repo, prefix, local):
+    body = prefix + "## Usage\nFirst.\n\n## Usage\nSecond.\n\n## Usage\nThird.\n"
+    suffix = 1 if prefix else 0
+    links = [
+        ("#" if local else "docs/guide.md#") + "usage" + ("-%d" % i if i else "")
+        for i in range(suffix, suffix + 3)
+    ]
+    writer = "\n## Links\n" + "\n".join("[go](%s)" % link for link in links)
+    (repo / "docs/guide.md").write_text(
+        _fm("guide", "Guide") + body + (writer if local else "")
+    )
+    if not local:
+        (repo / "README.md").write_text(_fm("root", "Root") + writer)
+    nodes = _nodes(repo)
+    origin = nodes["guide#links" if local else "root#links"]
+    assert _edges(origin, "link") == sorted(
+        zip(["guide#usage", "guide#usage-2", "guide#usage-3"], links, strict=True)
+    )
+
+
+def test_corpus_fragment_is_a_fallback_after_renderer_fragments(repo):
+    (repo / "docs/guide.md").write_text(
+        _fm("guide", "Guide") + "## Usage\n\n## Usage\n\n## Usage\n"
+    )
+    link = "docs/guide.md#usage-3"
+    (repo / "README.md").write_text(_fm("root", "Root") + "[go](%s)\n" % link)
+    assert _edges(_nodes(repo)["root"], "link") == [("guide#usage-3", link)]
+
+
+def test_body_rule_does_not_hide_renderer_headings(repo):
+    (repo / "docs/guide.md").write_text(
+        _fm("g", "Guide") + "---\n## A & B\n---\n\n## L\n[x](#a--b)\n"
+    )
+    assert _edges(_nodes(repo)["g#l"], "link") == [("g#a-b", "#a--b")]
+
+
+def test_a_literal_suffix_does_not_replace_an_earlier_renderer_anchor(repo):
+    (repo / "docs/guide.md").write_text(
+        _fm("guide", "Guide") + "## Usage\n\n## Usage\n\n## Usage-1\n"
+    )
+    link = "docs/guide.md#usage-1"
+    (repo / "README.md").write_text(_fm("root", "Root") + "[go](%s)\n" % link)
+    assert _edges(_nodes(repo)["root"], "link") == [("guide#usage-2", link)]
+
+
+@pytest.mark.parametrize(
+    "heading", ["# Usage", "#### Usage", "Usage\n===", "Usage\n---"]
+)
+def test_renderer_heading_without_a_section_targets_the_document(repo, heading):
+    (repo / "docs/guide.md").write_text(
+        _fm("guide", "Guide") + heading + "\n\n## Usage\n"
+    )
+    link = "docs/guide.md#usage"
+    (repo / "README.md").write_text(_fm("root", "Root") + "[go](%s)\n" % link)
+    assert _edges(_nodes(repo)["root"], "link") == [("guide", link)]

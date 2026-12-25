@@ -10,7 +10,7 @@ tags: [agent, enforcer, index, corpus]
 summary: Enforces conventions and builds/maintains the accountable wiki corpus.
 id: agents-index-enforcer-readme
 created: 2026-06-17
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -28,7 +28,9 @@ It is thin: policy + prompt only. The real work lives in `scripts/`, invoked as
 **tools** (per the specs in `agents/tools/`, declared in `tools.md`); the model
 comes from `models/`. The entry point is `enforce(...)`, returning an
 `EnforceReport`. The second public symbol, `summarize_gap(node, backend=b)`, is
-the one model call per gap: the one-sentence summary the fill step writes. The eval harness (`evals/_doers.py`) drives it on a recording backend, so a replayed case judges the real prompt and parser and calls no model. It **defaults to dry-run**: `enforce()` reports the plan + gaps
+the one model call per gap: the one-sentence summary the fill step writes. A
+blank reply raises `SummaryRefused`, is never stored, and leaves the snapshot, so
+the next run asks for that gap again. The eval harness (`evals/_doers.py`) drives it on a recording backend, so a replayed case judges the real prompt and parser and calls no model. It **defaults to dry-run**: `enforce()` reports the plan + gaps
 and writes nothing; `enforce(execute=True)` runs the deterministic build/link;
 gap-fill additionally needs `fix_gaps=True` and `max_model_calls`, the approved
 count of model calls (a `ValueError` without it). Every fill goes through one
@@ -39,7 +41,11 @@ else `models.RunNotApproved`), counted under the root the saved run fills. A
 saved run also resumes only with the `execute` and `fix_gaps` it was started
 with, else `models.RunNotApproved` before any step with the snapshot kept,
 because a resume routes by the snapshot's flags but sends the levels this call
-serves; `tests/integration/test_index_enforcer_durability.py` holds all four. The fill
+serves. It also resumes only under the `root` it was started for (that root, the
+flags and the run's state are one request), else `runtimes.ResumeRefused` names
+the differing field before any step with the snapshot kept, which matters when a
+caller's own checkpointer holds one snapshot per run key whatever the root;
+`tests/integration/test_index_enforcer_durability.py` holds each case. The fill
 sends only gaps that `scripts/config_loader.py` `is_served_now` serves: the
 stricter of the corpus level and the level the gap's file states on disk now,
 read by `scripts/corpus_level.py` `stated_now`, must be in `config/project.json`
@@ -70,6 +76,15 @@ refused before decoding, fill or commit. A nonzero structure-gate status with
 no `ERROR ` lines raises the same error before build. Any nonzero status with
 at least one `ERROR ` line is read as a negative verdict, so a crash that
 prints one still reads as a tree that is not clean and stops build and fill.
-With no corpus, the owner tool returns
-`[]` and the dry run reports no owner gaps without writing.
+A missing corpus raises `ToolReportUnreadable` before the owner tool runs.
+An unreadable or malformed corpus raises the same refusal before counting.
+Node and gap counts are unknown, so no successful zero-count report is returned.
 `tests/integration/test_index_enforcer_durability.py` holds these cases.
+
+An `IncompleteReply`, including a send-policy filter, records the node id and
+file once in `EnforceReport.declined`, leaves its summary gap unfilled, and
+continues with the next gap. The checkpoint keeps these declines, so a resume
+excludes them from selection and from its remaining-call approval count. A new
+run may try them again. Visibility-refused gaps are remembered for one invocation
+and checked afresh on resume; eligible gaps are checked again before each send
+and at commit. `tests/unit/agents/test_index_enforcer_step.py` holds both cases.

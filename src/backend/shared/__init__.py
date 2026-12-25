@@ -2,13 +2,15 @@
 title: Backend shared
 layer: backend
 public_api: yes
-summary: Domain-meaningful types/models shared across backend features, including the project's identity read from the manifest; excessive JSON nesting or an unusable identity shape raises IdentityUnreadable naming the repair.
+summary: Domain-meaningful types/models shared across backend features, including the project's identity read from the manifest; more than 100 nested JSON containers or an unusable identity shape raises IdentityUnreadable naming the repair.
 """
 
 from __future__ import annotations
 
 import json
 import os
+
+from backend.util import JsonTooDeep, check_json_depth
 
 __all__ = ["display_title", "project_identity", "IdentityUnreadable"]
 
@@ -43,7 +45,7 @@ def project_identity(root: str) -> tuple[str, str]:
 
     Falls back to the root directory's own name, which is real information about
     an unnamed project, rather than to any hardcoded literal.
-    Excessive nesting, a non-object manifest or a non-string name raises
+    More than 100 nested JSON containers, a non-object manifest or a non-string name raises
     IdentityUnreadable naming the file and repair.
     """
     root = os.path.abspath(root)
@@ -51,7 +53,8 @@ def project_identity(root: str) -> tuple[str, str]:
     try:
         with open(os.path.join(root, *_MANIFEST), encoding="utf-8") as fh:
             data = json.load(fh)
-    except RecursionError as exc:
+        check_json_depth(data)
+    except (RecursionError, JsonTooDeep) as exc:
         raise IdentityUnreadable(
             "config/project.json is nested too deeply; repair the manifest"
         ) from exc

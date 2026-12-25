@@ -2,7 +2,7 @@
 title: Fake model backend
 layer: backend
 public_api: no
-summary: A deterministic, offline ModelBackend for tests and disconnected dev.
+summary: A deterministic, offline ModelBackend for tests and disconnected dev; a supplied non-text reply is refused by type name only.
 """
 
 from __future__ import annotations
@@ -31,6 +31,8 @@ class FakeModel(ModelBackend):
 
     def run(self, prompt: str, **opts) -> str:
         if self.reply is not None:
+            if not isinstance(self.reply, str):
+                raise RuntimeError("non-text reply: %s" % type(self.reply).__name__)
             return self.reply
         # Deterministic, prompt-dependent, and bounded — echoes the first line so
         # a caller can see WHAT was asked without replaying an unbounded prompt.

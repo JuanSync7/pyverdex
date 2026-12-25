@@ -10,7 +10,7 @@ tags: []
 summary: Unit tests mirror src/. Integration, e2e and smoke tests go by scenario. Nested sessions inherit a scratch directory for each test-running process.
 id: tests-readme
 created: 2026-06-17
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -53,6 +53,12 @@ a test truly needs gets a reason in `tests.isolation.exempt`, under its axis
 and node id; a blank reason stops pytest before any test runs, and an
 exemption whose test ran and reached nothing on its axis fails the run.
 
+`copy_store` assigns each listed store a directory by its sorted policy index,
+so equal basenames and sibling names cannot overwrite another store's copy.
+Repeating a copy under the same policy restores the same files at the same path.
+The guard judges a hard link at both its source and destination, including the
+source's resolved target, because a scratch alias can change the source inode.
+
 The guard is defence-in-depth, not a sandbox. It does not see a write or a
 socket by a child process, a C extension's own file or socket calls, a FIFO or
 device node, or the directory an `os.open` with a relative path and a `dir_fd`
@@ -60,6 +66,14 @@ lands in. It does not judge a name lookup, by choice: the connect that follows
 is judged. A sqlite name that starts `file:` is judged as a URI and as a file
 of that name in the working directory, so a test that opens a `file:` URI
 changes directory to `tmp_path` first. `docs/adr/keel/K-0024-what-a-test-may-reach.md` is the decision.
+
+## The live-server launcher
+
+`tests/integration/test_live_server_launcher.py` drives `tests/live_server.py`
+with a stub server to check that its child survives the launching thread and
+sees the module search and import state of `python -m uvicorn`.
+Real server shutdown and harness-death scenarios belong to
+`tests/e2e/test_server_shutdown.py`.
 
 ## Where test scratch lives
 
@@ -153,11 +167,54 @@ config/project.json `test_quality.assertions.roots` through
 truthy constant, compares one name or attribute chain with itself, or has a
 handler in its body that only passes or continues. An assertion in a helper
 counts when the test calls it by name and it lives in the same module or in a
-module under the roots the test imports. Assert the result the code returns
+module under the roots the test imports. A generator helper contributes only
+when its result is itself iterated by the test, a configured consumer, or a
+known builtin receiver's consuming method (`str.join`, `list.extend` and
+`set.update` among them),
+or entered as a `with` item. Iterating a container does not iterate generator
+objects held inside it. An unresolved consumer supplies no generator credit. A coroutine
+helper contributes when awaited or handed to a call or `with` item.
+The scanner follows these operations through local aliases and requires async
+iteration for an async generator. Assert the result the code returns
 or leaves behind. A test whose contract is only that a call does not raise,
 and whose call returns nothing, gets its node id and the reason in
 `test_quality.assertions.exempt`. `unit/test_assertion_quality.py` plants each
 fault in a temporary tree.
+
+The scanner leaves self-inequality undecided: `not (value != value)` can fail
+for NaN and remains a real check, including inside boolean expressions and
+`unittest` assertions.
+
+`integration/test_realness_gate.py` resolves a fixture's request for its own
+name in the next outer scope, including a known plugin fixture. It identifies
+cycles by definition and caches fixture signals within each test module's
+scope. A shared signal site contributes one witness path, so a diamond of
+dependencies does not multiply the output. An outer autouse fixture still
+requests a nearer override of its name. Imports in module-level compound
+statements, imports within the test, fixture or their nested helpers, and
+test-class decorators (including same-file base classes) contribute replacement
+signals.
+
+`integration/test_idempotence.py` credits a case's `@covers` docstring only
+when `scripts/pytest_markers.py` maps that definition to a collected test under
+the project's collection rule. A source-visible unconditional skip contributes
+no proof, including a direct `pytest.skip()` call in its body; dynamic skip
+conditions remain undecided.
+
+`child_read.read_child` reads an untouched child pipe through a newline or EOF
+within one monotonic deadline. The shutdown scenarios and the refactor recovery
+checkpoint use it so silence or a partial line reaches their cleanup.
+`unit/test_child_read.py` proves silence, partial output and buffered text
+wrappers. `unit/scripts/test_resource_limits.py` bounds its exception probe's
+readiness wait by both the child's status and its deadline.
+
+`source_tree.env_scan` reports a use of the imported `os` module itself as an
+unjudged handoff when it is assigned, passed or returned. It never follows the
+new alias to guess which environment operation it will perform. It accepts a
+literal `hasattr` probe only when no binding can shadow the builtin.
+A dotted import such as `import os.path` binds `os`; `import os.path as p`
+binds only `p`. The scanner does not see indirect environment access through
+`os.__dict__["environ"]`, `os.path.os` or `sys.modules["os"]`.
 
 ## A test leaves the structure gate as it found it
 
@@ -192,7 +249,8 @@ copy changes nothing.
 A test that copies scripts or test helpers into a scratch project lists the
 files it runs and copies them with `script_copy.copy_with_imports`, never with
 its own copy loop. The helper adds every project module a listed Python file
-imports, followed to its end, resolved against the importer's own directory,
+imports, including parent package initializers and their imports, followed to
+its end, resolved against the importer's own directory,
 then `scripts/`, then the repo root, so `from scripts import x` and
 `from scripts.x import y` are followed too. When a script starts importing a
 new sibling, every copy then still starts; a hand-kept list stops with
@@ -217,6 +275,31 @@ the Python helpers directly under config/project.json
 The helper walk leaves out `conftest.py`, `test_*.py` and nested modules,
 which read and write config to build fixtures.
 
+`source_tree.config_path_reads` unions possible path bindings within each
+lexical scope. Match arms and loop-carried assignments contribute bindings, and
+methods see their enclosing globals without class-variable shadowing. A direct
+read after a straight sequence of assignments ending in a known safe path is
+excluded, including one safe assignment before a later config-path assignment.
+A binding outside a plain assignment prevents this refinement: loop and context
+manager targets, unpacking, walrus, augmented assignment, imports, exception names,
+definitions, match captures, annotation-only assignments and deletion.
+Generator expressions, lambdas and nested functions retain later plain assignments
+in their enclosing scope because their reads can run later.
+The scan does not follow a global or nonlocal reassignment made in another
+function, or derive paths from for targets or walrus bindings.
+Other later reassignments and alternate safe branches
+cannot hide a direct read. An unknown final path segment never proves a read safe.
+Each name retains complete path suffix alternatives; segments from different
+alternatives never combine into a match. Config-path analysis raises
+`SourceTreeError` when expressions with more than one alternative path cost more
+than its 4096-unit ceiling in one lexical scope, repeated self-joins included. An
+expression with one alternative costs nothing, so a long literal or a file of many
+constants is read whatever its size.
+Parameter and return annotations contribute reads unless
+`from __future__ import annotations` defers them. A traversal that exceeds Python's
+recursion depth raises `SourceTreeError` naming the parsed file, an imported module's
+included.
+
 A test that runs in keel and in every generated project reads a list from the
 project's config, never keel's value of it: the ADR files from the
 config/project.json `adr` block, the credential opt-ins from
@@ -224,3 +307,56 @@ config/project.json `adr` block, the credential opt-ins from
 `tests/unit/scripts/test_child_env.py` each run their check once on keel's tree
 and once on a fixture that adds what a project adds, so an assertion that only
 keel's facts satisfy goes red in keel too.
+
+`tests/integration/test_transport_imports_gate.py` checks that importing transport
+entries and the showcase export jobs preserves `sys.path`. It scans top-level
+Python modules and packages under `src/` and `transports.available` directories;
+zero scanned directories, a missing source directory or a missing declared
+transport fails. A tree declaring no transports reports that the comparison
+is not applicable. A collision requires a nonblank reason in
+`config/project.json` `import_layers.bare_name_collisions`, keyed by the two
+paths separated by ` | `. A declaration with either path absent does not apply.
+A declaration whose paths both exist but do not collide fails as stale. This gate covers bare
+import names; `test_import_layers_gate.py` checks dependency direction.
+
+REST sibling imports and exporters load modules by file under unique names.
+The generic `tests/live_server.py` route walker imports the configured bare
+name in a separate child, matching the server configuration.
+
+`tests/integration/test_status_transition_gate.py` follows governed document ids
+across renames and compares their working statuses with every ancestor status.
+It refuses reopening retired documents and undoing accepted ADRs, including
+committed rollbacks; reasoned `status_transitions.exempt` entries excuse only
+existing findings. Unreadable historical blobs are counted; check_A judges
+unreadable current documents. Missing git, no repository, no commit, shallow
+history and no committed governed documents are stated skips. The scan stays
+within the project root and leaves out check_A's excluded trees in both versions.
+It ships unchanged, has no renderer calls and therefore stays outside
+`tests.ship_set`; `test_doc_freshness.py` judges dates instead.
+
+The document-kind gate, `tests/integration/test_document_kinds_gate.py`, judges
+kind homes and per-kind statuses from `scripts/document_kinds_data.py` through
+the `document-kind-home` expiring tier. Zero governed documents fails.
+`document_kinds.extra` adds project kinds; rebinding shipped kinds fails.
+Status transitions remain `tests/integration/test_status_transition_gate.py`'s
+contract. The binding gate needs no keel-only folder in a generated project.
+
+`tests/integration/test_spawn_flow_gate.py` applies the `spawn-flow` expiring
+tier to check_X's module-local receiver and argument-flow findings.
+`tests/unit/scripts/test_check_x.py` preserves direct parameter and splat
+refusals and covers parent-to-extra parameter edges, receiver origins and
+bounded helper/alias cycles. It also proves that REEXEC_LINE already guards
+walked shell scripts. Methods as forwarders, factories, computed names,
+cross-module calls and unresolved receivers remain unseen; the shell walk
+excludes root-level files. The integration scan refuses zero files.
+The gate ships unchanged and has no renderer calls, so it stays outside
+`tests.ship_set`. Building an environment belongs to `scripts/child_env.py`;
+these tests judge the static proof at its callers.
+
+The heading-contract gate, `tests/integration/test_heading_contract_gate.py`,
+checks root README and new ADR headings in registry order and folder README
+skeletons against the same kind rows. Fenced headings do not count, and zero
+documents held to a contract fails. `adr.template_contract_from` exempts only old K-
+template ADRs; project ADRs start at 0001. Findings use the `heading-contract`
+expiring tier. check_S retains `What ships here`; the defence-record gate
+retains record validation.

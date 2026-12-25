@@ -10,7 +10,7 @@ tags: [idempotency, writers, fixed-point, determinism, guide]
 summary: How a doer that writes into the tree is built so that running it twice changes nothing the first run did not, and how that is declared and proven here — the `effect:` / `rerun:` / `rerun_proof:` header check_V gates, the recipe for reaching a fixed point, the ladder of proofs, and the honest declarations for the writers that cannot reach one. The code twin of doc-style.md §6, which governs how the claim is written down rather than how it is made true.
 id: docs-guides-idempotency
 created: 2026-09-12
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -23,7 +23,7 @@ each measured running twice and landing byte-identical — and the property was 
 habit, not a rule, which is exactly what a generated project cannot inherit.
 This guide is the rule, and `scripts/check_structure.py` `check_V` is its floor.
 
-`scripts/AGENT.md` has always said a script must be "safe to run twice". This
+`scripts/AGENTS.md` has always said a script must be "safe to run twice". This
 says what that means, how to get it, and how you show it.
 
 ## 1. Three properties, and the one `rerun:` names
@@ -94,8 +94,14 @@ refused with the id spelling to write.
 exists, its values are in the closed sets, and its proof resolves. It does not
 read the proof. The detector is exact — it resolves the base of every call, so
 `text.replace(...)` is not `os.replace(...)` — but it is exact by
-under-reporting: a write behind `subprocess`, or through an aliased import, is
-invisible to it. A module that declares `effect: writes` with no write the check
+under-reporting: a write behind `subprocess`, or through an aliased import of
+another API, is invisible to it. Calls to the writer names exported by
+`scripts/atomic_write.py` `__all__` count as visible writes after an unaliased
+`from scripts.atomic_write import NAME`, `from atomic_write import NAME`,
+`import scripts.atomic_write`, `import atomic_write` or
+`from scripts import atomic_write`. An alias or wildcard import of that writer
+API is a cannot-judge error; the detector does not follow assignments or call
+flow. A module that declares `effect: writes` with no write the check
 can see gets a WARN that reads *unverified*, never a silent pass and never an
 error, because the honest declaration must not be the one that fails the build.
 
@@ -151,10 +157,11 @@ Seven rules, in the order they usually go wrong:
    timestamp in a generated artifact makes byte-identity impossible by
    construction. Where a date genuinely belongs in the output, take it as a flag
    with a default (`review_docs.py --today`) so a test can pin it.
-6. **Replace atomically where a partial file would be read.** Write a temporary
-   file and `os.replace` it, as `runtimes/_checkpoint.py` does; `os.replace` is
-   atomic on POSIX, so a reader sees the old bytes or the new ones and never
-   half of each.
+6. **Replace atomically where a partial file would be read.** Write it through
+   `scripts/atomic_write.py`, as `runtimes/_checkpoint.py` does; its
+   `os.replace` is atomic on POSIX, so a reader sees the old bytes or the new
+   ones and never half of each. A temporary name of your own, such as
+   `<path>.tmp`, is one that two runs share.
 7. **Put the output somewhere git has an opinion about** — tracked, or ignored.
    A default output path that is neither leaves a clean checkout dirty the first
    time anyone runs the doer, and a dirty tree is not cosmetic here: `make new`
@@ -170,11 +177,12 @@ second run, like the first, must leave every byte where it was, and
 `git --no-optional-locks status`, `ls-files`, `log` and `rev-parse` leave it
 alone. `review_docs.modified_paths` is the shared reader for "which files differ
 from `HEAD`": it runs `git status --porcelain --ignore-submodules=all`, and
-`restamp_docs` reads its worklist through it. Every git call in both jobs is
-built by `review_docs.git_argv`, which adds `--no-optional-locks` and switches
-off what a repository's config could run: fsmonitor, the `showSignature`
-verifier and every configured filter driver. A run that executes a command
-named in the judged tree's config is not read-only, whatever bytes it leaves.
+`restamp_docs` reads its worklist through it. The calls that read the status,
+the listing and the log are built by `git_tree.read_only_argv`, which adds
+`--no-optional-locks` and switches off what a repository's config could run:
+fsmonitor, the `showSignature` verifier and every configured filter driver. A
+run that executes a command named in the judged tree's config is not read-only,
+whatever bytes it leaves.
 `tests/unit/scripts/test_review_docs.py` and
 `tests/unit/scripts/test_restamp_docs.py` hold the index bytes and mtime equal
 across a run, and `test_review_docs.py` holds that no configured filter or
@@ -214,7 +222,10 @@ caller must do:
 There is a fourth shape worth naming because it looks like a failure and is not:
 a doer whose second run **refuses**. `scripts/apply_refactor.py` applies a
 proposal by unique search/replace, so once the edit lands the anchor is gone and
-a second identical apply raises before writing anything. The tree is unchanged,
+a second identical apply raises before writing anything. When the replacement
+holds its own anchor, as an insertion does, the anchor is still there; the doer
+then undoes the edits in memory and does them again, and refuses when that gives
+back the file it read. The tree is unchanged,
 so the declaration is `fixed-point` — re-running is safe because the refusal is
 loud, not because the edit is repeatable. A doer that instead found *some other*
 occurrence and edited it would be the real failure, and it would be silent.
@@ -235,9 +246,10 @@ named after the property:
   every stamp already on that day, so it writes nothing.
 - **Update.** `copier update --trust` against the template revision a project is
   already on leaves the working tree clean, on the same day or a later one. The
-  answer-retirement `_migrations` are `rm -rf` and `rm -f` commands, which are
-  no-ops on an absent path by construction — a migration that was not is the
-  thing to catch in review. The last migration is `restamp_docs.py`, which
+  answer-retirement `_migrations` are `keep_edited_retired.py --prune` runs, which
+  are no-ops on an absent path, and on a second run on a path whose owned files
+  the first removed, by construction — a migration that was not is the thing
+  to catch in review. The last migration is `restamp_docs.py`, which
   only moves a stamp on a document that differs from `HEAD`, so a no-op update
   gives it nothing to do. The one before it,
   `scripts/jobs/resolve_stamp_conflicts.py`, reads its worklist from the

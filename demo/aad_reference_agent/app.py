@@ -8,6 +8,7 @@ summary: Minimal runnable service that implements AgentSurface and is AAD-discov
 from __future__ import annotations
 
 import argparse
+import html
 import os
 import sys
 
@@ -58,13 +59,15 @@ class EchoSurface(AgentSurface):
         )
 
     def ask(self, question: str) -> AgentReply:
-        """Answer one question. Replace this body with your real logic."""
+        """Answer one question; the agent must escape text in AgentReply.html."""
         answer = (
             "You asked: %s\n\n(This is the reference agent — replace "
             "`ask` with real logic.)" % question
         )
         return AgentReply(
-            answer=answer, meta="turns: 1 · reference", html="<p>%s</p>" % answer
+            answer=answer,
+            meta="turns: 1 · reference",
+            html="<p>%s</p>" % html.escape(answer),
         )
 
     def health(self) -> dict:

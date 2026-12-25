@@ -19,6 +19,8 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure as cs  # noqa: E402
 import config_loader  # noqa: E402
+import preflight  # noqa: E402
+from exit_codes import ExitCode  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
@@ -562,8 +564,49 @@ def test_preflight_passes_when_every_required_install_exists(project, frontend):
     assert result.stdout == result.stderr == ""
 
 
+def test_browsers_only_judges_the_named_apps_browser_and_nothing_else(project, capsys):
+    """scripts/doctor.py asks for one app at a time, so a missing scanner must
+    not answer for a browser, and a missing browser is still refused."""
+    root, _cfg, record, _bindir, browser = project
+    record.unlink()
+    args = ["--browsers", "src/frontend/one/"]
+    assert preflight.main(args, root=str(root)) == ExitCode.OK
+    assert capsys.readouterr().err == ""
+    browser.unlink()
+    assert preflight.main(args, root=str(root)) == ExitCode.USAGE
+    assert "make fe-browsers" in capsys.readouterr().err
+
+
 def test_verify_checks_installs_first():
     rules = cs.make_target_rules((_ROOT / "Makefile").read_text())
     verify = next(rule for rule in rules if rule.target == "verify")
     assert verify.recursions[0] == "preflight", verify.recursions
-    assert cs.target_effects(str(_ROOT))["preflight"] == (("local",), None)
+    assert cs.target_effects(str(_ROOT))[0]["preflight"] == (("local",), None)
+
+
+@pytest.mark.parametrize(
+    "depth", [config_loader.JSON_MAX_DEPTH, config_loader.JSON_MAX_DEPTH + 1, 10000]
+)
+def test_browser_metadata_depth_boundary(tmp_path, capsys, depth):
+    metadata = tmp_path / "node_modules" / "@playwright" / "test" / "package.json"
+    metadata.parent.mkdir(parents=True)
+    metadata.write_text(
+        '{"version": "test-version", "pad":'
+        + "[" * (depth - 1)
+        + "0"
+        + "]" * (depth - 1)
+        + "}",
+        encoding="utf-8",
+    )
+    assert (
+        preflight._probe_refused(str(tmp_path), "frontend", "Error: failed", 240)
+        == ExitCode.USAGE
+    )
+    error = capsys.readouterr().err
+    assert "Error: failed" in error
+    assert "update the probe in scripts/preflight.py" in error
+    if depth > config_loader.JSON_MAX_DEPTH:
+        assert "installed Playwright version is unreadable" in error
+        assert "test-version" not in error
+    else:
+        assert "installed Playwright version test-version" in error

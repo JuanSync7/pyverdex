@@ -41,9 +41,9 @@ def list_runtimes() -> list:
 def get_runtime(name: str | None = None, **kwargs) -> Runtime:
     """Return a runtime engine by name (defaults to DEFAULT_RUNTIME).
 
-    Raises KeyError for an unknown name; selecting an engine whose optional
-    dependency is absent raises ImportError from its lazy loader (e.g.
-    ``get_runtime("langgraph")`` without LangGraph installed).
+    Raises KeyError for an unknown name. Selecting the optional engine returns
+    its adapter without importing the dependency; an absent dependency raises
+    ImportError when the adapter's run() imports it.
     """
     key = name or DEFAULT_RUNTIME
     if key not in _REGISTRY:

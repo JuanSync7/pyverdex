@@ -82,6 +82,11 @@ dev = [
   # and are named here because the check imports them itself.
   "packaging",
   "tomli; python_version < '3.11'",
+  # scripts/jobs/keep_edited_retired.py renders a template's twin with jinja2 to
+  # judge a retired file, and its tests run in every project; named here because
+  # otherwise only the `template` extra's copier brings it, which a generated
+  # project does not install (tests/integration/test_gate_scope.py).
+  "jinja2>=3.1",
   "pyverdex[transport]",
 ]
 # The REST transport's runtime packages (api/rest_fastapi). A deployment that
@@ -106,7 +111,9 @@ grpc = [
 # Optional agent-runtime engines. The default 'inprocess' runtime is pure
 # stdlib (no install); install an engine only if you select it by name, e.g.
 # get_runtime("langgraph"). Keeps the default install dependency-free.
-langgraph = ["langgraph>=0.2"]
+# 0.2.54 is the first release that compiles a graph entered past its first step,
+# which every resume needs; CI runs the runtime tests on it.
+langgraph = ["langgraph>=0.2.54"]
 # Optional project generator. Keel's repo root is a `copier` template; install this
 # only to generate or refresh a downstream project (`make new` / `copier copy` /
 # `copier update`). The default install + CI/pre-commit stay dependency-free.

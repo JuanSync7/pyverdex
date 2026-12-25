@@ -26,6 +26,7 @@ from child_env import ChildEnvError
 from exit_codes import ExitCode, finish, report
 from launch import (  # the one reader of the config and a record
     LauncherConfigError,
+    hidden_key,
     load_launcher_config,
     recorded_seconds,
 )
@@ -141,7 +142,7 @@ def main(argv=None):
         # argparse ends the process itself: status 0 after --help, and a usage
         # error it has already written to stderr otherwise.
         if not exc.code:
-            return ExitCode.SUCCESS
+            return ExitCode.OK
         return _refuse(
             "argparse refused the arguments above", "call it as `long_scripts.py`"
         )
@@ -191,9 +192,10 @@ def main(argv=None):
     try:
         with open(os.path.join(root, cfg.durations_file), encoding="utf-8") as fh:
             durations = json.load(fh)
+            config_loader.check_json_depth(durations)
     except FileNotFoundError:  # noqa: DROP001 -- an absent durations file is no runs recorded yet
         durations = {}
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         return _refuse(
             "the durations file %s is unreadable or not JSON (%s)"
             % (cfg.durations_file, exc.__class__.__name__),
@@ -206,7 +208,7 @@ def main(argv=None):
         )
     found = judge(cfg, durations)
     for key, reason in found.unjudged:
-        sys.stdout.write("unjudged: %s (%s)\n" % (json.dumps(key), reason))
+        sys.stdout.write("unjudged: %s (%s)\n" % (json.dumps(hidden_key(key)), reason))
     if found.verdict == "nothing-judged":
         return report(
             ExitCode.NOTHING_JUDGED,
@@ -219,11 +221,11 @@ def main(argv=None):
             "propose: %s ran %d s on its last recorded run (outcome %s), over "
             "launcher.long_after_seconds (%d); add it to config/project.json "
             "launcher.long_scripts\n"
-            % (json.dumps(key), seconds, outcome, cfg.long_after_seconds)
+            % (json.dumps(hidden_key(key)), seconds, outcome, cfg.long_after_seconds)
         )
     if found.verdict == "proposals":
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "long_scripts: %d script(s) over the threshold are not listed"
             % len(found.proposals),
             cfg.durations_file,
@@ -234,7 +236,7 @@ def main(argv=None):
         "judged %d recorded run(s); none over %d s is unlisted\n"
         % (found.judged, cfg.long_after_seconds)
     )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

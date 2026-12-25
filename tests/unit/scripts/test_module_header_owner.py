@@ -297,12 +297,27 @@ def test_a_directory_for_the_owner_file_is_one_error(tree):
     assert len(cs.errors) == 1 and _KEY in cs.errors[0] and _REL in cs.errors[0]
 
 
-def test_a_refused_manifest_is_not_reported_a_second_time(tree):
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("{not json", "cannot be read as JSON"),
+        (
+            '{\n<<<<<<< current\n"module_header": {}\n=======\n'
+            '"module_header": null\n>>>>>>> incoming\n}\n',
+            "merge-conflict hunk at line 2",
+        ),
+    ],
+    ids=["not-json", "conflict-markers"],
+)
+def test_a_refused_manifest_is_not_reported_a_second_time(tree, text, expected):
     root = tree()
     # a module in the tree, so check_O's walk meets one and asks for the policy:
     # with none, check_O returns before _header_policy_for_check runs
     (root / "src" / "a.py").write_text(_writer(effect="writes"))
-    (root / "config" / "project.json").write_text("{not json")
+    (root / "config" / "project.json").write_text(text)
     cs._CONFIG_READ.clear()
     cs.check_O()
+    cs.check_V()
     assert len(cs.errors) == 1, cs.errors
+    assert "config/project.json" in cs.errors[0]
+    assert cs.errors[0].count(expected) == 1, cs.errors

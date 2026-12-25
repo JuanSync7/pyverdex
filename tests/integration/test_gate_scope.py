@@ -2,7 +2,7 @@
 title: Integration — the gate's scope is the whole corpus, not a hand-written subset
 kind: tests
 layer: n/a
-summary: Pass 3's contract, read off the REAL Makefile recipes, the REAL pyproject and the REAL .pre-commit-config.yaml. (1) `lint-py` and `fmt` must cover every entry of `CODE_ROOTS` — imported from scripts/check_structure.py, never re-typed here, so the three scope lists cannot drift. (2) mypy's scope must ACCOUNT for every code root: each is either inside `[tool.mypy] files` or a declared, reasoned entry in config/practices.json rulesets.mypy.ratchet — a root may not simply be unmentioned. (3) ruff must actually be clean over that scope. (4) The static FE gates (lint-fe, typecheck-fe) SKIP when npm is absent; the frontend suites and `fe-browsers` exit 2 naming the target, the app and `make fe-install` when npm is absent or any app lacks node_modules, checked for every app before any suite runs, and every FE target is silent and green on a repo with no frontend app; CI installs the packages and the journey's browser before it runs `make test-fe`, and no CI step carries on past a failure. (5) Every bare-`python3` pre-commit entry, each keel module it imports by bare name and every file of config/project.json `import_layers.order[0]` must be legal under the documented old interpreter, since pre-commit `language: system` hooks exec the ambient python3, and where the host has one, child_env builds an environment and scripts/config_loader.py resolves keel's own config there with nothing on stderr. (6) The tools whose output IS the gate's verdict — ruff, mypy, and pre-commit, which builds the secret scanner — must be pinned exactly in the `dev` extra, and pre-commit must run the SAME ruff, or the same tree gets different verdicts in different places; its secret-scanner block names the repository and rev config/project.json `secrets.scanner` pins, runs the commit scan (the staged diff, or every commit when nothing is staged) on commit and holds the manual hook `make secrets-install` runs, `make verify` reaches `make secret-scan` and never the install, and CI installs the scanner, then scans, before the suite, with no step carrying on past a failure. (7) Every frontend app the Makefile's FE_APPS glob finds wires a unit runner and a browser journey that `make verify` reaches and `make test` does not: each npm script the test-fe and fe-browsers recipes run is defined, the unit config refuses zero tests and a focused test and never collects the journeys, the journey config refuses a focused test, both suites hold at least one file, the journey config reads every config/project.json `layers.frontend.journey` key and spells no port, and the browser runner is pinned to one exact version every app and lockfile agree on. (8) An AST scan rejects raw pytest.importorskip calls, including import and assignment aliases, unless their module is deliberately optional; strings and comments are data, and unparseable modules fail with their filename. Imports nothing optional: this pin must never itself skip.
+summary: Pass 3's contract, read off the REAL Makefile recipes, the REAL pyproject and the REAL .pre-commit-config.yaml. (1) `lint-py` and `fmt` must cover every entry of `CODE_ROOTS` — imported from scripts/check_structure.py, never re-typed here, so the three scope lists cannot drift. (2) mypy's scope must ACCOUNT for every code root: each is either inside `[tool.mypy] files` or a declared, reasoned entry in config/practices.json rulesets.mypy.ratchet — a root may not simply be unmentioned. (3) ruff must actually be clean over that scope. (4) The static FE gates (lint-fe, typecheck-fe) SKIP when npm is absent; the frontend suites and `fe-browsers` exit 2 naming the target, the app and `make fe-install` when npm is absent or any app lacks node_modules, checked for every app before any suite runs, and every FE target is silent and green on a repo with no frontend app; CI installs the packages and the journey's browser before it runs `make test-fe`, and no CI step carries on past a failure. (5) Every bare-`python3` pre-commit entry, each keel module it imports by bare name and every file of config/project.json `import_layers.order[0]` must be legal under the documented old interpreter, since pre-commit `language: system` hooks exec the ambient python3, and where the host has one, child_env builds an environment and scripts/config_loader.py resolves keel's own config there with nothing on stderr. No code root names an ast node 3.8 folded into Constant, and the structure gate prints no DeprecationWarning on any Python from 3.12 the host has. (6) The tools whose output IS the gate's verdict — ruff, mypy, and pre-commit, which builds the secret scanner — must be pinned exactly in the `dev` extra, and pre-commit must run the SAME ruff, or the same tree gets different verdicts in different places; its secret-scanner block names the repository and rev config/project.json `secrets.scanner` pins, runs the commit scan (the staged diff, or every commit when nothing is staged) on commit and holds the manual hook `make secrets-install` runs, `make verify` reaches `make secret-scan` and never the install, and CI installs the scanner, then scans, before the suite, with no step carrying on past a failure. (7) Every frontend app the Makefile's FE_APPS glob finds wires a unit runner and a browser journey that `make verify` reaches and `make test` does not: each npm script the test-fe and fe-browsers recipes run is defined, the unit config refuses zero tests and a focused test and never collects the journeys, the journey config refuses a focused test, both suites hold at least one file, the journey config reads every config/project.json `layers.frontend.journey` key and spells no port, and the browser runner is pinned to one exact version every app and lockfile agree on. (8) An AST scan rejects raw pytest.importorskip calls, including import and assignment aliases, unless their module is deliberately optional; strings and comments are data, and unparseable modules fail with their filename. (9) Every third-party package a code root imports is one an install of `.[dev]` brings, itself or through what it requires, unless tests/optional_deps.py declares it optional or routed by its caller; keel's own runs also install `template`, so they cannot see the gap by failing. Imports nothing optional: this pin must never itself skip. (9) Discovered argparse scripts under scripts/, api/ and mcp/ expose no module header key in --help; zero scripts fails. Interpreter-floor reports follow the Makefile include closure and refuse an unreadable or unresolved include.
 """
 
 import ast
@@ -13,9 +13,11 @@ import shlex
 import shutil
 import subprocess
 import sys
+from importlib import metadata
 from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
 
 import ci_adapters
 import makefile_copy
@@ -25,6 +27,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure as cs  # noqa: E402
+import check_venv  # noqa: E402
 import child_env  # noqa: E402
 import config_loader  # noqa: E402
 
@@ -145,10 +148,10 @@ def _practices():
 
 def _mypy_files():
     """`[tool.mypy] files` read off the real pyproject with check_structure's own
-    TOML scanner — the same reader check_M trusts, so the two agree by construction."""
+    TOML parser — the same reader check_M trusts, so the two agree by construction."""
     with open(str(_ROOT / "pyproject.toml"), encoding="utf-8") as fh:
         text = fh.read()
-    entries = cs._toml_targets(text).get("tool.mypy.files", [])
+    entries = cs._toml_targets(text).get(("tool", "mypy", "files"), [])
     assert entries, "pyproject.toml has no [tool.mypy] files"
     rhs = " ".join(r for (_, r, _) in entries)
     return set(re.findall(r'"([^"]+)"', rhs))
@@ -289,7 +292,7 @@ def test_fe_gate_skips_when_npm_is_absent(tmp_path, target):
         "`make %s` hard-failed with npm absent instead of skipping:\n%s"
         % (target, r.stdout + r.stderr)
     )
-    assert "npm not found" in r.stdout
+    assert "npm not found" in r.stderr
 
 
 @pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
@@ -455,11 +458,14 @@ def _fe_app_dirs(root=_ROOT):
     *root*."""
     text = (root / "Makefile").read_text("utf-8")
     m = re.search(
-        r"^FE_APPS\s*:?=\s*\$\(dir \$\(wildcard ([^)\s]+)\)\)\s*$", text, re.MULTILINE
+        r"^FE_APPS\s*:?=\s*(?P<sorted>\$\(sort )?\$\(dir \$\(wildcard "
+        r"(?P<glob>[^)\s]+)\)\)(?(sorted)\))\s*$",
+        text,
+        re.MULTILINE,
     )
     assert m, "the Makefile no longer discovers FE_APPS by a package.json glob"
     return sorted(
-        p.parent for p in source_tree.glob_outside_left_out(root, root, m.group(1))
+        p.parent for p in source_tree.glob_outside_left_out(root, root, m.group("glob"))
     )
 
 
@@ -756,16 +762,51 @@ def test_the_browser_cache_location_reaches_every_verify_goal(monkeypatch):
 # --- pre-commit entry points parse under the documented interpreter ---------
 
 
+# Runs a script with the project's venv, or refuses naming how to build one.
+_PROJECT_PYTHON = "scripts/project_python.py"
+
+
+def _python3_hook_commands(text):
+    """The words of each `entry: python3 <script> [args]` line of *text*, from
+    `python3` on."""
+    key = "entry:"
+    lines = [line.strip() for line in text.splitlines()]
+    commands = [line[len(key) :].split() for line in lines if line.startswith(key)]
+    return [words for words in commands if words[:1] == ["python3"] and words[1:]]
+
+
 def _precommit_python3_entries():
     """Every `entry: python3 <script>` in .pre-commit-config.yaml, derived from the
     file. Stdlib line-scanning on purpose: pyyaml is only a transitive `template`
     extra, so a yaml import would make this test SKIP in the dependency-free
     configuration it most needs to run in."""
     text = (_ROOT / ".pre-commit-config.yaml").read_text()
-    # `(\S+)` then STOP: several entries carry arguments (`... --check`), so
-    # anchoring the match to end-of-line would silently find only the argument-less
-    # one and hand the callers a vacuous green.
-    return re.findall(r"^\s*entry:\s*python3\s+(\S+)", text, re.MULTILINE)
+    out = []
+    # `rest` holds the arguments several entries carry (`... --check`).
+    for _python3, first, *rest in _python3_hook_commands(text):
+        # A script behind the launcher runs in the venv, but it reads its refusal
+        # of an old interpreter from itself, so it is held to the old syntax too.
+        out += [first] + (rest[:1] if first == _PROJECT_PYTHON else [])
+    return out
+
+
+def test_a_commit_says_what_its_hooks_do_not_check():
+    """One hook names the checks a commit skips and the command that runs them,
+    on every commit, and says so only while no hook runs them."""
+    text = (_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+    hooks = [hook.partition("\n  - repo:")[0] for hook in text.split("- id: ")[1:]]
+    said = [hook for hook in hooks if hook.split()[0] == "not-checked"]
+    assert len(said) == 1, "the hook that names what a commit skips is gone"
+    assert "types and tests are not checked" in said[0] and "`make verify`" in said[0]
+    assert "always_run: true" in said[0]
+    entries = [
+        line
+        for line in text.splitlines()
+        if line.strip().startswith(("entry:", "- id:"))
+    ]
+    assert not [line for line in entries if "mypy" in line or "pytest" in line], (
+        "a hook now runs what the message says no hook runs"
+    )
 
 
 def _too_new_syntax(path: Path) -> list[str]:
@@ -822,7 +863,8 @@ def _too_new_syntax(path: Path) -> list[str]:
 def _local_imports(path: Path) -> list[Path]:
     """Keel modules `path` imports by sibling name from scripts/ — the `import
     child_env` a script reaches through scripts/ on sys.path. An entry in scripts/
-    resolves against its own directory and scripts/; one elsewhere (api/) reaches
+    resolves against its own directory and scripts/, and `from jobs import x`
+    against the folder scripts/jobs/; one elsewhere (api/) reaches
     no scripts/ module by bare name. An entry that parses at 3.6 but imports one
     that does not still aborts the commit, so that module is part of its surface."""
     scripts = _ROOT / "scripts"
@@ -839,6 +881,7 @@ def _local_imports(path: Path) -> list[Path]:
             names = [a.name for a in node.names]
         elif isinstance(node, ast.ImportFrom) and node.level <= 1 and node.module:
             names = [node.module]
+            names += ["%s/%s" % (node.module, a.name) for a in node.names]
         search_dirs = (
             [path.parent]
             if isinstance(node, ast.ImportFrom) and node.level == 1
@@ -1021,6 +1064,98 @@ def test_precommit_python3_entries_actually_execute_on_an_old_interpreter():
     assert r.stderr == expected, r.stderr
 
 
+# --- the newest interpreters: no hook buries its findings in warnings --------
+
+# The literal nodes 3.8 folded into ast.Constant. Naming one as an attribute of
+# `ast`, and reading the `.s`/`.n` alias it left behind, prints a
+# DeprecationWarning on 3.12 and 3.13, and 3.14 removed both.
+_FOLDED_NODES = frozenset(["Str", "Num", "Bytes", "NameConstant", "Ellipsis"])
+_FOLDED_ALIASES = frozenset(["s", "n"])
+
+
+def _folded_ast_uses(text, filename):
+    """The lines of *text* that name a folded node through `ast` or read its
+    alias with `getattr`. A plain `node.s` behind a class-name test is the
+    sanctioned 3.6 spelling and is judged by the run below, not here."""
+    lines = set()
+    for node in ast.walk(ast.parse(text, filename)):
+        if isinstance(node, ast.Attribute):
+            on_ast = isinstance(node.value, ast.Name) and node.value.id == "ast"
+            if on_ast and node.attr in _FOLDED_NODES:
+                lines.add(node.lineno)
+        elif isinstance(node, ast.ImportFrom) and node.module == "ast":
+            if _FOLDED_NODES & {alias.name for alias in node.names}:
+                lines.add(node.lineno)
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id in ("getattr", "hasattr")
+            and len(node.args) > 1
+            and isinstance(node.args[1], ast.Constant)
+            and node.args[1].value in _FOLDED_NODES | _FOLDED_ALIASES
+        ):
+            lines.add(node.lineno)
+    return sorted(lines)
+
+
+@pytest.mark.parametrize(
+    "text,lines",
+    [
+        ("import ast\nx = ast.Str\n", [2]),
+        ('import ast\nx = getattr(ast, "Str", ())\n', [2]),
+        ('value = getattr(elt, "s", None)\n', [1]),
+        ('hasattr(ast, "Num")\n', [1]),
+        ("from ast import NameConstant\n", [1]),
+        ('if type(node).__name__ == "Str":\n    x = node.s\n', []),
+        ('x = getattr(node, "value", None)\n', []),
+    ],
+)
+def test_the_folded_ast_scan_judges_code(text, lines):
+    assert _folded_ast_uses(text, "sample.py") == lines
+
+
+def test_no_code_root_names_a_folded_ast_node():
+    paths = [
+        Path(dirpath, name)
+        for root in cs.CODE_ROOTS
+        for dirpath, _dirs, files in cs.walk(str(_ROOT / root))
+        for name in files
+        if name.endswith(".py")
+    ]
+    assert _ROOT / "scripts" / "check_structure.py" in paths, "the scan missed the gate"
+    found = [
+        "%s:%d" % (path.relative_to(_ROOT).as_posix(), line)
+        for path in paths
+        for line in _folded_ast_uses(path.read_text(encoding="utf-8-sig"), str(path))
+    ]
+    assert found == [], (
+        "these name an ast node 3.8 folded into Constant, which warns on 3.12 and "
+        "3.13 and is gone in 3.14; compare `type(node).__name__` instead: %s" % found
+    )
+
+
+def test_the_structure_gate_prints_no_deprecation_warning():
+    """Eleven warnings stood around two findings on 3.13. Run on each release
+    from 3.12 this host has; one with none has only the scan above."""
+    found = [shutil.which("python3.%d" % minor) for minor in range(12, 20)]
+    if sys.version_info >= (3, 12):
+        found.append(sys.executable)
+    newer = [path for path in found if path]
+    if not newer:
+        pytest.skip("no Python 3.12 or later on this host")
+    for python in newer:
+        r = subprocess.run(
+            [python, "-B", "-W", "always::DeprecationWarning"]
+            + ["scripts/check_structure.py"],
+            cwd=str(_ROOT),
+            capture_output=True,
+            text=True,
+            env=child_env.build_child_env(),
+        )
+        assert "check_structure" in r.stdout + r.stderr, r.stdout + r.stderr
+        assert "Warning" not in r.stderr, "%s:\n%s" % (python, r.stderr)
+
+
 # --- the interpreter floor: a target that needs the project interpreter checks it first
 
 # The Makefile target whose recipe is the floor check (scripts/check_python_version.py
@@ -1033,46 +1168,149 @@ _SHELL_SPLIT = re.compile(r"\|\||&&|;|\|")
 
 def _precommit_python3_commands():
     """Each `entry: python3 <script> [args]` in .pre-commit-config.yaml, whole:
-    the commands a `language: system` hook already runs under the old python3."""
+    the commands a `language: system` hook already runs under the old python3.
+    One run through _PROJECT_PYTHON reads as the command it launches."""
     text = (_ROOT / ".pre-commit-config.yaml").read_text()
     return [
-        " ".join(m.split())
-        for m in re.findall(r"^\s*entry:\s*(python3\s+\S.*?)\s*$", text, re.MULTILINE)
+        " ".join(words).replace("python3 %s " % _PROJECT_PYTHON, "python3 ", 1)
+        for words in _python3_hook_commands(text)
     ]
 
 
-def _imported_names(path: Path) -> list[tuple[str, bool]]:
-    """(top-level name, is relative) for every import anywhere in *path*."""
+def _catches_import_error(handler: ast.ExceptHandler) -> bool:
+    """Whether the handler names an import error, bare or in a tuple."""
+    types = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
+    return any(
+        isinstance(exc, ast.Name) and exc.id in {"ImportError", "ModuleNotFoundError"}
+        for exc in types
+    )
+
+
+def _optional_import_statement(stmt: ast.stmt) -> bool:
+    """Accept only inert fallback statements and recursively guarded imports."""
+    if isinstance(stmt, ast.Pass):
+        return True
+    if isinstance(stmt, ast.Assign):
+        return all(
+            isinstance(target, ast.Name) for target in stmt.targets
+        ) and isinstance(stmt.value, (ast.Name, ast.Constant))
+    if isinstance(stmt, ast.Return):
+        return stmt.value is None or isinstance(stmt.value, ast.Constant)
+    if isinstance(stmt, ast.Try):
+        return (
+            not stmt.orelse
+            and not stmt.finalbody
+            and bool(stmt.handlers)
+            and all(
+                isinstance(child, (ast.Import, ast.ImportFrom))
+                or _optional_import_statement(child)
+                for child in stmt.body
+            )
+            and all(
+                _catches_import_error(handler)
+                and all(_optional_import_statement(child) for child in handler.body)
+                for handler in stmt.handlers
+            )
+        )
+    return False
+
+
+def _imported_names(path: Path) -> list[tuple[str, bool, bool]]:
+    """(top-level name, is relative, is optional) for every import in *path*.
+
+    Only direct import statements in a try body are optional, and only when
+    matching handlers name ImportError or ModuleNotFoundError and contain only
+    the closed fallback grammar in _optional_import_statement. Nested tries
+    qualify independently; broad handlers do not qualify.
+    """
     tree = ast.parse(path.read_text(), str(path))
+    optional = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Try):
+            continue
+        handlers = [
+            handler for handler in node.handlers if _catches_import_error(handler)
+        ]
+        if handlers and all(
+            _optional_import_statement(stmt)
+            for handler in handlers
+            for stmt in handler.body
+        ):
+            optional.update(
+                stmt
+                for stmt in node.body
+                if isinstance(stmt, (ast.Import, ast.ImportFrom))
+            )
     out = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
-            out.extend((a.name.split(".")[0], False) for a in node.names)
+            out.extend(
+                (a.name.split(".")[0], False, node in optional) for a in node.names
+            )
         elif isinstance(node, ast.ImportFrom):
-            out.append(((node.module or "").split(".")[0], node.level > 0))
+            out.append(
+                ((node.module or "").split(".")[0], node.level > 0, node in optional)
+            )
     return out
 
 
 def _old_python_safe(path: Path, seen: set[Path] | None = None) -> bool:
     """True when *path* and every keel module it imports by bare name parse under
-    PRECOMMIT_PYTHON_FLOOR and import nothing but the standard library and each
-    other: a script the floor would only delay, never protect."""
+    PRECOMMIT_PYTHON_FLOOR and have only stdlib, local or optional imports.
+
+    _imported_names defines the closed grammar for optional imports. Local
+    modules must still parse under the floor even when their import is optional.
+    """
     seen = set() if seen is None else seen
     if path in seen:
         return True
     seen.add(path)
     if not path.is_file() or _too_new_syntax(path):
         return False
-    local = {p.stem: p for p in _local_imports(path)}
-    for name, relative in _imported_names(path):
+    siblings = _local_imports(path)
+    if not all(_old_python_safe(sibling, seen) for sibling in siblings):
+        return False
+    # `from jobs import x` names the folder, which holds the module followed above.
+    local = {p.stem for p in siblings}
+    local |= {p.parent.name for p in siblings if p.parent != _ROOT / "scripts"}
+    for name, relative, optional in _imported_names(path):
         if relative and name not in local:
             return False
-        if name in local:
-            if not _old_python_safe(local[name], seen):
-                return False
-        elif name not in sys.stdlib_module_names and name != "__future__":
+        if (
+            name not in local
+            and not optional
+            and name not in sys.stdlib_module_names
+            and name != "__future__"
+        ):
             return False
     return True
+
+
+def _hooks_needing_the_venv(text):
+    """The `entry: python3 <script>` hooks of *text* whose script imports a
+    package neither the standard library nor keel holds, and does not go on
+    without it: a bare `python3` runs them with whatever the host has."""
+    return [
+        script
+        for _python3, script, *_rest in _python3_hook_commands(text)
+        if script != _PROJECT_PYTHON and not _old_python_safe(_ROOT / script)
+    ]
+
+
+def test_a_hook_that_needs_the_venv_does_not_run_on_the_hosts_python():
+    """git runs a hook with the committing shell's PATH, and pre-commit builds
+    no environment for a `language: system` one, so a bare `python3` is the
+    host's. The two contract hooks import the project's packages there and
+    refused every commit made without the venv active."""
+    text = (_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+    needing = _hooks_needing_the_venv(text)
+    assert not needing, (
+        "these hooks need the project's packages and run on the host's python3: "
+        "%s -- start each as `python3 %s <script>`"
+        % (", ".join(needing), _PROJECT_PYTHON)
+    )
+    launched = _hooks_needing_the_venv(text.replace(_PROJECT_PYTHON + " ", ""))
+    assert launched, "the launcher runs no hook that needs it, so this judged nothing"
 
 
 @pytest.mark.parametrize(
@@ -1081,11 +1319,74 @@ def _old_python_safe(path: Path, seen: set[Path] | None = None) -> bool:
         ("value = 1\n", True),
         ("from __future__ import annotations\nvalue = 1\n", False),
         ("import unavailable_backend\nvalue = 1\n", False),
+        ("try:\n    import unavailable_backend\nexcept ImportError:\n    pass\n", True),
+        (
+            "try:\n    from unavailable_backend import value\n"
+            "except ModuleNotFoundError:\n    pass\n",
+            True,
+        ),
+        (
+            "try:\n    import unavailable_backend\n"
+            "except (ValueError, ImportError):\n    pass\n",
+            True,
+        ),
+        (
+            "try:\n    import unavailable_backend\n"
+            "except (ValueError, ModuleNotFoundError):\n    pass\n",
+            True,
+        ),
+        ("try:\n    import unavailable_backend\nexcept Exception:\n    pass\n", False),
+        ("try:\n    import unavailable_backend\nexcept:\n    pass\n", False),
+        (
+            "try:\n    import unavailable_backend\nexcept builtins.ImportError:\n    pass\n",
+            False,
+        ),
+        (
+            "try:\n    if enabled:\n        import unavailable_backend\n"
+            "except ImportError:\n    pass\n",
+            False,
+        ),
+        (
+            "try:\n    with context:\n        import unavailable_backend\n"
+            "except ImportError:\n    pass\n",
+            False,
+        ),
+        (
+            "try:\n    def load():\n        import unavailable_backend\n"
+            "except ImportError:\n    pass\n",
+            False,
+        ),
+        (
+            "try:\n    import unavailable_backend\nexcept ImportError:\n"
+            "    try:\n        import fallback_backend\n    except ImportError:\n        pass\n",
+            True,
+        ),
+        (
+            "try:\n    import unavailable_backend\nexcept ImportError:\n"
+            "    import fallback_backend\n",
+            False,
+        ),
+        (
+            "try:\n    pass\nexcept ImportError:\n    pass\n"
+            "else:\n    import unavailable_backend\n",
+            False,
+        ),
+        (
+            "try:\n    pass\nexcept ImportError:\n    pass\n"
+            "finally:\n    import unavailable_backend\n",
+            False,
+        ),
+        (
+            "try:\n    import unavailable_backend\nexcept ImportError:\n    pass\n"
+            "if (value := 1):\n    pass\n",
+            False,
+        ),
     ],
 )
 def test_old_python_safety_follows_relative_siblings(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dependency: str, *, expected: bool
 ) -> None:
+    """Follow sibling syntax and allow only directly guarded optional imports."""
     scripts = tmp_path / "scripts"
     scripts.mkdir()
     entry = scripts / "entry.py"
@@ -1093,6 +1394,115 @@ def test_old_python_safety_follows_relative_siblings(
     (scripts / "dependency.py").write_text(dependency, encoding="utf-8")
     monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
     assert _old_python_safe(entry) is expected
+
+
+@pytest.mark.parametrize(
+    "module, expected",
+    [("value = 1\n", True), ("if (value := 1):\n    pass\n", False), (None, False)],
+)
+def test_old_python_safety_follows_a_module_of_a_folder(
+    tmp_path, monkeypatch, module, expected
+):
+    """`from jobs import x` is followed into scripts/jobs/x.py; one no file
+    holds is no keel module."""
+    entry = tmp_path / "scripts" / "entry.py"
+    (tmp_path / "scripts" / "jobs").mkdir(parents=True)
+    entry.write_text("from jobs import dependency\n", encoding="utf-8")
+    if module is not None:
+        path = tmp_path / "scripts" / "jobs" / "dependency.py"
+        path.write_text(module, encoding="utf-8")
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    assert _old_python_safe(entry) is expected
+
+
+@pytest.mark.parametrize(
+    "handler",
+    ["raise", "sys.exit(1)", "raise RuntimeError('missing') from None"],
+)
+@pytest.mark.parametrize("exception", ["ImportError", "ModuleNotFoundError"])
+def test_propagating_import_handler_does_not_exempt_the_floor(
+    tmp_path, monkeypatch, handler, exception
+):
+    entry = tmp_path / "entry.py"
+    entry.write_text(
+        "import sys\ntry:\n    import unavailable_backend\n"
+        "except %s:\n    %s\n" % (exception, handler),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    assert ("unavailable_backend", False, False) in _imported_names(entry)
+    assert not _old_python_safe(entry)
+    assert _floor_exempt("python3 entry.py", set(), "python3 floor.py") is None
+
+
+@pytest.mark.parametrize(
+    "handler, expected",
+    [
+        ("pass", True),
+        ("backend = None", True),
+        ("backend = fallback", True),
+        ("return", True),
+        ("return None", True),
+        (
+            "try:\n    import fallback_backend\nexcept ImportError:\n    return None",
+            True,
+        ),
+        (
+            "try:\n    from fallback_backend import backend\n"
+            "except ModuleNotFoundError:\n    backend = None",
+            True,
+        ),
+        (
+            "try:\n    import fallback_backend\nexcept ImportError:\n"
+            "    try:\n        import last_backend\n"
+            "    except ImportError:\n        return None",
+            True,
+        ),
+        ("import fallback_backend", False),
+        ("from fallback_backend import backend", False),
+        ("handle_missing()", False),
+        ("backend = handle_missing()", False),
+        ("return handle_missing()", False),
+        ("return fallback", False),
+        ("backend.attr = None", False),
+        ("for backend in backends:\n    pass", False),
+        ("with context:\n    pass", False),
+        ("if enabled:\n    pass", False),
+        ("try:\n    import fallback_backend\nexcept ImportError:\n    raise", False),
+        ("try:\n    import fallback_backend\nexcept Exception:\n    pass", False),
+        (
+            "try:\n    handle_missing()\n    import fallback_backend\n"
+            "except ImportError:\n    pass",
+            False,
+        ),
+        (
+            "try:\n    import fallback_backend\nexcept ImportError:\n    pass\n"
+            "else:\n    handle_missing()",
+            False,
+        ),
+        (
+            "try:\n    import fallback_backend\nexcept ImportError:\n    pass\n"
+            "finally:\n    handle_missing()",
+            False,
+        ),
+    ],
+)
+def test_optional_import_handler_uses_a_closed_recursive_grammar(
+    tmp_path, monkeypatch, handler, *, expected
+):
+    entry = tmp_path / "entry.py"
+    entry.write_text(
+        "def load():\n    try:\n        import unavailable_backend\n"
+        "    except ImportError:\n"
+        + "".join("        " + line + "\n" for line in handler.splitlines()),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    assert ("unavailable_backend", False, expected) in _imported_names(entry)
+    assert _old_python_safe(entry) is expected
+    assert (
+        _floor_exempt("python3 entry.py", set(), "python3 floor.py") is not None
+    ) is expected
 
 
 def _py_commands(rule):
@@ -1119,16 +1529,31 @@ def _floor_exempt(command, precommit, floor_command):
     if command in precommit:
         return "is a pre-commit `python3` entry, held to the old interpreter"
     if len(words) > 1 and _old_python_safe(_ROOT / words[1]):
-        return "parses on the old interpreter and imports only the stdlib and keel"
+        return "parses on the old interpreter with only stdlib, safe keel or optional imports"
     return None
 
 
-def _floor_report():
+def _floor_report() -> tuple[dict[str, list[str]], dict[str, list[str]], list[str]]:
     """({target: [needy command]}, {target: reason it is floor-free}) for every
-    target of keel's Makefile, and the targets missing the floor."""
-    rules = {}
-    for rule in cs.make_target_rules((_ROOT / "Makefile").read_text()):
-        rules.setdefault(rule.target, rule)
+    target of keel's Makefile include closure, and the targets missing the floor."""
+    rules: dict[str, cs.MakeRule] = {}
+    problems: list[str] = []
+    makefiles = cs.walk_makefiles(str(_ROOT), problems.append)
+    assert makefiles, "no Makefile read -- zero targets judged"
+    assert not problems, "\n".join(problems)
+    for _relpath, text in makefiles:
+        for rule in cs.make_target_rules(text):
+            earlier = rules.get(rule.target)
+            # Make joins every rule that names one target: the prerequisites
+            # may be in the root file and the recipe in an included one.
+            rules[rule.target] = (
+                rule
+                if earlier is None
+                else rule._replace(
+                    prereqs=[*earlier.prereqs, *rule.prereqs],
+                    recipe=[*earlier.recipe, *rule.recipe],
+                )
+            )
     floor = rules[_FLOOR_TARGET]
     (floor_command,) = [c for _i, c in _py_commands(floor)]
     precommit = set(_precommit_python3_commands())
@@ -1166,6 +1591,97 @@ def _floor_report():
     return needy, safe, missing
 
 
+def test_interpreter_floor_report_reads_nested_makefile_includes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "Makefile").write_text(
+        "check-python:\n\t$(PY) floor.py\ninclude area.mk\n", encoding="utf-8"
+    )
+    (tmp_path / "area.mk").write_text("include nested.mk\n", encoding="utf-8")
+    (tmp_path / "nested.mk").write_text(
+        "unguarded:\n\t$(PY) -m pytest\nguarded: check-python\n\t$(PY) -m pytest\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    monkeypatch.setattr(sys.modules[__name__], "_precommit_python3_commands", list)
+    needy, _safe, missing = _floor_report()
+    assert set(needy) == {"guarded", "unguarded"}
+    assert missing == ["unguarded"]
+
+
+def test_interpreter_floor_report_joins_a_target_split_across_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "Makefile").write_text(
+        "check-python:\n\t$(PY) floor.py\nunit: other\nguarded: check-python\n"
+        "other:\n\t@true\ninclude area.mk\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "area.mk").write_text(
+        "unit:\n\t$(PY) -m pytest\nguarded:\n\t$(PY) -m pytest\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    monkeypatch.setattr(sys.modules[__name__], "_precommit_python3_commands", list)
+    needy, _safe, missing = _floor_report()
+    assert set(needy) == {"guarded", "unit"}
+    assert missing == ["unit"]
+
+
+@pytest.mark.parametrize("include", ["absent.mk", "$(AREA)/rules.mk"])
+def test_interpreter_floor_report_refuses_an_include_it_cannot_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, include: str
+) -> None:
+    (tmp_path / "Makefile").write_text(
+        "check-python:\n\t$(PY) floor.py\ninclude " + include + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    monkeypatch.setattr(sys.modules[__name__], "_precommit_python3_commands", list)
+    with pytest.raises(AssertionError, match=re.escape(include.rsplit("/")[0])):
+        _floor_report()
+
+
+def _help_scripts() -> list[str]:
+    paths = []
+    for dirname in ("scripts", "api", "mcp"):
+        for path in source_tree.glob_outside_left_out(
+            _ROOT, _ROOT / dirname, "**/*.py"
+        ):
+            tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
+            if any(
+                isinstance(node, ast.Import)
+                and any(alias.name == "argparse" for alias in node.names)
+                or isinstance(node, ast.ImportFrom)
+                and node.module == "argparse"
+                for node in ast.walk(tree)
+            ):
+                paths.append(str(path.relative_to(_ROOT)))
+    assert paths, "no argparse scripts discovered -- zero help commands judged"
+    return paths
+
+
+@pytest.mark.parametrize("script", _help_scripts())
+def test_script_help_contains_no_module_header_keys(script: str) -> None:
+    result = subprocess.run(
+        [sys.executable, "-B", str(_ROOT / script), "--help"],
+        cwd=str(_ROOT),
+        env=child_env.build_child_env(root=str(_ROOT)),
+        capture_output=True,
+        text=True,
+        timeout=config_loader.resolve(
+            config_loader.read(str(_ROOT)),
+            config_loader.rows(("tests", "child_timeout_seconds")),
+            config_loader.CONFIG_FILE,
+        )[("tests", "child_timeout_seconds")],
+    )
+    assert result.returncode == 0, script + ": --help failed"
+    assert "usage:" in result.stdout, script + ": --help printed no usage line"
+    assert not re.search(
+        r"\b(?:title|summary|layer|effect|rerun|rerun_proof|kind):",
+        result.stdout + result.stderr,
+    ), script + ": --help exposes module header metadata"
+
+
 def test_every_target_that_needs_the_project_interpreter_checks_it_first():
     """`make audit-project` under the default PY (a host python3 3.6) died on a
     SyntaxError in scripts/audit_project.py instead of check-python's message
@@ -1175,8 +1691,9 @@ def test_every_target_that_needs_the_project_interpreter_checks_it_first():
     prerequisite would run before the recipe's own usage checks. Derived from the
     recipes: a command is floor-free only when it runs a standard-library module,
     is a pre-commit `python3` entry (held to the old interpreter by the tests
-    above), or is a script that parses there and imports nothing outside the
-    stdlib and keel's own 3.6-safe modules."""
+    above), or is a script that parses there and imports only the stdlib, keel's
+    own 3.6-safe modules, or optional dependencies under _imported_names' closed
+    grammar. Optional local imports still require 3.6-safe module syntax."""
     needy, safe, missing = _floor_report()
     assert missing == [], (
         "these targets run the project interpreter without `%s` first: %s\n%s"
@@ -1207,10 +1724,32 @@ def _old_python3():
     return None
 
 
+def _floor_message(root, target):
+    """The generated-project new stub precedes its interpreter floor check."""
+    if target == "new" and not (root / "scripts/audit_project.py").is_file():
+        return "template checkout"
+    return "requires Python >="
+
+
+@pytest.mark.parametrize("template", [False, True])
+@pytest.mark.parametrize("target", ["new", "unit", "test", "new-test"])
+def test_floor_message_branch_choice_without_make(tmp_path, template, target):
+    if template:
+        (tmp_path / "scripts").mkdir()
+        (tmp_path / "scripts/audit_project.py").touch()
+    expected = (
+        "template checkout"
+        if target == "new" and not template
+        else "requires Python >="
+    )
+    assert _floor_message(tmp_path, target) == expected
+
+
 def test_needy_targets_fail_with_the_floor_message_on_an_old_python3(tmp_path):
     """The belt to the derivation above: on a host with an old python3, every
-    needy target, run with PY pointed at it, stops on the floor's message -- never
-    a traceback. In a scratch copy of the Makefile (with every makefile it
+    needy target, run with PY pointed at it, stops on the floor's message, except
+    new in a generated project must give its template-checkout refusal first.
+    Neither branch accepts a traceback. In a scratch copy of the Makefile (with every makefile it
     includes), pyproject.toml and scripts/, so
     nothing a recipe would do can touch this checkout. A target whose every needy
     command runs a script this checkout lacks is a keel-only doer copier left
@@ -1247,8 +1786,9 @@ def test_needy_targets_fail_with_the_floor_message_on_an_old_python3(tmp_path):
         stub = len(scripts) == len(needy[target]) and not any(
             (_ROOT / s).exists() for s in scripts
         )
-        if not stub:
-            assert "requires Python >=" in out, (target, out)
+        expected = _floor_message(_ROOT, target)
+        if expected == "template checkout" or not stub:
+            assert expected in out, (target, out)
             held.append(target)
     # Non-vacuity: the stub exception never covers the targets that motivated
     # the floor, in keel or in a generated project.
@@ -1451,6 +1991,169 @@ def test_the_silent_skip_scan_actually_reaches_the_suite():
     assert guarded, "no module guards an optional import — has the pattern moved?"
 
 
+# The README tells a generated project to install `.[dev]` and nothing else,
+# while keel's own CI installs `.[dev,template]`. A package only copier brings is
+# therefore present in every run keel makes and absent from the project it ships:
+# jinja2 was, and six shipped tests were red in a project nobody had edited.
+
+
+def _normal(name):
+    """A distribution or module name in the one spelling the two share."""
+    name = name.replace("-", "_").replace(".", "_")
+    while "__" in name:
+        name = name.replace("__", "_")
+    return name.lower()
+
+
+def _third_party_imports(root):
+    """`{(file, top-level module)}` for every import, at any depth, of a module
+    that is neither stdlib nor the project's own, under the code roots. A
+    transport's directory is left out: its packages belong to the extra
+    `transports.extras` names, which tests/unit/scripts/test_check_venv.py holds."""
+    key = ("transports", "available")
+    available = config_loader.resolve(
+        config_loader.read(str(root)),
+        config_loader.rows(key),
+        config_loader.CONFIG_FILE,
+    )[key]
+    left_out = tuple("%s/" % path for path in available.values())
+    files, own = [], set()
+    for dirpath, dirnames, filenames in cs.walk(str(root)):
+        own.update(dirnames)
+        for name in filenames:
+            if not name.endswith(".py"):
+                continue
+            own.add(name[: -len(".py")])
+            rel = Path(dirpath, name).relative_to(root).as_posix()
+            if rel.split("/")[0] in cs.CODE_ROOTS and not rel.startswith(left_out):
+                files.append(rel)
+    found = set()
+    for rel in files:
+        for node in ast.walk(source_tree.parse(root, rel)):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and not node.level:
+                names = [node.module]
+            else:
+                continue
+            heads = {name.split(".")[0] for name in names}
+            found |= {(rel, h) for h in heads - own - sys.stdlib_module_names}
+    return found
+
+
+def _brought_by(project, extras, requires_of, modules_of):
+    """The normalised module names an install of *extras* brings: every
+    requirement of the core dependencies and *extras* whatever its marker, all
+    those require in turn on this interpreter, and the modules each provides."""
+    me = _normal(project["name"])
+    declared = check_venv.declared_extras(project)
+    specs = list(project["dependencies"])
+    for extra in check_venv.reachable(project, extras):
+        specs += declared[extra]
+    todo = [Requirement(spec) for spec in specs]
+    # A distribution can be asked for with extras in one place and without in
+    # another, so each (name, extras) is followed once.
+    seen = set()
+    while todo:
+        req = todo.pop()
+        key = (_normal(req.name), frozenset(req.extras))
+        if key[0] == me or key in seen:
+            continue
+        seen.add(key)
+        todo.extend(
+            sub
+            for sub in map(Requirement, requires_of(req.name))
+            if sub.marker is None
+            or any(sub.marker.evaluate({"extra": e}) for e in ("", *req.extras))
+        )
+    names = {name for name, _extras in seen}
+    return names | {
+        _normal(module)
+        for module, owners in modules_of.items()
+        if names & {_normal(owner) for owner in owners}
+    }
+
+
+def _installed_requires(name):
+    """The requirement strings distribution *name* declares, [] when absent."""
+    try:
+        return metadata.requires(name) or []
+    except metadata.PackageNotFoundError:  # noqa: DROP001 -- a requirement whose marker excludes this interpreter is not installed
+        return []
+
+
+def test_an_install_brings_what_its_requirements_require_and_nothing_else():
+    """`template` is declared but not asked for, so what only it brings is not
+    counted, installed or not; an extra asked of a requirement is."""
+    project = {
+        "name": "demo-proj",
+        "dependencies": [],
+        "optional-dependencies": {
+            "dev": ["runner", "server[fast]", "old-toml; python_version < '3'"]
+            + ["demo-proj[web]"],
+            "web": ["Web.Kit"],
+            "template": ["generator"],
+        },
+    }
+    requires = {
+        "runner": ["yaml-lib", "never; python_version < '3'"],
+        "server": ["speedup; extra == 'fast'", "extra-only; extra == 'slow'"],
+        "generator": ["templating"],
+    }
+    modules = {"yaml": ["Yaml_Lib"], "templating": ["templating"]}
+    brought = _brought_by(
+        project, ["dev"], lambda name: requires.get(name, []), modules
+    )
+    assert brought == {"runner", "yaml_lib", "yaml", "server", "speedup"} | {
+        "old_toml",
+        "web_kit",
+    }
+
+
+def test_dev_brings_every_package_the_code_roots_import():
+    """`pip install -e ".[dev]"` is all the README asks for, so a package any
+    script, agent or test imports is one it brings, is declared optional, is a
+    module of the template a project may not hold, or is reached only by a caller
+    that skips without it."""
+    imports = _third_party_imports(_ROOT)
+    assert ("tests/integration/test_gate_scope.py", "pytest") in imports, (
+        "the import scan missed this module's own import"
+    )
+    brought = _brought_by(
+        check_venv.read_project(str(_ROOT)),
+        sorted({"dev"} | optional_deps.served_extras()),
+        _installed_requires,
+        metadata.packages_distributions(),
+    )
+    unowed = {
+        (rel, module)
+        for rel, module in imports
+        if _normal(module) not in brought
+        and module not in optional_deps.DELIBERATELY_OPTIONAL
+        and module not in optional_deps.TEMPLATE_ONLY_MODULES
+    }
+    routed = set(optional_deps.ROUTED_BY_CALLER)
+    assert not unowed - routed, (
+        "a project installed with `.[dev]` cannot import these: %s. Name the "
+        "package in the `dev` extra of pyproject.toml and pyproject.toml.jinja, "
+        "with the reason, or route the import through optional_deps"
+        % sorted(unowed - routed)
+    )
+    # A generated project holds no template-only file, so there an entry for
+    # one is not stale.
+    template = (_ROOT / "copier.yml").is_file()
+    stale = {
+        entry for entry in routed - unowed if template or (_ROOT / entry[0]).is_file()
+    }
+    assert not stale, "optional_deps.ROUTED_BY_CALLER excuses nothing: %s" % stale
+    gone = {
+        path
+        for path in optional_deps.TEMPLATE_ONLY_MODULES.values()
+        if template and not (_ROOT / path).is_file()
+    }
+    assert not gone, "optional_deps.TEMPLATE_ONLY_MODULES names no file: %s" % gone
+
+
 def test_every_required_surface_is_installed_by_a_ci_step():
     """A surface CI declares required but never installs would fail every run;
     one it installs but never declares is the silent skip again. Read off the real
@@ -1650,6 +2353,30 @@ def _precommit_repos():
     return repos
 
 
+@pytest.mark.parametrize(
+    "script",
+    [
+        "api/rest_fastapi/export_openapi.py",
+        "scripts/agent_surface/generate_aad_schema.py",
+    ],
+)
+def test_extra_backed_commit_hooks_use_the_project_interpreter(script):
+    hooks = [
+        hook
+        for repo in _precommit_repos()
+        if repo["repo"] == "local"
+        for hook in repo["hooks"]
+    ]
+    entries = [
+        hook["entry"].split() for hook in hooks if script in hook["entry"].split()
+    ]
+    assert entries, script
+    assert all(
+        entry[:3] == ["python3", "scripts/project_python.py", script]
+        for entry in entries
+    ), entries
+
+
 def _recipe(target):
     """The recipe lines of *target* in keel's Makefile, the tab stripped."""
     lines = (_ROOT / "Makefile").read_text("utf-8").splitlines()
@@ -1661,6 +2388,62 @@ def _recipe(target):
             break
         out.append(line[1:])
     return out
+
+
+def test_frontend_selection_is_sorted_before_taking_the_first_app():
+    text = (_ROOT / "Makefile").read_text(encoding="utf-8")
+    assert re.search(
+        r"^FE_APPS\s*:=\s*\$\(sort \$\(dir \$\(wildcard src/frontend/\*/package.json\)\)\)$",
+        text,
+        re.MULTILINE,
+    ), "FE_APPS must sort discovery before a target takes its first word"
+
+
+def test_rest_run_targets_read_the_same_configured_port():
+    for target in ("run-api", "run-web"):
+        recipe = "\n".join(_recipe(target))
+        assert "scripts/config_get.py transports.rest.port" in recipe, target
+        assert "|| exit" in recipe, "a refused port must stop " + target
+        assert "8000" not in recipe, target
+    assert '--port "$$port"' in "\n".join(_recipe("run-api"))
+    assert "$${API_PROXY_TARGET:-" in "\n".join(_recipe("run-web"))
+
+
+@pytest.mark.skipif(
+    not (_ROOT / "src/frontend/astro/astro.config.mjs").is_file(),
+    reason="Astro frontend was not selected",
+)
+def test_standalone_astro_proxy_fallback_matches_the_rest_default():
+    text = (_ROOT / "src/frontend/astro/astro.config.mjs").read_text()
+    fallback = re.search(r"const apiTarget = .*:(\d+)'", text)
+    assert fallback, "Astro must declare its standalone fallback"
+    row = config_loader.rows(("transports", "rest", "port"))[0]
+    assert int(fallback[1]) == row.default
+
+
+def test_new_refuses_a_generated_project_before_other_work():
+    recipe = _recipe("new")
+    assert "[ -f scripts/audit_project.py ]" in recipe[0]
+    assert "exit_fail" in recipe[0] and "scripts/exit_codes.sh" in recipe[0]
+    assert "$(call TEMPLATE_CHECKOUT_HINT,new DEST=../my-new-project)" in recipe[0]
+    text = (_ROOT / "Makefile").read_text(encoding="utf-8")
+    assert re.search(r"^new:\s*##", text, re.MULTILINE), (
+        "a prerequisite must not run ahead of the generated-project refusal"
+    )
+
+
+def test_new_test_target_is_a_tree_writer_using_the_mirror_scaffold():
+    text = (_ROOT / "Makefile").read_text(encoding="utf-8")
+    assert re.search(r"^new-test: check-python ## \[tree\]", text, re.MULTILINE)
+    assert 'scripts/new_test.py "$(SOURCE)"' in "\n".join(_recipe("new-test"))
+
+
+@pytest.mark.skipif(
+    not (_ROOT / "api" / "grpc").is_dir(), reason="gRPC transport was not selected"
+)
+def test_grpc_generation_declares_its_tree_effect():
+    text = (_ROOT / "api" / "grpc" / "Makefile").read_text(encoding="utf-8")
+    assert re.search(r"^gen: ## \[tree\]", text, re.MULTILINE)
 
 
 def test_pre_commit_runs_the_recorded_secret_scanner_and_builds_none():

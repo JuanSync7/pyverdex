@@ -86,6 +86,33 @@ def test_area_headers_name_the_groups_and_filter():
     assert "gateway" in str(exc.value) and "repo" in str(exc.value)
 
 
+def test_the_standard_targets_lead_and_each_row_is_listed_once():
+    """In the order they are run, not the makefile's; a filter that keeps none
+    of them, or a makefile that defines none, adds no empty group, and an area
+    the move emptied is dropped."""
+    lines = _LINES + [
+        "Makefile:doctor: ## [local] Judge\n",
+        "Makefile:setup: ## [tree,read] Install\n",
+    ]
+    led = mh.lead(mh.group(lines, _HEADERS, "", ""))
+    assert [g["area"] for g in led] == ["standard targets", "Makefile"]
+    assert _rows(led[:1]) == [
+        ("setup", "tree,read"),
+        ("doctor", "local"),
+        ("check", "local"),
+    ]
+    assert _rows(led[1:]) == [
+        ("fmt", "tree"),
+        ("fe-install", "tree,read"),
+        ("mystery", "?"),
+    ]
+    assert _rows(mh.lead(mh.group(lines, _HEADERS, "", "tree")))[0][0] == "setup"
+    cost = mh.group(lines + ["Makefile:pay: ## [cost] P\n"], _HEADERS, "", "cost")
+    assert mh.lead(cost) == cost
+    alone = mh.lead(mh.group(_LINES[:1], _HEADERS, "", ""))
+    assert [g["area"] for g in alone] == ["standard targets"]
+
+
 def test_render_aligns_target_effect_and_text_and_shows_the_legend():
     out = mh.render(mh.group(_LINES, _HEADERS, "", ""))
     assert "  %-22s %-12s %s" % ("fe-install", "[tree,read]", "Install deps") in out
@@ -147,6 +174,7 @@ def _annotated():
 def test_make_help_lists_every_annotated_target_once():
     r = _make_help()
     assert r.returncode == 0, r.stderr
+    assert tuple(_listed(r.stdout)[: len(mh.STANDARD)]) == mh.STANDARD
     expected = sorted(r_.target for r_ in _annotated())
     assert expected, "keel's Makefile has no annotated targets -- this proves nothing"
     assert sorted(_listed(r.stdout)) == expected

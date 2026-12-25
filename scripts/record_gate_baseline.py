@@ -2,8 +2,8 @@
 title: record_gate_baseline — write a generated project's gate baseline from what the checks see
 kind: script
 layer: n/a
-summary: `make gate-baseline`, run in a generated project once after `copier update`. It runs the gate test of every check scripts/expiring_tier_data.py `CHECKS` registers under pytest, as a child process with an allowlisted environment (scripts/child_env.py `build_child_env`) killed after config/project.json `tests.child_timeout_seconds`, with tests/conftest.py's `--expiring-tier-record` option, so each check's findings come from the gate itself and never from a second reading of the tree. Each finding becomes its identity (scripts/expiring_tier.py `identity`), and the file config/project.json `expiring_tier.baseline` names is rewritten as `{"checks": {<check id>: [<identity>, ...]}, "commit": <_commit>}`, every registered check present and a retired one dropped. When the file already records the commit .copier-answers.yml `_commit` names, the new record may only shrink: an entry over the old count is refused by name and nothing is written, because the file grows only when an update brought new keel code. With no baseline file it first asks git (scripts/git_tree.py `tracked` and `in_head`): a baseline the index or HEAD still holds was deleted, and rewriting it would lift the only-shrinks rule, so the writer refuses and says to restore it with `git checkout -- <file>`; with no git to ask it refuses too, failing closed, because it cannot tell a first baseline from a deleted one. Exit 0 when it wrote the file or found it current; 1 (FAILURE) for refused growth or a deleted committed baseline; 2 (USAGE) in the template repository, which holds copier.yml and has no tier, when .copier-answers.yml has no single `_commit`, or when git cannot answer for a first write; 13 (NOTHING_JUDGED) when the run wrote no record or left out a registered check, so a gate test that stopped before it judged never records an empty baseline; 14 (CONFIG) for an `expiring_tier` block or a baseline scripts/expiring_tier.py refuses; any other pytest status is handed through. It does not stop a hand edit of the file, which review holds (docs/adr/keel/K-0027-a-project-s-own-code-warns-until-a-hard-date.md).
-The configured baseline is confined to the project root; the config loader refuses an absolute value. Checks judge paths at call time; a link swapped before the write is not caught.
+summary: `make gate-baseline`, run in a generated project once after `copier update`. It runs the gate test of every check scripts/expiring_tier_data.py `CHECKS` registers under pytest, as a child process with an allowlisted environment (scripts/child_env.py `build_child_env`) killed after config/project.json `tests.child_timeout_seconds`, with tests/conftest.py's `--expiring-tier-record` option, so each check's findings come from the gate itself and never from a second reading of the tree. Each finding becomes its identity (scripts/expiring_tier.py `identity`), and the file config/project.json `expiring_tier.baseline` names is rewritten as `{"checks": {<check id>: [<identity>, ...]}, "commit": <_commit>}`, every registered check present and a retired one dropped. When the file already records the commit .copier-answers.yml `_commit` names, the new record may only shrink: an entry over the old count is refused by name and nothing is written, because the file grows only when an update brought new keel code. With no baseline file it first asks git (scripts/git_tree.py `tracked` and `in_head`): a baseline the index or HEAD still holds was deleted, and rewriting it would lift the only-shrinks rule, so the writer refuses and says to restore it with `git checkout -- <file>`; with no git to ask it refuses too, failing closed, because it cannot tell a first baseline from a deleted one. Exit 0 when it wrote the file or found it current; 1 (FAILED) for refused growth or a deleted committed baseline; 2 (USAGE) in the template repository, which holds copier.yml and has no tier, when .copier-answers.yml has no single `_commit`, or when git cannot answer for a first write; 13 (NOTHING_JUDGED) when the run wrote no record or left out a registered check, so a gate test that stopped before it judged never records an empty baseline; 14 (CONFIG) for an `expiring_tier` block or a baseline scripts/expiring_tier.py refuses; any other pytest status is handed through. A project with findings to record fails those gate tests, so their output is held back and shown only when the run's record cannot be used; the success line counts what the file records. It does not stop a hand edit of the file, which review holds (docs/adr/keel/K-0027-a-project-s-own-code-warns-until-a-hard-date.md).
+The baseline is published through scripts/atomic_write.py `write_if_changed`, so a kill or a full disk mid-write leaves the earlier file whole and a rerun can repair or shrink it. The configured baseline is confined to the project root; the config loader refuses an absolute value. Checks judge paths at call time; a link swapped before the write is not caught.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/unit/scripts/test_record_gate_baseline.py
@@ -27,6 +27,7 @@ import config_loader  # noqa: E402
 import expiring_tier  # noqa: E402
 import expiring_tier_data  # noqa: E402
 import git_tree  # noqa: E402
+from atomic_write import lock_folder, write_if_changed  # noqa: E402
 from child_env_entry import child_env_errors  # noqa: E402
 from exit_codes import ExitCode, finish, passthrough, report  # noqa: E402
 
@@ -118,9 +119,23 @@ def render(doc):
     return json.dumps(doc, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
 
 
+def _log(record_path):
+    return record_path + ".log"
+
+
+def _show_run(record_path):
+    """Print what pytest said, for a run whose record cannot be used."""
+    if not os.path.isfile(_log(record_path)):
+        return
+    with open(_log(record_path), encoding="utf-8", errors="replace") as fh:
+        sys.stderr.write(fh.read())
+
+
 def run_checks(root, record_path):
     """pytest's status after it ran every registered check's gate test in
-    *root* and wrote what each was handed to *record_path*."""
+    *root* and wrote what each was handed to *record_path*. Its output goes to
+    the file `_log` names, for main to show when the run is no use: an unrecorded
+    finding fails its gate test, so a run that did its job prints a failure."""
     timeout = config_loader.resolve(
         config_loader.read(root),
         config_loader.rows(_TIMEOUT),
@@ -136,10 +151,28 @@ def run_checks(root, record_path):
         "--expiring-tier-record",
         record_path,
     ] + [expiring_tier_data.CHECKS[c] for c in sorted(expiring_tier_data.CHECKS)]
-    done = subprocess.run(
-        argv, cwd=root, env=child_env.build_child_env(root=root), timeout=timeout
-    )
+    with open(_log(record_path), "wb") as log:
+        done = subprocess.run(
+            argv,
+            cwd=root,
+            env=child_env.build_child_env(root=root),
+            timeout=timeout,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
     return done.returncode
+
+
+def _summary(policy, doc):
+    """The baseline's path and what it now holds, for the one success line."""
+    count = sum(len(entries) for entries in doc["checks"].values())
+    if not count:
+        return "%s (no finding to record)" % policy.baseline
+    return "%s (%d finding(s) recorded; each warns until %s, then fails)" % (
+        policy.baseline,
+        count,
+        policy.expires.isoformat(),
+    )
 
 
 def known_to_git(root, relpath):
@@ -188,7 +221,7 @@ def main(argv=None, root=None, runner=run_checks, known=known_to_git):
         )
     try:
         policy = expiring_tier.load_policy(root)
-        path = git_tree.confined_path(root, policy.baseline)
+        path = git_tree.confined_entry(root, policy.baseline, refuse_link=True)
         old = expiring_tier.read_baseline(root, os.path.relpath(path, root))
     except git_tree.PathEscape as exc:
         return report(
@@ -223,7 +256,7 @@ def main(argv=None, root=None, runner=run_checks, known=known_to_git):
             )
         if lost:
             return report(
-                ExitCode.FAILURE,
+                ExitCode.FAILED,
                 "%s: %s is committed but missing from the work tree, and a "
                 "rewrite would lift its only-shrinks rule" % (_TOOL, policy.baseline),
                 os.path.join(root, policy.baseline),
@@ -243,18 +276,22 @@ def main(argv=None, root=None, runner=run_checks, known=known_to_git):
                 % expiring_tier.RECORD_TARGET,
             )
         except subprocess.TimeoutExpired as exc:
+            _show_run(record_path)
             return report(
-                ExitCode.FAILURE,
+                ExitCode.FAILED,
                 "%s: the gate tests ran past %s seconds" % (_TOOL, exc.timeout),
                 " ".join(exc.cmd) if isinstance(exc.cmd, list) else str(exc.cmd),
                 "raise config/project.json tests.child_timeout_seconds or find "
                 "what hangs, then rerun `make %s`" % expiring_tier.RECORD_TARGET,
             )
         if status not in _JUDGED:
+            _show_run(record_path)
             sys.stderr.write("%s: pytest ended with status %d\n" % (_TOOL, status))
             return passthrough(status)
         record = _read_record(record_path)
-    missing = sorted(set(expiring_tier_data.CHECKS) - set(record or {}))
+        missing = sorted(set(expiring_tier_data.CHECKS) - set(record or {}))
+        if missing:
+            _show_run(record_path)
     if missing:
         return report(
             ExitCode.NOTHING_JUDGED,
@@ -263,26 +300,42 @@ def main(argv=None, root=None, runner=run_checks, known=known_to_git):
             "run those tests and fix what stops them before they judge, then "
             "rerun `make %s`" % expiring_tier.RECORD_TARGET,
         )
-    doc, refused = next_baseline(old, commit, record)
-    if doc is None:
-        for line in refused:
-            sys.stderr.write(line + "\n")
-        return report(
-            ExitCode.FAILURE,
-            "%s: %d finding(s) are new since the commit the file records"
-            % (_TOOL, len(refused)),
-            policy.baseline,
-            "fix them; the file grows only after `copier update` moves `_commit`",
-        )
-    text = render(doc)
-    if old is not None and render(old) == text:
-        print("gate baseline unchanged: %s" % policy.baseline)
-        return ExitCode.SUCCESS
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
-    print("wrote the gate baseline: %s" % policy.baseline)
-    return ExitCode.SUCCESS
+    # Lock the stable project directory, not the baseline inode that atomic
+    # publication replaces, so overlapping writers serialize their final read.
+    lock_fd = os.open(root, os.O_RDONLY)
+    try:
+        unlocked = lock_folder(lock_fd, wait=True)
+        if unlocked:
+            sys.stderr.write("%s: %s\n" % (_TOOL, unlocked))
+        try:
+            old = expiring_tier.read_baseline(root, os.path.relpath(path, root))
+        except expiring_tier.TierError as exc:
+            return report(
+                ExitCode.CONFIG,
+                "%s: %s" % (_TOOL, exc),
+                policy.baseline,
+                "correct the baseline, then rerun",
+            )
+        doc, refused = next_baseline(old, commit, record)
+        if doc is None:
+            for line in refused:
+                sys.stderr.write(line + "\n")
+            return report(
+                ExitCode.FAILED,
+                "%s: %d finding(s) are new since the commit the file records"
+                % (_TOOL, len(refused)),
+                policy.baseline,
+                "fix them; the file grows only after `copier update` moves `_commit`",
+            )
+        text = render(doc)
+        if old is not None and render(old) == text:
+            print("gate baseline unchanged: %s" % _summary(policy, doc))
+            return ExitCode.OK
+        write_if_changed(path, text)
+        print("wrote the gate baseline: %s" % _summary(policy, doc))
+        return ExitCode.OK
+    finally:
+        os.close(lock_fd)
 
 
 if __name__ == "__main__":

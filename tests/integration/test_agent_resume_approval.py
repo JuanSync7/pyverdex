@@ -2,9 +2,10 @@
 title: Integration — an agent run resumed from a saved snapshot is held to the approved model and count
 kind: tests
 layer: n/a
-summary: scripts/doc_review.py and scripts/refactor_practice.py `--execute` with a snapshot under <root>/wiki/.runtime left by an earlier run refuse (USAGE, no model call, snapshot kept) when the snapshot has more chunks left than the bound the run approves, or was saved on another model than the run names, the registry default included, naming the snapshot to remove; a snapshot the approval covers resumes and calls the model once per chunk left. The brains hold every call to one counted backend: a run whose work outgrows its approved count stops at it with models.CallCapReached, and an execute run with no count is a ValueError before any call. The model is a FakeModel subclass patched into models.registry._REGISTRY under its own name and under the registry default's, so no billed model is reachable, and every tool the brains run as a child process is a stub; each case runs in a project whose corpus places every finding's file at `internal` and whose files on disk state no stricter level, so the doc reviewer and the refactor send them.
+summary: scripts/doc_review.py and scripts/refactor_practice.py `--execute` with a snapshot under <root>/wiki/.runtime left by an earlier run refuse (USAGE, no model call, snapshot kept) when the snapshot has more chunks left than the bound the run approves, or was saved on another model than the run names, the registry default included, naming the snapshot to remove; a snapshot the approval covers resumes and calls the model once per chunk left; each snapshot is saved with the request identity (root, gate, bound, execute flag and, for a refactor, the practice) a run of that request records, since a snapshot with none is refused (runtimes.ResumeRefused). The brains hold every call to one counted backend: a run whose work outgrows its approved count stops at it with models.CallCapReached, and an execute run with no count is a ValueError before any call. The model is a FakeModel subclass patched into models.registry._REGISTRY under its own name and under the registry default's, so no billed model is reachable, and every tool the brains run as a child process is a stub; each case runs in a project whose corpus places every finding's file at `internal` and whose files on disk state no stricter level, so the doc reviewer and the refactor send them.
 """
 
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -44,9 +45,11 @@ def _tools(args, stdin=None, *, root):
         return 0, json.dumps({"ok": True}), ""
     if "apply_refactor.py" in joined:
         files = [e["file"] for e in json.loads(stdin)["edits"]]
-        return 0, json.dumps({"applied": True, "files": files}), ""
+        return 0, json.dumps({"applied": True, "files": files, "recovered": []}), ""
     if "review_docs.py" in joined:
         return 0, json.dumps(_FRESH_REVIEW), ""
+    if "query_corpus.py" in joined and "documentation style" in joined:
+        return 0, json.dumps(_STYLE_RULES), ""
     if "query_corpus.py" in joined:
         return 0, json.dumps(_FRESH_NODES), ""
     raise AssertionError("unexpected tool: %s" % joined)
@@ -57,8 +60,18 @@ _FRESH_REVIEW = {
     "unresolved_mentions": [
         {"path": "docs/d%d.md" % i, "line": 1, "mention": "gone.py"} for i in range(5)
     ],
+    "change_openers": None,
     "rosters": [],
 }
+# The style guide's own node: the doc reviewer takes only that path as its rules.
+_STYLE_RULES = [
+    {
+        "node_id": "doc-style#1",
+        "path": "docs/guides/doc-style.md",
+        "title": "Rules",
+        "text_excerpt": "a rule",
+    }
+]
 _FRESH_NODES = [
     {
         "node_id": "n%d" % i,
@@ -80,6 +93,10 @@ def _served_docs(tmp_path):
     from disk only on that level."""
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "project.json").write_text("{}")
+    (tmp_path / "config" / "practices.json").write_text('{"practices": []}')
+    guide = tmp_path / "docs/guides/doc-style.md"
+    guide.parent.mkdir(parents=True)
+    guide.write_text("---\nvisibility: internal\n---\n# Rules\n")
     for i in range(5):
         doc = tmp_path / "docs" / ("d%d.md" % i)
         doc.parent.mkdir(exist_ok=True)
@@ -96,6 +113,7 @@ def _served_docs(tmp_path):
         }
         for i in range(5)
     ]
+    nodes.append({"path": "docs/guides/doc-style.md", "visibility": "internal"})
     (tmp_path / "wiki" / "corpus.json").write_text(json.dumps({"nodes": nodes}))
 
 
@@ -160,7 +178,16 @@ def _save_doc_run(root, chunks, model):
         "applied": [],
         "skipped": [],
     }
-    return _save(root, "doc_reviewer", state)
+    identity = {
+        "root": str(root),
+        "docs/guides/doc-style.md": hashlib.sha256(
+            (root / "docs/guides/doc-style.md").read_bytes()
+        ).hexdigest(),
+        "gate": "check-docs",
+        "max_chunks": chunks,
+        "execute": True,
+    }
+    return _save(root, "doc_reviewer", state, identity)
 
 
 def _save_refactor_run(root, chunks, model):
@@ -188,12 +215,33 @@ def _save_refactor_run(root, chunks, model):
         "refactored": [],
         "skipped": [],
     }
-    return _save(root, "practice_refactor", state)
+    identity = {
+        "root": str(root),
+        "practice": _PRACTICE,
+        # The scratch project has no config/practices.json row for the practice,
+        # which digests as the canonical JSON `null`.
+        "practice definition": hashlib.sha256(b"null").hexdigest(),
+        "gate": "verify",
+        "max_nodes": chunks,
+        "execute": True,
+    }
+    return _save(root, "practice_refactor", state, identity)
 
 
-def _save(root, key, state):
+def _save(root, key, state, identity):
+    """Write the snapshot a crashed run of *identity* leaves, in the form a
+    checkpointer records it: the fields as sorted JSON and their SHA-256."""
+    fields = json.loads(json.dumps(identity, sort_keys=True))
+    canonical = json.dumps(fields, sort_keys=True, separators=(",", ":"))
+    record = {
+        "digest": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+        "fields": fields,
+    }
     store = FileCheckpointer(str(root / "wiki" / ".runtime"))
-    store.save(key, {"cursor": "propose", "state": state, "trace": []})
+    store.save(
+        key,
+        {"cursor": "propose", "state": state, "trace": [], "identity": record},
+    )
     return store.where(key)
 
 
@@ -251,7 +299,7 @@ def test_a_saved_run_the_approval_covers_resumes_one_call_per_chunk_left(
     _module, _argv, flag, save_run = _CLIS[name]
     snapshot = save_run(tmp_path, 2, "fake")
     monkeypatch.setattr(model_budget, "cap", lambda root: 2)
-    assert _main(name, tmp_path, "--model", "fake", flag, "2") is ExitCode.SUCCESS
+    assert _main(name, tmp_path, "--model", "fake", flag, "2") is ExitCode.OK
     assert _calls(models) == 2 and list(models) == ["fake"]
     assert not Path(snapshot).exists()
 

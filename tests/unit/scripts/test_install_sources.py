@@ -34,7 +34,7 @@ def _config(**values):
 def test_a_configured_mirror_is_printed_alone(source, capsys):
     url = "https://mirror.example.invalid/%s/" % source
     status = install_sources.main([source], _config(**{source: url}))
-    assert status is ExitCode.SUCCESS
+    assert status is ExitCode.OK
     captured = capsys.readouterr()
     assert captured.out == url + "\n"
     assert captured.err == ""
@@ -43,7 +43,7 @@ def test_a_configured_mirror_is_printed_alone(source, capsys):
 @pytest.mark.parametrize("source", _SOURCES)
 def test_null_prints_nothing_so_the_tools_own_setting_holds(source, capsys):
     others = {n: "https://other.example.invalid/" for n in _SOURCES if n != source}
-    assert install_sources.main([source], _config(**others)) is ExitCode.SUCCESS
+    assert install_sources.main([source], _config(**others)) is ExitCode.OK
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == ""
@@ -130,7 +130,7 @@ def test_a_user_part_is_refused_and_never_printed(url, capsys):
 def test_a_percent_encoded_at_is_no_at_and_is_printed(capsys):
     url = "https://mirror.example.invalid/a%40b/"
     assert install_sources.main(["python_index"], _config(python_index=url)) is (
-        ExitCode.SUCCESS
+        ExitCode.OK
     )
     assert capsys.readouterr().out == url + "\n"
 
@@ -149,5 +149,5 @@ def test_the_closed_list_is_the_loaders_install_sources_rows():
 
 def test_keels_own_config_sets_every_source(capsys):
     for source in _SOURCES:
-        assert install_sources.main([source]) is ExitCode.SUCCESS
+        assert install_sources.main([source]) is ExitCode.OK
     assert capsys.readouterr().err == ""

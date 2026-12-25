@@ -39,7 +39,7 @@ _GATE = "verify"
 # The members that each name one script's own red fact.
 _RED_RECORD = "RED_RECORD"
 _BACKEND_ABSENT = "BACKEND_ABSENT"
-_SUCCESS = "SUCCESS"
+_OK = "OK"
 _USAGE = "USAGE"
 
 _GATE_USAGE_STEP = "call it as `gate_evidence.py --gate <token> -- <make> <goal>...`"
@@ -146,7 +146,7 @@ def cases():
         (_GATE_SCRIPT, "success"): Case(
             _GATE_SCRIPT,
             _gate_scenario(gate_record._SCRATCH_GOALS),
-            _SUCCESS,
+            _OK,
             "",
             (),
             "",
@@ -170,7 +170,7 @@ def cases():
             _GATE_USAGE_STEP,
         ),
         (_EVAL_SCRIPT, "success"): Case(
-            _EVAL_SCRIPT, _eval_scenario("replay"), _SUCCESS, "", (), ""
+            _EVAL_SCRIPT, _eval_scenario("replay"), _OK, "", (), ""
         ),
         (_EVAL_SCRIPT, "backend-absent"): Case(
             _EVAL_SCRIPT,
@@ -251,7 +251,7 @@ def judge(run):
             "%s: exited %s (%s), expected %d (%s)"
             % (where, proc.returncode, _name_of(proc.returncode), wanted, wanted.name)
         )
-    if wanted is exit_codes.ExitCode.SUCCESS:
+    if wanted is exit_codes.ExitCode.OK:
         return findings
     parts = _message_parts(case, proc.stderr)
     if parts is None:
@@ -295,7 +295,7 @@ def test_the_cases_cover_every_script_at_every_end(cases):
     assert all(case.script == script for (script, _end), case in cases.items())
     # A failure case with nothing to compare its line with would pass any line.
     for key, case in cases.items():
-        if case.member != _SUCCESS:
+        if case.member != _OK:
             assert case.what and case.names and case.next_step, key
 
 
@@ -393,9 +393,6 @@ _ROOT_CONFIG_FIRST = [
     ("jobs/restamp_docs.py", []),
     ("jobs/stamp_docs.py", []),
     ("jobs/rebuild_index.py", []),
-    # The subcommand comes first and the root after it; "{root}" is where the
-    # case puts the invalid root.
-    ("playbook_copies.py", ["check", "--config", "--root", "{root}"]),
 ]
 
 
@@ -421,7 +418,9 @@ def test_config_first_cases_match_the_scripts_derived_from_root_config_reads():
 
     selected, exclusions = root_config_cli.select_cases(_ROOT, _ROOT_CONFIG_FIRST)
     derived = root_config_cli.derive_scripts(
-        _ROOT, source_tree.import_layers(_ROOT)["search_roots"]
+        _ROOT,
+        source_tree.import_layers(_ROOT)["search_roots"],
+        root_config_cli.excused_sites(_ROOT),
     )
     root_config_cli.check_cases(
         derived,
@@ -448,13 +447,8 @@ def test_config_first_cli_refuses_a_root_that_is_not_a_directory(
     root = tmp_path / "invalid-checkout"
     if kind == "file":
         root.write_text("not a directory", "utf-8")
-    argv = (
-        [str(root) if word == "{root}" else word for word in extra]
-        if "{root}" in extra
-        else ["--root", str(root), *extra]
-    )
     proc = subprocess.run(
-        [sys.executable, str(_ROOT / "scripts" / script), *argv],
+        [sys.executable, str(_ROOT / "scripts" / script), "--root", str(root), *extra],
         cwd=_ROOT,
         env=child_env.build_child_env(root=str(_ROOT)),
         capture_output=True,

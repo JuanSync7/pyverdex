@@ -2,17 +2,17 @@
 title: Eval scorers — the closed registry of deterministic judges
 layer: n/a
 public_api: no
-summary: SCORERS maps each scorer name (exact, contains, regex, json_fields) to a Scorer whose check_params refuses an unknown, missing or ill-typed parameter with ValueError and whose score(response, params) returns (passed, detail) with ScoringRefused on regex execution refusal. It is the only place a scorer name is written in code; the case schema's scorer branches are held equal to it by tests/integration/test_evals_schema.py.
+summary: SCORERS maps each scorer name (exact, contains, regex, json_fields) to a Scorer whose check_params refuses an unknown, missing or ill-typed parameter with ValueError and whose score(response, params) returns (passed, detail) with ScoringRefused on regex execution refusal. Regex compilation uses scripts/config_loader.py compile_pattern so syntax, depth and size faults are parameter ValueError; json_fields refuses non-JSON constants and nesting past that loader's JSON_MAX_DEPTH or the decoder budget as a failed case. It is the only place a scorer name is written in code; the case schema's scorer branches are held equal to it by tests/integration/test_evals_schema.py.
 """
 
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 
+from scripts import config_loader
 from scripts.bounded_match import match_values
 
 __all__ = ["SCORERS", "Scorer", "ScoringRefused"]
@@ -96,9 +96,9 @@ def _score_contains(response: str, params: Mapping[str, object]) -> tuple[bool, 
 def _check_regex(params: Mapping[str, object]) -> None:
     pattern = _non_empty_str("regex", "pattern", params["pattern"])
     try:
-        re.compile(pattern)
-    except re.error as exc:
-        raise ValueError("regex: pattern does not compile (%s)" % exc) from exc
+        config_loader.compile_pattern(pattern, "regex.pattern", "eval scorer")
+    except config_loader.WrongValue as exc:
+        raise ValueError("; ".join(exc.lines)) from None
 
 
 def _score_regex(response: str, params: Mapping[str, object]) -> tuple[bool, str]:
@@ -128,6 +128,10 @@ def _refuse_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return out
 
 
+def _refuse_constant(name: str) -> object:
+    raise ValueError("%s is not a JSON value" % name)
+
+
 def _canonical(value: object) -> str:
     # Canonical JSON text, not ==: Python's == calls True equal to 1 and 1 equal
     # to 1.0, which a structured answer must not.
@@ -136,8 +140,13 @@ def _canonical(value: object) -> str:
 
 def _score_json_fields(response: str, params: Mapping[str, object]) -> tuple[bool, str]:
     try:
-        answer = json.loads(response.strip(), object_pairs_hook=_refuse_duplicates)
-    except ValueError as exc:
+        answer = json.loads(
+            response.strip(),
+            object_pairs_hook=_refuse_duplicates,
+            parse_constant=_refuse_constant,
+        )
+        config_loader.check_json_depth(answer)
+    except (ValueError, RecursionError) as exc:
         return False, "not JSON (%s)" % exc
     if not isinstance(answer, dict):
         return False, "not a JSON object"

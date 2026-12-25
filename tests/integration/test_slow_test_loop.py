@@ -29,6 +29,40 @@ import config_loader  # noqa: E402
 pytestmark = pytest.mark.integration
 
 
+def test_an_override_recursive_guard_is_inert_until_referenced() -> None:
+    guard = next(
+        line
+        for line in (_ROOT / "Makefile").read_text("utf-8").splitlines()
+        if line.startswith("override WRITE_GUARD =")
+    )
+    judge.guard_makefile(guard + "\nprobe:\n\t@echo judged\n", "fixture")
+
+
+@pytest.mark.parametrize(
+    "assignment",
+    [
+        "override WRITE_GUARD := $(CI)",
+        "override WRITE_GUARD += $(CI)",
+        "export override WRITE_GUARD = $(CI)",
+        "override export WRITE_GUARD = $(CI)",
+        "override CI = 1",
+    ],
+)
+def test_other_override_environment_forms_stay_refused(assignment: str) -> None:
+    with pytest.raises(AssertionError, match="Unjudged pytest environment CI"):
+        judge.guard_makefile(assignment + "\n", "fixture")
+
+
+def test_a_reached_override_alias_cannot_hide_pytest_environment(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "Makefile").write_text(
+        "override DATA = $(CI)\nprobe:\n\t@echo $(DATA)\n", encoding="utf-8"
+    )
+    with pytest.raises(AssertionError, match="Unjudged pytest environment CI"):
+        judge.dry_run("probe", root=tmp_path)
+
+
 @pytest.mark.parametrize(
     ("target", "selection"),
     [("unit", "unit and not slow"), ("test", None), ("test-ship", None)],

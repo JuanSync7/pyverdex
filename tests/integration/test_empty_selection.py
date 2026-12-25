@@ -48,7 +48,7 @@ _FAIL = "def test_fails():\n    assert False\n"
 
 
 def _tiers():
-    """target -> its `-m` marker (None: the whole suite), for every recipe that
+    """target -> all its `-m` markers (None: the whole suite), for every recipe that
     runs pytest in this project's Makefile."""
     text = (_ROOT / "Makefile").read_text(encoding="utf-8")
     return cs.pytest_selections([("Makefile", text)])
@@ -152,10 +152,10 @@ def test_every_tier_target_fails_over_an_empty_selection(tmp_path):
     tiers = _tiers()
     # A pass over zero derived targets proves nothing: the whole suite and at
     # least one marker tier must have been found.
-    assert len(tiers) >= 2 and None in tiers.values(), tiers
-    for target, marker in sorted(tiers.items()):
+    assert len(tiers) >= 2 and any(None in markers for markers in tiers.values()), tiers
+    for target, markers in sorted(tiers.items()):
         root = _scratch(tmp_path / target)
-        if marker is not None:
+        if None not in markers:
             # Something to deselect, so the empty selection is the marker's own.
             _add_test(root, "unmarked", None, _PASS)
         code, out = _make(root, target)
@@ -302,3 +302,10 @@ def test_full_gate_flag_refuses_command_line_narrowing(tmp_path, args):
     _add_test(root, "unit", "unit", _PASS)
     code, out = _pytest(root, "--keel-full-gate", *args)
     assert code != 0 and "full gate" in out and "command line" in out, out[-2000:]
+
+
+def test_pytest_selections_reads_every_recipe_line():
+    text = "both:\n\t$(PY) -m pytest -m unit\n\t$(PY) -m pytest -m integration\n"
+    assert cs.pytest_selections([("Makefile", text)]) == {
+        "both": ("unit", "integration")
+    }

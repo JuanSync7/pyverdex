@@ -53,7 +53,7 @@ def main(argv=None, root=None):
             "and git-ignored. Remove -p no:cacheprovider from addopts and "
             "PYTEST_ADDOPTS. Never the gate; run make verify for the gate.\n"
         )
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     base = _ROOT if root is None else root
     try:
         path = changed_cache.cache_path(base)

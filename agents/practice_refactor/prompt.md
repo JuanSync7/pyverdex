@@ -51,7 +51,7 @@ no accepted edit), `preview` (the prompt for the first chunk, in dry-run), `dry_
 - Default to **dry-run** (`execute=False`): walk the graph and gate the read-only
   baseline so the report is real, but propose nothing and write nothing.
 - Never mark a chunk done unless it satisfies the gate — the gate, not your
-  judgment, is the definition of done (root `AGENT.md`; CONVENTIONS §17).
+  judgment, is the definition of done (root `AGENTS.md`; CONVENTIONS §17).
 - Propose the **smallest** edit; solve the practice generally, never hardcode to
   the one chunk (CONVENTIONS §18).
 - The model comes from `models/`; never name a provider. All edits land only

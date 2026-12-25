@@ -1,11 +1,12 @@
 """
-title: Integration — resolve_stamp_conflicts settles a stamp-only conflict and leaves the rest
+title: Integration — stamp conflicts bind to git blobs and preserve project content
 kind: tests
 layer: n/a
-summary: scripts/jobs/resolve_stamp_conflicts.py run as copier's `after` migration runs it (cwd the project, its own interpreter), over a git repository left exactly as copier 9.x's inline update leaves a conflict -- `git merge-file -L "before updating" -L "last update" -L "after updating"` writes the markers (default and diff3 styles), and `update-index --index-info` records stage 2 as the project's blob and stages 1 and 3 as the base and template blobs. A document whose one hunk is the frontmatter `updated:` line ends merged: no marker, the later date, stage 0 at stage 2's sha, ` M` in status. A document with a content hunk too, a non-Markdown file, a stamp that is not a date, a path deleted on one side, a symlink and an absent path keep their bytes and their stages and are named on stderr with a reason; an unconflicted file keeps its bytes and mtime. A conflict whose one hunk is a stamp line the template inserted above a first key the project edited, with the template's `updated:` moved or not and the key's line ended by a line feed, a carriage return and line feed, a lone carriage return, a vertical tab, a next-line character or a line separator, is left: the exit is 0, stderr names the path, and the bytes and the three index stages are as they were. A second run changes no byte of the tree or .git/index (the fixed point check_V's rerun_proof names), a clean repository is a silent exit 0, and a directory git refuses is exit 2 with nothing written. Needs no copier, so it ships into every generated project.
+summary: Runs the resolver over real git merge-file conflicts and index stages in pytest scratch repositories. Date-only hunks merge to the later date. Date and schema resolutions retain clean body changes from either side in merge/diff3/zdiff3; post-merge edits and absent stage 1 refuse. Deterministic fuzz across merge/diff3, LF/CRLF and BOM documents checks schema insertion against the project's exact bytes plus one schema line. Marker-looking content cannot be dropped; checkout conversion mismatches and missing bases refuse. Additional hunks, template schema-hunk edits, invalid dates and non-LF/CRLF separators preserve bytes and stages. Resolved files keep their mode and return to the project's stage-2 blob. A second run changes no tree or index bytes; clean repositories are silent and git failures exit 2. Needs no copier and ships into generated projects.
 """
 
 import os
+import random
 import subprocess
 import sys
 from pathlib import Path
@@ -143,6 +144,75 @@ def _unmerged(project, env):
     return sorted({e.split("\t", 1)[1] for e in out.split("\0") if "\t" in e})
 
 
+@pytest.mark.parametrize("style", ["merge", "diff3", "zdiff3"])
+@pytest.mark.parametrize("changed_side", ["project", "template"])
+@pytest.mark.parametrize("schema", [False, True], ids=["date", "schema"])
+def test_a_stamp_conflict_keeps_clean_body_changes_byte_for_byte(
+    tmp_path, style, changed_side, schema
+):
+    base = _doc("2026-01-01")
+    if schema:
+        ours = base.replace("title: t", "title: project")
+        theirs = base.replace("---\n", "---\nschema: keel-doc/1\n", 1)
+    else:
+        ours = _doc("2026-02-02")
+        theirs = _doc("2026-03-03")
+    body = "body line, clean change from %s\n" % changed_side
+    if changed_side == "project":
+        ours = ours.replace("body line\n", body)
+    else:
+        theirs = theirs.replace("body line\n", body)
+    project, env = _repo(tmp_path, {"docs/a.md": (base, ours, theirs)}, style)
+    path = project / "docs/a.md"
+    merged_body = path.read_bytes().split(b"\n# t\n", 1)[1]
+    expected = (
+        (
+            ours.replace("---\n", "---\nschema: keel-doc/1\n", 1)
+            if schema
+            else _doc("2026-03-03")
+        )
+        .replace("body line\n", body)
+        .encode()
+    )
+
+    result = _job(project, env)
+
+    assert result.returncode == 0, result.stderr
+    assert _unmerged(project, env) == [], result.stderr
+    assert path.read_bytes() == expected
+    assert path.read_bytes().split(b"\n# t\n", 1)[1] == merged_body
+    tree = _state(project)
+    index = (project / ".git" / "index").read_bytes()
+    again = _job(project, env)
+    assert (again.returncode, again.stderr) == (0, "")
+    assert _state(project) == tree
+    assert (project / ".git" / "index").read_bytes() == index
+
+
+@pytest.mark.parametrize("style", ["merge", "diff3", "zdiff3"])
+@pytest.mark.parametrize("schema", [False, True], ids=["date", "schema"])
+def test_an_edit_after_the_merge_is_refused(tmp_path, style, schema):
+    base = _doc("2026-01-01")
+    ours = base.replace("title: t", "title: mine") if schema else _doc("2026-02-02")
+    theirs = (
+        base.replace("---\n", "---\nschema: keel-doc/1\n", 1)
+        if schema
+        else _doc("2026-03-03")
+    )
+    project, env = _repo(tmp_path, {"docs/a.md": (base, ours, theirs)}, style)
+    path = project / "docs/a.md"
+    path.write_bytes(path.read_bytes() + b"edited after merging\n")
+    before = path.read_bytes()
+    stages = _stages(project, env, "docs/a.md")
+
+    result = _job(project, env)
+
+    assert result.returncode == 0, result.stderr
+    assert "left docs/a.md: rebuilt sides differ from git stages" in result.stderr
+    assert path.read_bytes() == before
+    assert _stages(project, env, "docs/a.md") == stages
+
+
 def _stages(project, env, rel):
     return _git(project, env, "ls-files", "--stage", "--", rel).decode()
 
@@ -244,6 +314,24 @@ def test_a_second_run_is_a_fixed_point(tmp_path):
     assert (index.read_bytes(), index.stat().st_mtime_ns) == index_before
 
 
+@pytest.mark.parametrize("style", ["merge", "diff3", "zdiff3"])
+def test_text_beside_the_date_keeps_the_file_and_index_on_every_run(tmp_path, style):
+    conflict = tuple(
+        _doc(date + " # keep for a person")
+        for date in ("2026-01-01", "2026-02-02", "2026-03-03")
+    )
+    project, env = _repo(tmp_path, {"docs/extra.md": conflict}, style)
+    index = project / ".git" / "index"
+    tree = _state(project)
+    index_before = (index.read_bytes(), index.stat().st_mtime_ns)
+    for _ in range(2):
+        result = _job(project, env, "--quiet")
+        assert result.returncode == 0, result.stderr
+        assert "left docs/extra.md: " in result.stderr
+        assert _state(project) == tree
+        assert (index.read_bytes(), index.stat().st_mtime_ns) == index_before
+
+
 def test_an_unparsable_stamp_is_left_and_named(tmp_path):
     project, env = _repo(tmp_path, _UNPARSABLE)
     before = (project / "docs/c.md").read_bytes()
@@ -323,10 +411,144 @@ def test_a_git_failure_exits_2(tmp_path):
     assert _state(nowhere) == tree
 
 
-# The template inserts `schema:` as the first key and the project edited that
-# key, so git puts the two in one hunk. The resolver's only rule is the
-# stamp-only conflict, so this conflict is left for a person: named, with the
-# file and the index stages untouched.
+@pytest.mark.parametrize("outside", [False, True])
+def test_a_base_marker_in_project_content_never_loses_text(tmp_path, outside):
+    marker = _MARKERS[1].decode() + " x\nowner: kept-by-project\n"
+    base, ours, theirs = (
+        _doc(date) for date in ("2026-01-01", "2026-02-02", "2026-03-03")
+    )
+    if outside:
+        base, ours, theirs = (text + marker for text in (base, ours, theirs))
+    else:
+        ours = ours.replace("updated: 2026-02-02\n", "updated: 2026-02-02\n" + marker)
+    project, env = _repo(tmp_path, {"docs/marker.md": (base, ours, theirs)})
+    path = project / "docs/marker.md"
+    before = path.read_bytes()
+    stages = _stages(project, env, "docs/marker.md")
+    result = _job(project, env)
+    assert result.returncode == 0, result.stderr
+    if outside:
+        assert path.read_bytes() == theirs.encode()
+        assert _unmerged(project, env) == []
+    else:
+        assert "left docs/marker.md: " in result.stderr
+        assert path.read_bytes() == before
+        assert _stages(project, env, "docs/marker.md") == stages
+
+
+@pytest.mark.parametrize("style", ["merge", "diff3"])
+@pytest.mark.parametrize("eol", ["\n", "\r\n"])
+def test_schema_insertion_over_an_edited_first_key_matches_the_project_plus_schema(
+    tmp_path, style, eol
+):
+    """Deterministic fuzz of real merge-file output, with varying hunk lengths,
+    key text, BOM and schema ids."""
+    rng = random.Random(212)
+    conflicts = {}
+    expected = {}
+    for number in range(32):
+        bom = "\ufeff" if number % 2 else ""
+        lines = ["title: base-%d\n" % number]
+        lines += [
+            "key%d: value-%d\n" % (i, rng.randrange(10000))
+            for i in range(rng.randrange(1, 8))
+        ]
+        head = bom + "---\n"
+        base = head + "".join(lines) + "updated: 2026-01-01\n" + _FIRST_TAIL
+        changed = list(lines)
+        for i in range(rng.randrange(1, len(lines) + 1)):
+            changed[i] = changed[i].replace(": ", ": project-")
+        ours = head + "".join(changed) + "updated: 2026-01-01\n" + _FIRST_TAIL
+        schema = "schema: format-%d/%d\n" % (number, rng.randrange(1, 10))
+        theirs = head + schema + base[len(head) :]
+        rel = "docs/schema%d.md" % number
+        conflicts[rel] = tuple(text.replace("\n", eol) for text in (base, ours, theirs))
+        expected[rel] = (head + schema + ours[len(head) :]).replace("\n", eol).encode()
+    project, env = _repo(tmp_path, conflicts, style)
+    result = _job(project, env)
+    assert result.returncode == 0, result.stderr
+    assert _unmerged(project, env) == [], result.stderr
+    for rel, data in expected.items():
+        assert (project / rel).read_bytes() == data
+    tree = _state(project)
+    index = project / ".git" / "index"
+    before = (index.read_bytes(), index.stat().st_mtime_ns)
+    again = _job(project, env)
+    assert (again.returncode, again.stderr) == (0, "")
+    assert _state(project) == tree
+    assert (index.read_bytes(), index.stat().st_mtime_ns) == before
+
+
+@pytest.mark.parametrize("stage", ["2", "3"])
+def test_checkout_line_conversion_that_differs_from_a_blob_is_refused(tmp_path, stage):
+    sides = tuple(text.replace("\n", "\r\n") for text in _STAMP_ONLY["docs/a.md"])
+    project, env = _repo(tmp_path, {"docs/a.md": sides})
+    path = project / "docs/a.md"
+    entries = _stages(project, env, "docs/a.md").splitlines()
+    blob = (
+        _git(
+            project,
+            env,
+            "hash-object",
+            "-w",
+            "--stdin",
+            input=sides[int(stage) - 1].replace("\r\n", "\n").encode(),
+        )
+        .decode()
+        .strip()
+    )
+    entries = [
+        line.replace(line.split()[1], blob) if line.split()[2] == stage else line
+        for line in entries
+    ]
+    _git(
+        project,
+        env,
+        "update-index",
+        "--index-info",
+        input=("\n".join(entries) + "\n").encode(),
+    )
+    before = path.read_bytes()
+    stages = _stages(project, env, "docs/a.md")
+    result = _job(project, env)
+    assert result.returncode == 0, result.stderr
+    assert "left docs/a.md: rebuilt sides differ from git stages" in result.stderr
+    assert path.read_bytes() == before
+    assert _stages(project, env, "docs/a.md") == stages
+
+
+@pytest.mark.parametrize("style", ["merge", "diff3", "zdiff3"])
+@pytest.mark.parametrize("schema", [False, True], ids=["date", "schema"])
+def test_resolution_without_stage_one_is_refused(tmp_path, style, schema):
+    base = "---\ntitle: old\n" + _FIRST_TAIL
+    if schema:
+        ours = base.replace("title: old", "title: mine")
+        theirs = base.replace("---\n", "---\nschema: doc/1\n", 1)
+    else:
+        base, ours, theirs = _STAMP_ONLY["docs/a.md"]
+    project, env = _repo(tmp_path, {"docs/schema.md": (base, ours, theirs)}, style)
+    stages = _stages(project, env, "docs/schema.md").splitlines()
+    kept = ["0 %s\tdocs/schema.md" % ("0" * 40)]
+    kept += [line for line in stages if line.split()[2] != "1"]
+    _git(
+        project,
+        env,
+        "update-index",
+        "--index-info",
+        input=("\n".join(kept) + "\n").encode(),
+    )
+    path = project / "docs/schema.md"
+    before = path.read_bytes()
+    index = (project / ".git" / "index").read_bytes()
+    result = _job(project, env)
+    assert result.returncode == 0, result.stderr
+    assert "left docs/schema.md: no base side" in result.stderr
+    assert path.read_bytes() == before
+    assert (project / ".git" / "index").read_bytes() == index
+
+
+# An additional template date edit and separators other than LF/CRLF keep
+# this outside the schema-insertion accept-list.
 _FIRST_TAIL = "---\n\n# t\n\nbody line\n"
 _SEPARATORS = [
     pytest.param("\n", id="lf"),
@@ -351,14 +573,13 @@ def _first_key(first, updated, *, stamp=False):
     ],
 )
 @pytest.mark.parametrize("eol", _SEPARATORS)
-def test_a_stamp_beside_an_edited_first_key_is_left_with_the_file_and_the_index_untouched(
+def test_schema_beside_an_edited_first_key_resolves_only_the_exact_shape(
     tmp_path, eol, template_updated, project_updated
 ):
     base = _first_key("title: t\n", "2026-01-01")
-    # A separator other than \n or \r\n ends the key's text and git still
-    # reads one line up to the \n that follows.
-    end = eol if eol in ("\n", "\r\n") else eol + "\n"
-    ours = _first_key("title: mine" + end, project_updated)
+    # Git reads through a non-LF separator; the fixture must keep it bare so
+    # CR and CRLF exercise distinct byte sequences.
+    ours = _first_key("title: mine" + eol, project_updated)
     theirs = _first_key("title: t\n", template_updated, stamp=True)
     project, env = _repo(tmp_path, {"docs/f.md": (base, ours, theirs)})
     path = project / "docs/f.md"
@@ -371,6 +592,13 @@ def test_a_stamp_beside_an_edited_first_key_is_left_with_the_file_and_the_index_
     r = _job(project, env)
 
     assert r.returncode == 0, r.stderr
+    if eol in ("\n", "\r\n") and template_updated == project_updated:
+        assert (
+            path.read_bytes()
+            == ours.replace("---\n", "---\nschema: keel-doc/1\n", 1).encode()
+        )
+        assert _unmerged(project, env) == []
+        return
     assert path.read_bytes() == before
     assert _stages(project, env, "docs/f.md") == stages
     assert _unmerged(project, env) == ["docs/f.md"]

@@ -159,3 +159,28 @@ def test_malformed_span_replies_refuse_without_inputs(
     message = str(caught.value)
     assert "doc_drift.forbidden_phrases" in message and "repair" in message
     assert "private" not in message
+
+
+@pytest.mark.parametrize("extra", [0, 1], ids=["at-limit", "past-limit"])
+def test_child_depth_boundary(monkeypatch, extra):
+    from scripts import bounded_match, config_loader
+
+    depth = config_loader.JSON_MAX_DEPTH + extra
+    output = "[" * depth + "0" + "]" * depth
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *a, **kw: subprocess.CompletedProcess(a[0], 0, output, ""),
+    )
+    if extra:
+        with pytest.raises(AssertionError) as caught:
+            bounded_match._run_child("", [], "key", "", 1)
+        assert str(caught.value) == (
+            "key: regex child output does not parse as JSON; repair key with a simpler "
+            "valid regular expression, then rerun (deadline: tests.child_timeout_seconds)"
+        )
+    else:
+        result = bounded_match._run_child("", [], "key", "", 1)
+        for _ in range(depth):
+            result = result[0]
+        assert result == 0

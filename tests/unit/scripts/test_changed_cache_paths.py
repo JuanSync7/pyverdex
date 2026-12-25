@@ -116,8 +116,32 @@ def test_cache_path_has_a_typed_default():
     )
 
 
-@pytest.mark.parametrize("path", [".cache/loop", ".cache/tracked", "authored/loop"])
-def test_structural_walks_skip_only_the_validated_cache(project, path):
+def _repo_with(root, ignore, tracked=()):
+    """Make *root* a git work tree that ignores *ignore* and tracks *tracked*
+    (added by force), so a walk's decision to leave a cache out is git's."""
+
+    def git(*args):
+        subprocess.run(
+            ["git", *args],
+            cwd=str(root),
+            env=build_child_env(),
+            check=True,
+            capture_output=True,
+        )
+
+    git("init", "--quiet")
+    (root / ".gitignore").write_text("".join(line + "\n" for line in ignore))
+    for name in tracked:
+        git("add", "--force", name)
+
+
+# A cache is left out only when git ignores it and tracks nothing under it; a
+# value naming anything else stays walked, so no gate passes over its files.
+@pytest.mark.parametrize(
+    ("path", "left_out"),
+    [(".cache/loop", True), ("authored/loop", True), (".cache/tracked", False)],
+)
+def test_structural_walks_skip_only_the_validated_cache(project, path, left_out):
     (project / "config/project.json").write_text(
         json.dumps({"tests": {"cache_dir": path}})
     )
@@ -125,12 +149,39 @@ def test_structural_walks_skip_only_the_validated_cache(project, path):
         directory = project / relative
         directory.mkdir(parents=True)
         (directory / "README.md").write_text("generated or authored text\n")
+    _repo_with(
+        project,
+        [".cache/loop/", "authored/loop/", ".cache/tracked/"],
+        tracked=[".cache/tracked/README.md"],
+    )
     for walker in (cs.walk, cs.sorted_walk):
         walked = {
-            Path(path).relative_to(project).as_posix() for path, _, _ in walker(project)
+            Path(found).relative_to(project).as_posix()
+            for found, _, _ in walker(project)
         }
         for relative in (".cache/loop", ".cache/tracked", "authored/loop"):
-            assert (relative not in walked) == (path == relative), walked
+            assert (relative not in walked) == (left_out and path == relative), walked
+
+
+@pytest.mark.parametrize("path", ["src", "link"])
+def test_a_walk_never_skips_a_tracked_directory_or_the_checkout(project, path):
+    # The reported shapes: the cache names a tracked directory, or a link
+    # that leads back to the checkout. Either left every file unjudged.
+    (project / "src").mkdir()
+    (project / "src/mod.py").write_text("x = 1\n")
+    (project / "link").symlink_to(".", target_is_directory=True)
+    (project / "config/project.json").write_text(
+        json.dumps({"tests": {"cache_dir": path}})
+    )
+    _repo_with(project, [path + "/"], tracked=["src/mod.py"])
+    for walker in (cs.walk, cs.sorted_walk):
+        walked_dirs = {
+            Path(found).relative_to(project).as_posix()
+            for found, _, _ in walker(project)
+        }
+        assert "src" in walked_dirs, walked_dirs
+    cs.check_H()
+    assert any("tests.cache_dir" in error for error in cs.errors), cs.errors
 
 
 def _walked(walker, root):
@@ -149,6 +200,7 @@ def test_a_walk_of_another_tree_leaves_out_that_tree_s_cache(project, tmp_path):
     for relative in (".cache/loop", ".cache/other"):
         (other / relative).mkdir(parents=True)
         (other / relative / "README.md").write_text("cache\n")
+    _repo_with(other, [".cache/other/"])
     for walker in (cs.walk, cs.sorted_walk):
         walked = _walked(walker, other)
         assert ".cache/other" not in walked, walked
@@ -178,6 +230,7 @@ def test_a_walk_of_a_subtree_keeps_the_checkout_s_cache(project):
     )
     (project / ".cache/loop").mkdir(parents=True)
     (project / ".cache/kept").mkdir(parents=True)
+    _repo_with(project, [".cache/loop/"])
     walked = _walked(cs.walk, project / ".cache")
     assert "loop" not in walked and "kept" in walked, walked
 
@@ -219,3 +272,14 @@ def test_cache_write_authorization_asks_a_real_repository(tmp_path, kind):
 def test_cache_write_authorization_fails_closed_without_git(tmp_path):
     with pytest.raises(cs.git_tree.NoGitError):
         changed_cache.cache_path(str(tmp_path), {"tests": {"cache_dir": "cache"}})
+
+
+def test_structure_refuses_a_cache_that_links_to_the_checkout(project):
+    (project / "loop").symlink_to(".", target_is_directory=True)
+    (project / "config/project.json").write_text(
+        json.dumps({"tests": {"cache_dir": "loop"}})
+    )
+    cs.check_H()
+    assert any(
+        "tests.cache_dir" in error and "checkout itself" in error for error in cs.errors
+    ), cs.errors

@@ -43,6 +43,23 @@ def _by_id(replies):
     return {reply["id"]: reply for reply in replies}
 
 
+@pytest.mark.endpoint("mcp keel-actions/rebuild_index")
+def test_invalid_action_arguments_are_refused_over_real_stdio(mcp_session):
+    replies = mcp_session(
+        _server("action_server.py"),
+        [
+            _call(1, "rebuild_index", {"execute": "false"}),
+            _call(2, "rebuild_index", {"extra": 1}),
+            _call(3, "rebuild_index", None),
+            {"jsonrpc": "2.0", "id": 4, "method": "tools/list"},
+        ],
+    )
+    indexed = _by_id(replies)
+    for request_id in (1, 2, 3):
+        assert indexed[request_id]["error"]["code"] == -32602
+    assert indexed[4]["result"]["tools"][0]["name"] == "rebuild_index"
+
+
 @pytest.mark.endpoint("mcp keel-wiki-qa/wiki_answer")
 def test_wiki_answer_over_real_stdio(mcp_session, real_corpus):
     replies = mcp_session(

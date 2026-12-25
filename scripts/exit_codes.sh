@@ -5,10 +5,10 @@
 # shellcheck shell=sh disable=SC2034
 
 # it ran and found nothing wrong, or it skipped and said why -- nothing
-EXIT_SUCCESS=0
+EXIT_OK=0
 
 # it ran and the answer is no: a check found something, or the work did not succeed -- read the last stderr line, fix what it names, and run it again
-EXIT_FAILURE=1
+EXIT_FAILED=1
 
 # it refused before judging: wrong usage, bad config, or an input it could not read -- correct the call or the input the last stderr line names, and run it again
 EXIT_USAGE=2
@@ -37,15 +37,15 @@ _exit_codes_refuse() {
     exit "$EXIT_USAGE"
 }
 
-# End the script with CODE, a member other than SUCCESS, after printing
+# End the script with CODE, a member other than OK, after printing
 # `WHAT: ON; NEXT` to stderr: what failed, on which input, what to do next.
 exit_fail() {
     if [ "$#" -ne 4 ]; then
         _exit_codes_refuse "exit_fail: takes four arguments, CODE WHAT ON NEXT, and got $#"
     fi
     case "$1" in
-    "$EXIT_FAILURE" | "$EXIT_USAGE" | "$EXIT_RED_RECORD" | "$EXIT_BACKEND_ABSENT" | "$EXIT_NO_CAPACITY" | "$EXIT_NOTHING_JUDGED" | "$EXIT_CONFIG" | "$EXIT_INTERRUPTED") ;;
-    *) _exit_codes_refuse "exit_fail: $1 is not a failure member; pass \"\$EXIT_<NAME>\" for a member other than SUCCESS" ;;
+    "$EXIT_FAILED" | "$EXIT_USAGE" | "$EXIT_RED_RECORD" | "$EXIT_BACKEND_ABSENT" | "$EXIT_NO_CAPACITY" | "$EXIT_NOTHING_JUDGED" | "$EXIT_CONFIG" | "$EXIT_INTERRUPTED") ;;
+    *) _exit_codes_refuse "exit_fail: $1 is not a failure member; pass \"\$EXIT_<NAME>\" for a member other than OK" ;;
     esac
     for _exit_codes_part in "$2" "$3" "$4"; do
         case "$_exit_codes_part" in

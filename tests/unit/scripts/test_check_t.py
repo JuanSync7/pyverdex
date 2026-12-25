@@ -14,6 +14,7 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure as cs  # noqa: E402
+import config_loader  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -181,10 +182,9 @@ def test_nonascii_document_numbers_are_refused(section, reader):
 
 def _deep_member():
     member = []
-    for _ in range(sys.getrecursionlimit() * 2):
+    for _ in range(config_loader.JSON_MAX_DEPTH + 1):
         member = [member]
-    with pytest.raises(RecursionError):
-        str(member)
+    assert config_loader.quoted(member) == "<hidden: nested too deep to show>"
     return member
 
 
@@ -214,6 +214,6 @@ def test_deep_practice_members_already_render_without_a_traceback(reader, member
     if reader == "T":
         errs = cs._mechanism_findings(reg, set(), set(), set(), lambda _: None)
     else:
-        errs = cs._policy_reachability_findings(reg, {"AGENT.md": "", "d.md": ""})
+        errs = cs._policy_reachability_findings(reg, {"AGENTS.md": "", "d.md": ""})
     assert len(errs) <= 1, errs
     assert all("config/practices.json" in err for err in errs), errs

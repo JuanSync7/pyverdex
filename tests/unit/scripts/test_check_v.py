@@ -17,6 +17,7 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure as cs  # noqa: E402
 import config_loader  # noqa: E402
+from atomic_write import __all__ as atomic_writers  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -118,6 +119,28 @@ def test_line_numbers_are_reported_so_the_fix_is_findable():
     assert _sites(src) == [(4, "os.remove")]
 
 
+_ATOMIC_IMPORTS = (
+    ("from scripts.atomic_write import {name}", "{name}"),
+    ("from atomic_write import {name}", "{name}"),
+    ("import scripts.atomic_write", "scripts.atomic_write.{name}"),
+    ("import atomic_write", "atomic_write.{name}"),
+    ("from scripts import atomic_write", "atomic_write.{name}"),
+)
+
+
+@pytest.mark.parametrize("name", atomic_writers)
+@pytest.mark.parametrize("statement,callee", _ATOMIC_IMPORTS)
+def test_atomic_writer_exports_are_visible_write_sites(name, statement, callee):
+    src = statement.format(name=name) + "\n" + callee.format(name=name) + "(p, s)\n"
+    assert _sites(src) == [(2, "atomic_write." + name)]
+
+
+def test_an_unimported_or_unrelated_writer_name_is_not_a_write():
+    assert _sites("write_if_changed(p, s)\n") == []
+    assert _sites("from other import write_if_changed\nwrite_if_changed(p, s)\n") == []
+    assert _sites("import other\nother.write_if_changed(p, s)\n") == []
+
+
 # --- the declaration rules ------------------------------------------------------
 
 
@@ -135,6 +158,46 @@ def _header(**keys):
 
 
 _PROOF = "test:tests/integration/test_idempotence.py"
+
+
+@pytest.mark.parametrize("statement,callee", _ATOMIC_IMPORTS)
+@pytest.mark.parametrize("effect", [None, "read-only", "writes"])
+def test_atomic_writer_calls_require_an_honest_header(statement, callee, effect):
+    keys = {} if effect is None else {"effect": effect}
+    if effect == "writes":
+        keys.update(rerun="fixed-point", rerun_proof=_PROOF)
+    src = _header(**keys)
+    src += statement.format(name="write_if_changed") + "\n"
+    src += callee.format(name="write_if_changed") + "(p, s)\n"
+    errs, warns = _find({"scripts/w.py": src})
+    assert warns == [], warns
+    if effect == "writes":
+        assert errs == [], errs
+    else:
+        assert len(errs) == 1, errs
+        assert (
+            "effect: writes" in errs[0] and "atomic_write.write_if_changed" in errs[0]
+        )
+
+
+@pytest.mark.parametrize(
+    "statement,callee",
+    [
+        ("from scripts.atomic_write import write_if_changed as w", "w"),
+        ("from atomic_write import write_if_changed as w", "w"),
+        ("import scripts.atomic_write as a", "a.write_if_changed"),
+        ("import atomic_write as a", "a.write_if_changed"),
+        ("from scripts import atomic_write as a", "a.write_if_changed"),
+        ("from atomic_write import *", "write_if_changed"),
+    ],
+)
+def test_atomic_writer_imports_outside_the_grammar_cannot_be_judged(statement, callee):
+    src = _header(effect="writes", rerun="fixed-point", rerun_proof=_PROOF)
+    src += statement + "\n" + callee + "(p, s)\n"
+    errs, warns = _find({"scripts/w.py": src})
+    assert warns == [], warns
+    assert len(errs) == 1, errs
+    assert "scripts/w.py:" in errs[0] and "cannot judge" in errs[0], errs
 
 
 def test_a_declared_fixed_point_writer_passes():

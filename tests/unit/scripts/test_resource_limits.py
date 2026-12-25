@@ -8,12 +8,14 @@ summary: scripts/resource_limits.py `run_bounded` starts a child through the chi
 import contextlib
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
+from unittest.mock import create_autospec
 
 import pytest
 
@@ -27,6 +29,202 @@ import process_state  # noqa: E402
 pytestmark = pytest.mark.unit
 
 _PY = sys.executable
+
+
+def test_members_without_proc_keeps_the_leader_unreaped_for_cleanup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    proc = create_autospec(subprocess.Popen, instance=True)
+    proc.pid = 123
+    proc.returncode = None
+    reaped: list[bool] = []
+
+    def poll() -> int:
+        reaped.append(True)
+        proc.returncode = 0
+        return 0
+
+    proc.poll.side_effect = poll
+    session = resource_limits.ChildSession(0)
+    session.proc = proc
+    sent: list[tuple[int, int]] = []
+    monkeypatch.setattr(session, "_listed", lambda: None)
+    monkeypatch.setattr(os, "waitid", lambda *args: None)
+    monkeypatch.setattr(os, "killpg", lambda *args: sent.append(args))
+    assert session.members() == (True, [])
+    session.kill()
+    assert reaped == []
+    assert (proc.pid, signal.SIGKILL) in sent
+
+
+def test_final_pipe_drain_bounds_bytes_from_a_continuous_writer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reader = object.__new__(resource_limits.PipeReader)
+    reader._fd = 123
+    reader._eof = threading.Event()
+    reader._chunks = []
+    reader._size = 0
+    reader._cap = None
+    reader._on_over = None
+    reader.over = False
+    reads: list[int] = []
+
+    def read(_fd: int, size: int) -> bytes:
+        reads.append(size)
+        return b"x" * size if len(reads) <= 64 else b""
+
+    monkeypatch.setattr(resource_limits, "_ready", lambda *args, **kwargs: True)
+    monkeypatch.setattr(os, "read", read)
+    reader._drain()
+    assert sum(map(len, reader._chunks)) <= resource_limits._CHUNK + 1
+    assert len(reads) <= 2
+
+
+@pytest.mark.parametrize("probe_error", [None, PermissionError])
+def test_exited_leader_without_proc_has_unknown_members_and_sends_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    probe_error: type[PermissionError] | None,
+) -> None:
+    session = resource_limits.ChildSession(0)
+    proc = create_autospec(subprocess.Popen, instance=True)
+    proc.pid, proc.returncode = 123, None
+    session.proc = proc
+    sent: list[tuple[int, int]] = []
+    monkeypatch.setattr(resource_limits, "session_members", lambda sid: None)
+    monkeypatch.setattr(session, "exit_status", lambda: 0)
+    monkeypatch.setattr(os, "waitid", lambda *args: None)
+
+    def probe(pid: int, sig: int) -> None:
+        sent.append((pid, sig))
+        if probe_error is not None:
+            raise probe_error
+
+    monkeypatch.setattr(os, "killpg", probe)
+    assert session.members() == (None, [])
+    assert not [sig for _pid, sig in sent if sig != 0]
+    proc.poll.assert_not_called()
+    assert not caplog.records
+
+
+def test_reaped_leader_without_proc_or_waitid_still_probes_its_group(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = resource_limits.ChildSession(0)
+    proc = create_autospec(subprocess.Popen, instance=True)
+    proc.pid, proc.returncode = 123, 0
+    session.proc = proc
+    sent: list[tuple[int, int]] = []
+    monkeypatch.setattr(session, "_listed", lambda: None)
+    monkeypatch.delattr(os, "waitid")
+    monkeypatch.setattr(os, "killpg", lambda *args: sent.append(args))
+    assert session.members() == (True, [])
+    assert sent == [(123, 0)]
+
+
+def test_default_runner_without_proc_returns_the_exited_leaders_status(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import run_make_target
+
+    monkeypatch.setattr(resource_limits, "session_members", lambda sid: None)
+    assert run_make_target._default_runner(["/bin/true"], str(_ROOT), 10, 0) == (0, "")
+    assert not caplog.records
+
+
+@pytest.mark.parametrize("use_proc", [False, True])
+@pytest.mark.parametrize("use_waitid", [False, True])
+@pytest.mark.parametrize("case", ["clean", "leftover", "term-cleanup", "ignore-term"])
+def test_membership_capabilities_over_real_processes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    case: str,
+    *,
+    use_proc: bool,
+    use_waitid: bool,
+) -> None:
+    """Run only in the private PID namespace: a query never ends a child."""
+    import run_make_target as runner
+
+    # The runner takes the environment policy from the project it runs in.
+    (tmp_path / "config").mkdir()
+    shutil.copy2(_ROOT / "config/project.json", tmp_path / "config/project.json")
+
+    if not use_proc:
+        monkeypatch.setattr(resource_limits, "session_members", lambda sid: None)
+    if not use_waitid:
+        monkeypatch.delattr(os, "waitid")
+    pidfile, cleaned = tmp_path / "member.pid", tmp_path / "cleaned"
+    body = "pass"
+    if case != "clean":
+        handler = (
+            "def term(sig, frame):\n"
+            "    time.sleep(0.5)\n"
+            "    open(%r, 'w').write('finished')\n"
+            "    raise SystemExit(0)\n"
+            "signal.signal(signal.SIGTERM, term)\n" % str(cleaned)
+            if case == "term-cleanup"
+            else "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        )
+        body = (
+            "import os, signal, time\n"
+            "r, w = os.pipe()\n"
+            "pid = os.fork()\n"
+            "if pid == 0:\n"
+            "    os.close(r)\n"
+            + "".join("    " + line + "\n" for line in handler.splitlines())
+            + "    os.write(w, b'R')\n"
+            "    os.close(w)\n"
+            "    os.close(1)\n"
+            "    os.close(2)\n"
+            "    time.sleep(60)\n"
+            "else:\n"
+            "    os.close(w)\n"
+            "    os.read(r, 1)\n"
+            "    open(%r, 'w').write(str(pid))\n"
+            % str(pidfile)
+            + ("    time.sleep(60)\n" if case != "leftover" else "")
+        )
+    try:
+        command = [_PY, "-c", body]
+        if case == "clean":
+            assert runner._default_runner(command, str(tmp_path), 10, 0) == (0, "")
+            assert not caplog.records
+        elif case == "leftover":
+            with pytest.raises(runner.LeftRunning) as caught:
+                runner._default_runner(command, str(tmp_path), 10, 0)
+            assert caught.value.returncode == 0
+            assert caught.value.ended is (use_proc and use_waitid)
+            if not use_proc and use_waitid:
+                assert "unverified" in caplog.text and "not ended" in caplog.text
+        else:
+            with pytest.raises(runner.TimedOut):
+                runner._default_runner(command, str(tmp_path), 1, 5)
+            assert cleaned.exists() is (case == "term-cleanup")
+            assert _gone_within(int(pidfile.read_text()), 5)
+    finally:
+        if pidfile.exists():
+            with contextlib.suppress(ProcessLookupError):  # noqa: DROP002 -- teardown: a process already gone is the end state it wants
+                os.kill(int(pidfile.read_text()), signal.SIGKILL)
+
+
+@pytest.mark.parametrize("size", [1, resource_limits._CHUNK])
+def test_final_pipe_drain_reads_eof_after_the_last_chunk(
+    monkeypatch: pytest.MonkeyPatch, size: int
+) -> None:
+    reader = object.__new__(resource_limits.PipeReader)
+    reader._fd = 123
+    reader._eof = threading.Event()
+    reader._chunks, reader._size, reader._cap, reader.over = [], 0, None, False
+    chunks = iter([b"x" * size, b""])
+    monkeypatch.setattr(resource_limits, "_ready", lambda *args, **kwargs: True)
+    monkeypatch.setattr(os, "read", lambda fd, count: next(chunks)[:count])
+    reader._drain()
+    assert reader.eof
+    assert b"".join(reader._chunks) == b"x" * size
 
 
 def _gone_within(pid, seconds):
@@ -66,6 +264,177 @@ def test_the_child_gets_the_allowlisted_environment(monkeypatch):
         max_output_bytes=1024,
     )
     assert done.stdout.strip() == "None"
+
+
+def test_gated_exec_preserves_the_exact_allowlisted_environment():
+    from scripts.child_env import build_child_env
+
+    # A non-Python target observes the environment before Python can coerce locale.
+    done = resource_limits.run_bounded(
+        ["/usr/bin/env", "-0"], timeout=30, max_output_bytes=1 << 20
+    )
+    observed = dict(entry.split("=", 1) for entry in done.stdout.split("\0") if entry)
+    assert observed == build_child_env()
+
+
+@pytest.mark.parametrize(
+    "mode",
+    ["empty", "missing", "permission", "directory", "format", "large", "cwd", "null"],
+)
+@pytest.mark.parametrize("as_bytes", [False, True])
+def test_gated_exec_preserves_spawn_errors(tmp_path, mode, as_bytes):
+    program = tmp_path / "program"
+    if mode == "directory":
+        program.mkdir()
+    elif mode not in ("missing", "empty", "large", "cwd"):
+        program.write_text("invalid executable\n")
+        program.chmod(0o600 if mode == "permission" else 0o700)
+    command = [str(program)]
+    cwd = None
+    if mode == "empty":
+        command = [""]
+    elif mode == "large":
+        command = ["/bin/echo", "x" * 200000]
+    elif mode == "cwd":
+        command = ["/bin/echo", "RAN"]
+        cwd = str(tmp_path / "absent")
+    if mode == "null":
+        command.append("bad\0argument")
+    if as_bytes:
+        command = [os.fsencode(arg) for arg in command]
+    expected = ValueError if mode == "null" else OSError
+    with pytest.raises(expected) as original:
+        subprocess.Popen(command, cwd=cwd)
+    with pytest.raises(type(original.value)) as bounded:
+        resource_limits.run_bounded(command, cwd=cwd, timeout=30, max_output_bytes=1024)
+    if isinstance(original.value, OSError):
+        assert isinstance(bounded.value, OSError)
+        assert bounded.value.errno == original.value.errno
+        assert bounded.value.filename == original.value.filename
+
+
+@pytest.mark.parametrize("closed_fds", [(0,), (1,), (2,), (0, 1, 2)])
+def test_control_pipes_do_not_reuse_closed_standard_descriptors(tmp_path, closed_fds):
+    result = tmp_path / "result.json"
+    script = """
+import json, os
+from scripts import resource_limits
+for fd in %r:
+    os.close(fd)
+done = resource_limits.run_bounded(["/bin/echo", "RAN"], timeout=30,
+                                   max_output_bytes=1024)
+with open(%r, "w") as stream:
+    json.dump([done.returncode, done.stdout, done.stderr], stream)
+""" % (closed_fds, str(result))
+    proc = subprocess.run([_PY, "-c", script], capture_output=True, timeout=40)
+    assert proc.returncode == 0, proc.stderr.decode()
+    assert json.loads(result.read_text()) == [0, "RAN\n", ""]
+
+
+@pytest.mark.parametrize("kind", ["path", "bytes"])
+def test_gated_exec_accepts_filesystem_arguments(kind):
+    command = [Path("/bin/echo"), Path("RAN")]
+    if kind == "bytes":
+        command = [os.fsencode(arg) for arg in command]
+    done = resource_limits.run_bounded(command, timeout=30, max_output_bytes=1024)
+    assert (done.returncode, done.stdout) == (0, "RAN\n")
+
+
+def test_bootstrap_death_is_not_a_target_exit(monkeypatch):
+    monkeypatch.setattr(resource_limits, "_GATED_EXEC", "import sys; sys.exit(23)")
+    with pytest.raises(RuntimeError, match="bootstrap.*before exec"):
+        resource_limits.run_bounded(["/bin/true"], timeout=30, max_output_bytes=1024)
+
+
+@pytest.mark.parametrize("suffix", ["\u00e9", "\u4e2d", "\udcff"])
+@pytest.mark.parametrize("locale_name", ["C", "en_US.iso88591"])
+def test_gated_exec_preserves_runner_filesystem_bytes(
+    tmp_path: Path, suffix: str, locale_name: str
+) -> None:
+    script = r"""
+import json, locale, os, subprocess, sys
+from scripts import resource_limits
+try:
+    locale.setlocale(locale.LC_CTYPE, %r)
+except locale.Error:
+    sys.exit(77)
+assert sys.flags.utf8_mode == 1
+os.environ["HOME"] = "/tmp/" + %r
+program = os.fsencode(sys.argv[1]) + os.fsencode(%r)
+os.symlink(os.fsencode(sys.executable), program)
+probe = "import json, os, sys; print(json.dumps([os.environb[b'HOME'].hex(), [os.fsencode(a).hex() for a in sys.argv]]))"
+command = [program, b"-c", probe.encode("ascii"), os.fsencode(%r)]
+environment = resource_limits.build_child_env()
+with subprocess.Popen(command, env=environment, stdout=subprocess.PIPE,
+                      stderr=subprocess.PIPE) as plain:
+    expected, errors = plain.communicate(timeout=30)
+    assert plain.returncode == 0, errors
+done = resource_limits.run_bounded(command, timeout=30, max_output_bytes=4096)
+assert done.returncode == 0, done.stderr
+assert json.loads(done.stdout) == json.loads(expected), "filesystem bytes changed"
+"""
+    environment = resource_limits.build_child_env()
+    environment.pop("LC_ALL", None)
+    environment["LANG"] = locale_name
+    environment["LC_CTYPE"] = locale_name
+    done = subprocess.run(
+        [
+            _PY,
+            "-X",
+            "utf8",
+            "-c",
+            script % (locale_name, suffix, suffix, suffix),
+            str(tmp_path / "program-"),
+        ],
+        env=environment,
+        capture_output=True,
+        timeout=40,
+    )
+    if done.returncode == 77:
+        pytest.skip("requested locale is not installed: " + locale_name)
+    assert done.returncode == 0, done.stderr.decode("utf-8", "replace")
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "UnicodeEncodeError('ascii', '\\u4e2d', 0, 1, 'probe')",
+        "RuntimeError('probe')",
+        "SystemExit(0)",
+    ],
+)
+def test_bootstrap_exception_at_exec_is_not_a_target_exit(
+    monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    # A stand-in exec fails after the marker, where EOF alone resembles exec.
+    prefix = (
+        "import os\ndef broken(*args):\n    raise %s\nos.execvpe = broken\n"
+    ) % failure
+    monkeypatch.setattr(
+        resource_limits, "_GATED_EXEC", prefix + resource_limits._GATED_EXEC
+    )
+    with pytest.raises(RuntimeError, match="bootstrap.*before exec"):
+        resource_limits.run_bounded(["/bin/true"], timeout=30, max_output_bytes=1024)
+
+
+def test_watcher_spawn_failure_does_not_execute_the_target(tmp_path, monkeypatch):
+    marker = tmp_path / "ran"
+
+    def refused(pid):
+        # Give an ungated target time to leave evidence before teardown ends it.
+        deadline = time.monotonic() + 0.5
+        while not marker.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        raise OSError("watcher unavailable")
+
+    monkeypatch.setattr(resource_limits, "_watch", refused)
+    with pytest.raises(OSError, match="watcher unavailable"):
+        resource_limits.run_bounded(
+            [_PY, "-c", "open(%r, 'w').close()" % str(marker)],
+            timeout=30,
+            max_output_bytes=1024,
+        )
+    assert not marker.exists()
 
 
 def test_a_child_past_its_time_limit_has_its_session_ended_and_is_refused(tmp_path):
@@ -204,6 +573,8 @@ def test_an_exception_while_the_child_runs_ends_its_session(tmp_path, monkeypatc
 
     def interrupted(session, deadline):
         while not pidfile.exists() or not pidfile.read_text():
+            assert session.exit_status() is None, "child exited before readiness"
+            assert time.monotonic() < deadline, "readiness deadline expired"
             time.sleep(0.02)
         raise KeyboardInterrupt
 
@@ -214,6 +585,39 @@ def test_an_exception_while_the_child_runs_ends_its_session(tmp_path, monkeypatc
         assert _gone_within(int(pidfile.read_text()), 5)
     finally:
         _kill(pidfile)
+
+
+@pytest.mark.parametrize("ended", [False, True])
+def test_exception_probe_refuses_a_child_that_never_becomes_ready(
+    tmp_path, monkeypatch, ended
+):
+    calls = []
+
+    def bounded_sleep(seconds):
+        calls.append(seconds)
+        if len(calls) > 2:
+            raise RuntimeError("unbounded readiness loop")
+
+    def run_probe(*args):
+        session = resource_limits.ChildSession(0)
+        monkeypatch.setattr(session, "exit_status", lambda: 1 if ended else None)
+        return session.wait_exit(0)
+
+    monkeypatch.setattr(time, "sleep", bounded_sleep)
+    monkeypatch.setattr(resource_limits, "run_bounded", run_probe)
+    with pytest.raises(AssertionError, match="child exited|deadline"):
+        test_an_exception_while_the_child_runs_ends_its_session(tmp_path, monkeypatch)
+
+
+def test_exception_probe_refuses_a_child_that_exits_immediately(tmp_path, monkeypatch):
+    run_bounded = resource_limits.run_bounded
+
+    def run_empty_child(*args):
+        return run_bounded([_PY, "-c", "pass"], 5, 64)
+
+    monkeypatch.setattr(resource_limits, "run_bounded", run_empty_child)
+    with pytest.raises(AssertionError, match="child exited before readiness"):
+        test_an_exception_while_the_child_runs_ends_its_session(tmp_path, monkeypatch)
 
 
 @pytest.mark.parametrize("stream", ["stdout", "stderr"])
@@ -510,6 +914,39 @@ def test_a_sigkilled_runner_leaves_no_bounded_child_running(tmp_path):
 
 
 @pytest.mark.skipif(not os.path.isdir("/proc"), reason="reads a pid's state in /proc")
+def test_runner_killed_between_child_and_watcher_starts_leaves_no_survivor(tmp_path):
+    """Run only in a private PID namespace: kill at the pre-watcher boundary."""
+    pid_file = tmp_path / "pending.pid"
+    probe = _start_probe(
+        tmp_path,
+        "_spawn = resource_limits.subprocess.Popen\n"
+        "def spawn(*args, **kwargs):\n"
+        "    child = _spawn(*args, **kwargs)\n"
+        "    open(%r, 'w').write(str(child.pid) + '\\n')\n"
+        "    return child\n"
+        "resource_limits.subprocess.Popen = spawn\n"
+        "def before_watch(pid):\n"
+        "    open('before.watch', 'w').close()\n"
+        "    signal.pause()\n"
+        "resource_limits._watch = before_watch\n"
+        "resource_limits.run_bounded([sys.executable, '-c', "
+        "'import time; time.sleep(60)'], timeout=60, max_output_bytes=1000)\n"
+        % str(pid_file),
+    )
+    child = None
+    try:
+        _wait_for((tmp_path / "before.watch").exists, 10, "watch boundary not reached")
+        child = _started_child(pid_file)
+        os.kill(probe.pid, signal.SIGKILL)
+        assert probe.wait(10) == -signal.SIGKILL
+        _wait_for(
+            lambda: not process_state.alive(child), 3, "pre-watcher child survived"
+        )
+    finally:
+        _reap_probe(probe, child)
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc"), reason="reads a pid's state in /proc")
 def test_a_server_stopped_once_ends_the_bounded_children_still_running(tmp_path):
     """A request thread still in run_bounded when a server's stop has run
     its course would hold the process's exit for the child's whole limit;
@@ -557,6 +994,49 @@ def test_a_leftover_in_the_session_is_ended_and_named_without_its_arguments(
     message = record.getMessage()
     assert "%d (%s)" % (grandchild, os.path.basename(_PY)) in message, message
     assert "sleep" not in message, "a leftover's arguments reached the log"
+
+
+def test_an_unlisted_leftover_is_reported_as_unverified_and_not_ended(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Run only in the private PID namespace: reap, probe, report, never kill."""
+    pidfile = tmp_path / "member.pid"
+    monkeypatch.setattr(resource_limits, "session_members", lambda sid: None)
+    try:
+        done = resource_limits.run_bounded(
+            [_PY, "-c", _holder(pidfile, "stdin")],
+            timeout=10,
+            max_output_bytes=64,
+        )
+        assert done.returncode == 0
+        assert process_state.alive(int(pidfile.read_text()))
+        assert "not ended" in caplog.text and "unverified" in caplog.text
+        assert "sent SIGKILL" not in caplog.text
+    finally:
+        _kill(pidfile)
+
+
+def test_a_listed_leftover_without_waitid_is_reported_as_known_and_not_ended(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Run only in the private PID namespace: the reaped leader prevents killing."""
+    pidfile = tmp_path / "member.pid"
+    monkeypatch.delattr(os, "waitid")
+    try:
+        done = resource_limits.run_bounded(
+            [_PY, "-c", _holder(pidfile, "stdin")],
+            timeout=10,
+            max_output_bytes=64,
+        )
+        assert done.returncode == 0
+        assert process_state.alive(int(pidfile.read_text()))
+        assert (
+            "%d (%s)" % (int(pidfile.read_text()), os.path.basename(_PY)) in caplog.text
+        )
+        assert "not ended because the leader was reaped" in caplog.text
+        assert "unverified" not in caplog.text
+    finally:
+        _kill(pidfile)
 
 
 @pytest.mark.skipif(not os.path.isdir("/proc"), reason="lists pipe holders in /proc")
@@ -961,3 +1441,31 @@ def test_run_tool_ends_a_child_past_the_configured_time(tmp_path, monkeypatch):
         )
     assert time.monotonic() - started < 15
     assert "agents.tool_timeout_seconds" in str(caught.value)
+
+
+@pytest.mark.parametrize("for_write", [False, True])
+def test_pipe_readiness_accepts_a_descriptor_above_selects_limit(
+    *,
+    for_write: bool,
+) -> None:
+    import fcntl
+
+    read_fd, write_fd = os.pipe()
+    high = fcntl.fcntl(write_fd if for_write else read_fd, fcntl.F_DUPFD, 1100)
+    try:
+        os.write(write_fd, b"x")
+        assert resource_limits._ready(high, for_write=for_write)
+        if not for_write:
+            reader = object.__new__(resource_limits.PipeReader)
+            reader._fd = high
+            reader._eof = threading.Event()
+            reader._chunks = []
+            reader._size = 0
+            reader._cap = None
+            reader.over = False
+            reader._drain()
+            assert b"".join(reader._chunks) == b"x"
+    finally:
+        os.close(high)
+        os.close(read_fd)
+        os.close(write_fd)

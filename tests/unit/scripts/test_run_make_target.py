@@ -2,7 +2,7 @@
 title: Unit — run_make_target (the read-only gate runner)
 kind: tests
 layer: n/a
-summary: run_target runs a make target only when its effect label, closed over its prerequisites, falls inside config/project.json `make_targets.gate_effects`; it refuses an unknown, unlabelled or wider target, an extra argument that is not a NAME=VALUE variable, a variable outside `make_targets.gate_vars` (make's control variables, the guard and the unattended variables among them), a value that is not one path-like word, a tree without git and a project without the policy, all without calling the runner. It passes the gate-runner variable last, so the Makefile's WRITE_GUARD refuses whatever the caller supplied, and fails a green run that changed the tree, naming the paths. A `make_targets.gate_vars` value found in the runner's own environment is forwarded on make's command line under the same one-word rule, an explicit one wins, and a bad one is refused before make runs. make and git get the allowlisted environment from scripts/child_env.py, never the runner's own. An allowlist that cannot be built, or that would copy a gate variable carrying a credential, is a refusal before anything runs and before any message could quote the value; a gate value, explicit or forwarded, that carries a credential is refused by name even when opted in, and no refusal quotes a value; and a ChildEnvError during the run or a tree that cannot be re-read afterwards is red, never a traceback. The runner and the snapshot are injected for those cases, so no make or git process runs in them. The default runner's own cases put a fake `make` (a short Python script) first on PATH that starts a grandchild, and prove that a timeout, a KeyboardInterrupt and a SIGTERM to the runner end the whole group, that an ignored SIGTERM is followed by SIGKILL after the grace, that a SIGTERM handler gets that grace, and that a process left behind after make exits is ended, named by pid and command, and turns a green make red while a failing make keeps its own status; each polls with a bound and kills only the pids it started. Further cases prove that the stop and the leak count reach every process in make's session, a process that left make's group for one of its own (GNU `timeout`) included; that output a process outside the session still holds makes the run red, naming it, without signalling it; that no signal goes to an id once make is reaped (an os.killpg recorder, in a child interpreter where a SIGTERM is sent at the moment under test) and that make stays unreaped while its leftovers are signalled; that a Ctrl-C or SIGTERM landing inside Popen still ends make, with the Ctrl-C child explicitly installing Python's interrupt handler so an inherited ignored SIGINT cannot swallow the injection; that a background job ending just after make is not a leak; that under an ignored SIGCHLD a stop just after make exits signals only held ids, a green make keeps its status, a leftover is ended, and the caller's SIGCHLD is put back, while off the main thread the run is refused before make starts; that a make another waiter reaped is red at once, a stop after that reap sends nothing, and its leftovers are named as not ended (settled first), or said to be unlisted and possibly still running without /proc; that output held by holders the runner cannot list is still an unlisted escape; that a SIGTERM after a timed-out make is reaped sends nothing; and that a runner killed with SIGKILL leaves none of make's tree running, through the watcher scripts/resource_limits.py starts beside make. The time limit and grace come from config/project.json `make_targets` through scripts/config_loader.py, the loader's default when the key is absent, a bad value or one past its row's upper bound is CONFIG or a refusal naming the key, `--timeout` overrides the configured limit within the same bound, and the configured grace outlasts `e2e.server.stop_timeout_s`. A policy refusal it passes on keeps configured text holding an `@` hidden.
+summary: run_target runs a make target only when its effect label, closed over its prerequisites, falls inside config/project.json `make_targets.gate_effects`; it refuses an unknown, unlabelled or wider target, an extra argument that is not a NAME=VALUE variable, a variable outside `make_targets.gate_vars` (make's control variables, the guard and the unattended variables among them), a value that is not one path-like word, a tree without git and a project without the policy, all without calling the runner. It passes the gate-runner variable last, so the Makefile's WRITE_GUARD refuses whatever the caller supplied, and fails a green run that changed the tree, naming the paths. A `make_targets.gate_vars` value found in the runner's own environment is forwarded on make's command line under the same one-word rule, an explicit one wins, and a bad one is refused before make runs. make and git get the allowlisted environment from scripts/child_env.py, never the runner's own. An allowlist that cannot be built, or that would copy a gate variable carrying a credential, is a refusal before anything runs and before any message could quote the value; a gate value, explicit or forwarded, that carries a credential is refused by name even when opted in, and no refusal quotes a value; and a ChildEnvError during the run or a tree that cannot be re-read afterwards is red, never a traceback. The runner and the snapshot are injected for those cases, so no make or git process runs in them. The default runner's own cases put a fake `make` (a short Python script) first on PATH that starts a grandchild, and prove that a timeout, a KeyboardInterrupt and a SIGTERM to the runner end the whole group, that an ignored SIGTERM is followed by SIGKILL after the grace, that a SIGTERM handler gets that grace, and that a process left behind after make exits is ended, named by pid and command, and turns a green make red while a failing make keeps its own status; each polls with a bound and kills only the pids it started. Further cases prove that the stop and the leak count reach every process in make's session, a process that left make's group for one of its own (GNU `timeout`) included; that output a process outside the session still holds makes the run red, naming it, without signalling it; that no signal goes to an id once make is reaped (an os.killpg recorder, in a child interpreter where a SIGTERM is sent at the moment under test) and that make stays unreaped while its leftovers are signalled; that a Ctrl-C or SIGTERM landing inside Popen still ends make, with the Ctrl-C child explicitly installing Python's interrupt handler so an inherited ignored SIGINT cannot swallow the injection; that a background job ending just after make is not a leak; that under an ignored SIGCHLD a stop just after make exits signals only held ids, a green make keeps its status, a leftover is ended, and the caller's SIGCHLD is put back, while off the main thread the run is refused before make starts; that a make another waiter reaped is red at once, a stop after that reap sends nothing, and its leftovers are named as not ended (settled first), or said to be unlisted and possibly still running without /proc; that output held by holders the runner cannot list is still an unlisted escape; that a SIGTERM after a timed-out make is reaped sends nothing; and that a runner killed with SIGKILL leaves none of make's tree running, through the watcher scripts/resource_limits.py starts beside make. The time limit and grace come from config/project.json `make_targets` through scripts/config_loader.py, the loader's default when the key is absent, a bad value or one past its row's upper bound is CONFIG or a refusal naming the key, `--timeout` overrides the configured limit within the same bound, and the configured grace outlasts `e2e.server.stop_timeout_s`. A policy refusal it passes on keeps configured text holding an `@` hidden. A `PY` is also judged as an interpreter: the real probe runs in the last cases, and a program that is not a Python (`/usr/bin/true`, a name nothing answers to, a script that never answers), a Python below the `requires-python` floor and a script that reports an executable other than itself are each refused before make with ExitCode.CONFIG from the command line and no value quoted, while a link to a real Python is accepted and a gate variable other than `PY` is not probed; every other case replaces the probe, since its PY names no file.
 """
 
 import base64
@@ -11,7 +11,9 @@ import io
 import json
 import os
 import sys
+from collections.abc import Sequence
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -46,6 +48,18 @@ _MAKEFILE = (
 )
 
 
+@pytest.mark.parametrize(
+    "directive", ["include $(EXTRA)", "include missing.mk", "include *.mk"]
+)
+def test_unread_include_refuses_before_runner_or_snapshot(proj, directive):
+    (proj / "Makefile").write_text(directive + "\n" + _MAKEFILE, encoding="utf-8")
+    runner = _fake(0)
+    result = rmt.run_target("check", cwd=str(proj), runner=runner, snapshot=_never)
+    assert not result["ok"]
+    assert "Makefile:" in result["refused"]
+    assert runner.calls == []
+
+
 @pytest.fixture(autouse=True)
 def _no_gate_vars_in_env(monkeypatch):
     """`make PY=... test` exports PY to this suite, and the runner forwards a gate
@@ -55,14 +69,74 @@ def _no_gate_vars_in_env(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
+@pytest.fixture(autouse=True)
+def _interpreters_are_not_probed(monkeypatch):
+    """The cases below pass a PY that names no file (`/opt/py/bin/python3`) to
+    judge the argv the runner builds; the interpreter probe has its own section
+    at the end of this file, which puts the real one back."""
+    monkeypatch.setattr(
+        rmt,
+        "_probe_python",
+        lambda path, root, **kwargs: ((3, 99, 0), os.path.realpath(path)),
+        raising=False,
+    )
+
+
+@pytest.fixture
+def real_probe(monkeypatch):
+    """The runner's own probe, for the cases that run a real interpreter."""
+    monkeypatch.undo()
+    monkeypatch.delenv("PY", raising=False)
+
+
 @pytest.fixture
 def proj(tmp_path):
     (tmp_path / "config").mkdir()
+    manifest = rmt.config_loader.read(str(_ROOT))
     (tmp_path / "config" / "project.json").write_text(
-        json.dumps({"make_targets": _POLICY}), encoding="utf-8"
+        json.dumps({"make_targets": _POLICY, "child_env": manifest["child_env"]}),
+        encoding="utf-8",
     )
     (tmp_path / "Makefile").write_text(_MAKEFILE, encoding="utf-8")
     return tmp_path
+
+
+def test_admission_uses_the_requested_projects_environment_policy(proj):
+    manifest = rmt.config_loader.read(str(proj))
+    manifest["child_env"]["names"] = "invalid"
+    (proj / "config" / "project.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    result = rmt.run_target("check", cwd=str(proj), runner=_never, snapshot=_never)
+    assert "child_env.names" in result["refused"]
+
+
+def test_gate_values_use_the_requested_projects_credential_patterns(proj):
+    manifest = rmt.config_loader.read(str(proj))
+    manifest["child_env"]["credential_value_patterns"] = {
+        "project-value": "^project-only$"
+    }
+    (proj / "config" / "project.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    result = rmt.run_target(
+        "check",
+        cwd=str(proj),
+        extra=["PY=project-only"],
+        runner=_never,
+        snapshot=_never,
+    )
+    assert "project-value" in result["refused"]
+
+
+def test_program_lookup_uses_the_requested_projects_path(proj, monkeypatch):
+    manifest = rmt.config_loader.read(str(proj))
+    manifest["child_env"]["names"].remove("PATH")
+    (proj / "config" / "project.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    monkeypatch.setattr(rmt.shutil, "which", lambda value, path: path)
+    assert rmt._resolve_program("python", str(proj)) == ""
 
 
 @pytest.mark.parametrize(
@@ -125,7 +199,8 @@ def test_a_read_only_target_runs_with_the_loop_variable_last(proj):
 def test_the_gate_runner_variable_comes_from_config(proj):
     policy = dict(_POLICY, unattended_vars=["CI", "LOOP"], gate_runner_var="LOOP")
     (proj / "config" / "project.json").write_text(
-        json.dumps({"make_targets": policy}), encoding="utf-8"
+        json.dumps(dict(rmt.config_loader.read(str(proj)), make_targets=policy)),
+        encoding="utf-8",
     )
     runner = _fake(0)
     rmt.run_target("check", cwd=str(proj), runner=runner, snapshot=_snaps({}, {}))
@@ -172,6 +247,44 @@ def test_a_target_outside_the_gate_effects_is_refused_unrun(proj, target, expect
     res = rmt.run_target(target, cwd=str(proj), runner=runner, snapshot=_never)
     assert res["ok"] is False and res["returncode"] is None
     assert expect in res["refused"], res["refused"]
+    assert runner.calls == []
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "$(if 1,$(MAKE) fmt)",
+        "$(foreach x,1,$(MAKE) fmt;)",
+        "$(call run,$(MAKE) fmt)",
+        "timeout 5 make fmt",
+        "sudo make fmt",
+        "$(MAKE) -sC sub check",
+        "cd sub && $(MAKE) check",
+        "make -C sub",
+        "$(MAKE) f$(M)",
+    ],
+)
+def test_a_target_whose_make_call_leaves_its_label_is_refused_unrun(proj, call):
+    (proj / "Makefile").write_text(
+        "check: ## [local] says local\n\t%s\nfmt: ## [tree] f\n\tf\n" % call,
+        encoding="utf-8",
+    )
+    runner = _fake(0)
+    res = rmt.run_target("check", cwd=str(proj), runner=runner, snapshot=_never)
+    assert res["ok"] is False and res["refused"], res
+    assert runner.calls == []
+
+
+@pytest.mark.parametrize("rule", ["$(M): fmt", "$(NOTE)"])
+def test_a_rule_the_makefile_spells_through_a_variable_is_refused_unrun(proj, rule):
+    (proj / "Makefile").write_text(
+        "define NOTE\ncheck: fmt\nendef\n%s\n"
+        "check: ## [local] says local\n\tc\nfmt: ## [tree] f\n\tf\n" % rule,
+        encoding="utf-8",
+    )
+    runner = _fake(0)
+    res = rmt.run_target("check", cwd=str(proj), runner=runner, snapshot=_never)
+    assert res["ok"] is False and res["refused"], res
     assert runner.calls == []
 
 
@@ -368,6 +481,41 @@ def test_a_gate_variable_in_the_parent_environment_is_forwarded_on_the_command_l
     assert runner.calls[0][0] == ["make", "check", "PY=/opt/py/bin/python3", "RALPH=1"]
 
 
+@pytest.mark.parametrize(
+    "block",
+    [
+        {"e2e": {"mcp_env": []}},
+        {"evidence": {"run_date": {"env": []}}},
+        {"launcher": {"farm": {"adapters": {"test": {"inside_env": {}}}}}},
+    ],
+)
+def test_forwarding_does_not_read_unrelated_environment_declarations(
+    proj, monkeypatch, block
+):
+    manifest = rmt.config_loader.read(str(proj))
+    manifest.update(block)
+    (proj / "config" / "project.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    monkeypatch.setenv("PY", ".venv/bin/python")
+    runner = _fake(0)
+    result = rmt.run_target(
+        "check", cwd=str(proj), runner=runner, snapshot=_snaps({}, {})
+    )
+    assert result["ok"]
+    assert "PY=.venv/bin/python" in runner.calls[0][0]
+
+
+def test_an_exported_empty_gate_variable_is_forwarded(proj, monkeypatch):
+    monkeypatch.setenv("PY", "")
+    runner = _fake(0)
+    result = rmt.run_target(
+        "check", cwd=str(proj), runner=runner, snapshot=_snaps({}, {})
+    )
+    assert result["ok"]
+    assert "PY=" in runner.calls[0][0]
+
+
 def test_an_explicit_gate_variable_wins_over_the_environment(proj, monkeypatch):
     monkeypatch.setenv("PY", "/b")
     runner = _fake(0)
@@ -515,9 +663,13 @@ def test_a_value_that_is_not_one_word_is_refused_without_being_quoted(
 
 
 def test_make_and_git_run_with_the_allowlisted_environment(proj, monkeypatch):
+    import threading
+
     monkeypatch.setenv("KEEL_PLANTED_SECRET", "s")
     monkeypatch.setenv("GITHUB_TOKEN", "g")
     seen = []
+    acknowledgements = []
+    received = []
 
     class _Done:
         returncode = 0
@@ -531,6 +683,22 @@ def test_make_and_git_run_with_the_allowlisted_environment(proj, monkeypatch):
 
         def __init__(self, cmd, **kw):
             seen.append(kw)
+            if kw.get("pass_fds"):
+                # The stand-in consumes the bootstrap release and acknowledges
+                # exec by closing its error pipe, as the real child does.
+                gate, errors = (os.dup(fd) for fd in kw["pass_fds"])
+
+                def exec_ack():
+                    try:
+                        with os.fdopen(gate, "rb") as stream:
+                            received.append(stream.read())
+                        os.write(errors, b"exec\n")
+                    finally:
+                        os.close(errors)
+
+                thread = threading.Thread(target=exec_ack, daemon=True)
+                acknowledgements.append(thread)
+                thread.start()
             # A real pipe whose writer is already closed: make printed nothing.
             read_end, write_end = os.pipe()
             os.close(write_end)
@@ -555,6 +723,18 @@ def test_make_and_git_run_with_the_allowlisted_environment(proj, monkeypatch):
     monkeypatch.setattr(rmt.subprocess, "Popen", _Started)
     monkeypatch.setattr(rmt.os, "killpg", no_group)
     rmt._default_runner(["make", "x"], str(proj), 5, grace=1)
+    for thread in acknowledgements:
+        thread.join(timeout=5)
+        assert not thread.is_alive(), "bootstrap acknowledgement did not finish"
+    assert [json.loads(payload) for payload in received] == [
+        [
+            [os.fsencode(arg).decode("latin-1") for arg in ["make", "x"]],
+            {
+                os.fsencode(key).decode("latin-1"): os.fsencode(value).decode("latin-1")
+                for key, value in seen[0]["env"].items()
+            },
+        ]
+    ]
     rmt._git(str(proj), "status")
     # make, the watcher scripts/resource_limits.py starts beside it, then git.
     assert len(seen) == 3
@@ -950,7 +1130,8 @@ def test_a_run_that_leaks_nothing_names_no_leak(proj):
 def _with_limits(proj, **limits):
     policy = dict(_POLICY, **limits)
     (proj / "config" / "project.json").write_text(
-        json.dumps({"make_targets": policy}), encoding="utf-8"
+        json.dumps(dict(rmt.config_loader.read(str(proj)), make_targets=policy)),
+        encoding="utf-8",
     )
 
 
@@ -1042,7 +1223,7 @@ def test_the_cli_reports_a_timeout_through_the_exit_helper(proj, monkeypatch, ca
     monkeypatch.setattr(rmt, "tree_snapshot", lambda root: {})
     code = rmt.main(["check", "--dir", str(proj), "--timeout", "9"])
     captured = capsys.readouterr()
-    assert code == rmt.ExitCode.FAILURE
+    assert code == rmt.ExitCode.FAILED
     assert "half done" in captured.out
     last = captured.err.strip().splitlines()[-1]
     assert "timed out" in last and "9 s" in last, last
@@ -1056,12 +1237,41 @@ def _leaks(status):
     return runner
 
 
+@pytest.mark.parametrize("leftovers", [[], [(4242, "worker")]])
+def test_unended_leftovers_explain_both_missing_host_capabilities(
+    proj: Path, leftovers: list[tuple[int, str]]
+) -> None:
+    def runner(cmd: Sequence[str], cwd: str | None, timeout: int) -> tuple[int, str]:
+        raise rmt.LeftRunning(0, "", leftovers, ended=False)
+
+    result = rmt.run_target(
+        "check", cwd=str(proj), runner=runner, snapshot=lambda _: {}
+    )
+    assert not result["ok"] and result["leaked"]
+    output = str(result["output"])
+    assert "without os.waitid, polling reaps make" in output
+    assert "without /proc, make is reaped after settling" in output
+    assert "may still be running" in output
+    assert "were ended" not in output
+
+
+def test_fallback_floor_message_names_the_reader(
+    proj: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rmt, "_resolve_program", lambda value, root: "/python")
+    monkeypatch.setattr(rmt, "_probe_python", lambda *a, **k: ((3, 9, 0), "/python"))
+    fault = rmt.interpreter_fault(str(proj), ["PY=python"], grace=1)
+    assert fault is not None
+    assert "3.10 floor read by scripts/check_python_version.py" in fault
+    assert "pyproject.toml requires-python sets" not in fault
+
+
 def test_the_cli_fails_a_green_target_that_leaked_a_process(proj, monkeypatch, capsys):
     monkeypatch.setattr(rmt, "_default_runner", _leaks(0))
     monkeypatch.setattr(rmt, "tree_snapshot", lambda root: {})
     code = rmt.main(["check", "--dir", str(proj)])
     captured = capsys.readouterr()
-    assert code == rmt.ExitCode.FAILURE
+    assert code == rmt.ExitCode.FAILED
     assert "made it" in captured.out
     last = captured.err.strip().splitlines()[-1]
     assert "leaked" in last and "4242 python -c sleep" in last, last
@@ -1073,7 +1283,7 @@ def test_the_cli_keeps_makes_own_failure_when_a_red_target_leaked(
 ):
     monkeypatch.setattr(rmt, "_default_runner", _leaks(2))
     monkeypatch.setattr(rmt, "tree_snapshot", lambda root: {})
-    assert rmt.main(["check", "--dir", str(proj)]) == rmt.ExitCode.FAILURE
+    assert rmt.main(["check", "--dir", str(proj)]) == rmt.ExitCode.FAILED
     last = capsys.readouterr().err.strip().splitlines()[-1]
     assert "the gate is red" in last and "rc=2" in last, last
 
@@ -1363,7 +1573,7 @@ def test_the_cli_fails_a_run_whose_output_a_process_outside_the_session_holds(
     monkeypatch.setattr(rmt, "tree_snapshot", lambda root: {})
     code = rmt.main(["check", "--dir", str(proj)])
     captured = capsys.readouterr()
-    assert code == rmt.ExitCode.FAILURE
+    assert code == rmt.ExitCode.FAILED
     assert "made it" in captured.out and "-> FAIL" in captured.out, captured.out
     last = captured.err.strip().splitlines()[-1]
     assert "4243 python -c sleep" in last and "kill 4243" in last, last
@@ -1910,7 +2120,8 @@ def test_without_proc_a_reaped_makes_session_is_said_to_be_unlisted(tree):
         _cleanup(pids)
     got = json.loads(out)
     res = got["res"]
-    assert got["sent"] == [], got
+    # Signal 0 only asks whether the group exists, so it stops nothing.
+    assert [s for s in got["sent"] if s[1] != 0] == [], got
     assert res["reaped"] is True and res["ok"] is False and res["leaked"] == [], res
     assert "could not be listed" in res["output"], res["output"]
     assert "may still run" in res["output"], res["output"]
@@ -1926,7 +2137,7 @@ def test_a_make_reaped_elsewhere_fails_the_gate_naming_the_cause(
     monkeypatch.setattr(rmt, "tree_snapshot", lambda root: {})
     code = rmt.main(["check", "--dir", str(proj)])
     captured = capsys.readouterr()
-    assert code == rmt.ExitCode.FAILURE
+    assert code == rmt.ExitCode.FAILED
     assert "made it" in captured.out and "-> FAIL (rc=None)" in captured.out
     last = captured.err.strip().splitlines()[-1]
     assert "another waiter" in last and "status" in last, last
@@ -2022,7 +2233,8 @@ def test_a_policy_refusal_passed_on_hides_configured_text_holding_an_at(tmp_path
     (tmp_path / "config").mkdir()
     policy = dict(_POLICY, gate_vars=["PY", "https://u:tok-SENTINEL@h.invalid"])
     (tmp_path / "config" / "project.json").write_text(
-        json.dumps({"make_targets": policy}), encoding="utf-8"
+        json.dumps({"make_targets": policy}),
+        encoding="utf-8",
     )
     _, got, why = rmt._policy(str(tmp_path))
     assert got is None and why is not None
@@ -2068,3 +2280,318 @@ def test_a_tree_identity_change_uses_a_readable_label(
     assert res["changed"] == [identity]
     assert "\0" not in res["output"]
     assert res["output"].endswith(identity + "\n")
+
+
+# --- a PY the gate cannot identify as a Python is refused -------------------------------
+# KEEL-GATEPY-1: the format rule admits /usr/bin/true, a program that exits 0
+# without running anything, so every recipe driven through $(PY) would pass.
+
+
+def _no_make(cmd, cwd, timeout):
+    raise AssertionError("a refused interpreter must never reach make")
+
+
+def _script(path, body):
+    path.write_text("#!/bin/sh\n" + body, encoding="utf-8")
+    path.chmod(0o755)
+    return str(path)
+
+
+def _refused_py(proj, value, *, environ=False, monkeypatch=None):
+    if environ:
+        monkeypatch.setenv("PY", value)
+    return rmt.run_target(
+        "check",
+        cwd=str(proj),
+        extra=[] if environ else ["PY=" + value],
+        runner=_no_make,
+        snapshot=_snaps({}, {}),
+    )
+
+
+def test_a_program_that_is_not_python_is_refused_before_make(proj, real_probe):
+    res = _refused_py(proj, "/usr/bin/true")
+    assert res["ok"] is False and res["returncode"] is None
+    assert res["refused"] and "PY" in res["refused"], res
+    assert "/usr/bin/true" not in res["output"]
+
+
+def test_the_environments_py_is_judged_the_same_way(proj, real_probe, monkeypatch):
+    res = _refused_py(proj, "/usr/bin/true", environ=True, monkeypatch=monkeypatch)
+    assert res["refused"] and "PY" in res["refused"], res
+
+
+def test_a_bare_name_is_resolved_on_the_path_before_it_is_judged(proj, real_probe):
+    res = _refused_py(proj, "true")
+    assert res["refused"] and "PY" in res["refused"], res
+
+
+def test_a_name_no_file_answers_to_is_refused(proj, real_probe):
+    res = _refused_py(proj, "no-such-interpreter-here")
+    assert res["refused"] and "PY" in res["refused"], res
+
+
+def test_a_script_that_claims_to_be_python_by_a_wrong_executable_is_refused(
+    proj, real_probe, tmp_path
+):
+    liar = _script(
+        tmp_path / "liar",
+        "echo '[[3, 99, 0], \"/somewhere/else/python3\"]'\n",
+    )
+    res = _refused_py(proj, liar)
+    assert res["refused"] and "executable" in res["refused"], res
+
+
+def test_a_program_that_never_answers_is_refused(
+    proj, real_probe, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(rmt, "_PROBE_TIMEOUT_SECONDS", 1, raising=False)
+    slow = _script(tmp_path / "slow", "sleep 30\n")
+    res = _refused_py(proj, slow)
+    assert res["refused"] and "PY" in res["refused"], res
+
+
+def test_a_python_below_the_floor_is_refused(proj, real_probe):
+    (proj / "pyproject.toml").write_text(
+        '[project]\nrequires-python = ">=99.0"\n', encoding="utf-8"
+    )
+    res = _refused_py(proj, sys.executable)
+    assert res["refused"] and "99.0" in res["refused"], res
+
+
+def test_a_real_python_through_a_link_is_accepted(proj, real_probe, tmp_path):
+    link = tmp_path / "py"
+    link.symlink_to(sys.executable)
+    runner = _fake(0)
+    res = rmt.run_target(
+        "check",
+        cwd=str(proj),
+        extra=["PY=" + str(link)],
+        runner=runner,
+        snapshot=_snaps({}, {}),
+    )
+    assert res["refused"] is None and res["ok"] is True, res
+    assert runner.calls[0][0][2] == "PY=" + str(link)
+
+
+def test_a_refused_interpreter_exits_with_config_from_main(
+    proj, real_probe, capsys, monkeypatch
+):
+    monkeypatch.setattr(rmt, "tree_snapshot", _snaps({}, {}))
+    code = rmt.main(["check", "--dir", str(proj), "--make-arg", "PY=/usr/bin/true"])
+    assert code == rmt.ExitCode.CONFIG
+    assert "/usr/bin/true" not in capsys.readouterr().err
+
+
+def test_a_non_interpreter_variable_is_not_probed(proj, real_probe):
+    policy = dict(_POLICY, gate_vars=["PY", "TOOL"])
+    (proj / "config" / "project.json").write_text(
+        json.dumps(dict(rmt.config_loader.read(str(proj)), make_targets=policy)),
+        encoding="utf-8",
+    )
+    runner = _fake(0)
+    res = rmt.run_target(
+        "check",
+        cwd=str(proj),
+        extra=["TOOL=/usr/bin/true"],
+        runner=runner,
+        snapshot=_snaps({}, {}),
+    )
+    assert res["refused"] is None, res
+
+
+@pytest.mark.parametrize("target", ["missing", "plain", "fmt", "sneaky"])
+def test_target_admission_precedes_any_interpreter_probe(proj, monkeypatch, target):
+    calls = []
+
+    def probe(path, root, *args, **kwargs):
+        calls.append(path)
+        return (3, 99, 0), path
+
+    monkeypatch.setattr(rmt, "_probe_python", probe)
+    res = rmt.run_target(
+        target,
+        cwd=str(proj),
+        extra=["PY=/candidate"],
+        runner=_no_make,
+        snapshot=_never,
+    )
+    assert res["refused"], res
+    assert calls == []
+
+
+@pytest.mark.parametrize("identified", [True, False])
+def test_probe_changes_are_inside_the_snapshot_boundary(proj, monkeypatch, identified):
+    state = {}
+    events = []
+
+    def snapshot(root):
+        events.append("snapshot")
+        return dict(state)
+
+    def probe(path, root, *args, **kwargs):
+        events.append("probe")
+        state["probe-output"] = "changed"
+        if not identified:
+            raise ValueError("unidentified")
+        return (3, 99, 0), path
+
+    monkeypatch.setattr(rmt, "_probe_python", probe)
+    runner = _fake(0) if identified else _no_make
+    res = rmt.run_target(
+        "check",
+        cwd=str(proj),
+        extra=["PY=/candidate"],
+        runner=runner,
+        snapshot=snapshot,
+    )
+    assert events == ["snapshot", "probe", "snapshot"]
+    assert res["ok"] is False
+    assert res["changed"] == ["probe-output"]
+    assert bool(res["refused"]) is not identified
+    assert "probe-output" in res["output"]
+
+
+@pytest.fixture
+def supervised_probe(monkeypatch, real_probe):
+    """Exercise the shared runner with simulated children, never a fault program."""
+    events = []
+    session = SimpleNamespace(
+        wait_exit=lambda deadline: 0,
+        settled=lambda: (False, []),
+        held=lambda: True,
+        end=lambda: events.append("end"),
+    )
+    reader = SimpleNamespace(
+        eof=True,
+        over=False,
+        holders=None,
+        finish=lambda wait: events.append("finish") or b'[[3, 99, 0], "/candidate"]',
+    )
+
+    @contextlib.contextmanager
+    def supervised(child):
+        assert child is session
+        events.append("supervised")
+        try:
+            yield child
+        finally:
+            events.append("released")
+
+    def start(child, cmd, cwd, stdin, stderr, root=None):
+        assert child is session
+        assert cmd == ["/candidate", *rmt._PROBE_ARGS]
+        assert root == cwd
+        events.append("start")
+        return SimpleNamespace(stdout=object())
+
+    def pipe(stream, cap=None):
+        events.append(("cap", cap))
+        return reader
+
+    def no_popen(*args, **kwargs):
+        raise AssertionError("the probe must use the shared supervised child path")
+
+    monkeypatch.setattr(rmt.subprocess, "Popen", no_popen)
+    monkeypatch.setattr(rmt.resource_limits, "ChildSession", lambda grace: session)
+    monkeypatch.setattr(rmt.resource_limits, "supervised", supervised)
+    monkeypatch.setattr(rmt.resource_limits, "start_child", start)
+    monkeypatch.setattr(rmt.resource_limits, "PipeReader", pipe)
+    return session, reader, events
+
+
+def test_probe_uses_the_shared_supervisor_with_bounded_output(proj, supervised_probe):
+    _session, _reader, events = supervised_probe
+    assert rmt._probe_python("/candidate", str(proj)) == ((3, 99, 0), "/candidate")
+    caps = [item[1] for item in events if isinstance(item, tuple)]
+    assert len(caps) == 1 and isinstance(caps[0], int) and 0 < caps[0] <= 4096
+    assert events[0:2] == ["supervised", "start"]
+    assert events[-2:] == ["finish", "released"]
+
+
+@pytest.mark.parametrize("depth", [101, 10000])
+def test_probe_refuses_deep_json(proj, supervised_probe, depth):
+    _session, reader, _events = supervised_probe
+    reader.finish = lambda wait: ("[" * depth + "0" + "]" * depth).encode()
+    with pytest.raises(ValueError, match="did not report a version and an executable"):
+        rmt._probe_python("/candidate", str(proj))
+
+
+def test_probe_uses_shared_json_depth_bound(proj, supervised_probe, monkeypatch):
+    monkeypatch.setattr(rmt.config_loader, "JSON_MAX_DEPTH", 1)
+    with pytest.raises(ValueError, match="did not report a version and an executable"):
+        rmt._probe_python("/candidate", str(proj), grace=1)
+
+
+def test_probe_interrupt_ends_the_session_and_releases_output(proj, supervised_probe):
+    session, _reader, events = supervised_probe
+
+    def interrupt(deadline):
+        raise KeyboardInterrupt
+
+    session.wait_exit = interrupt
+    with pytest.raises(KeyboardInterrupt):
+        rmt._probe_python("/candidate", str(proj))
+    assert events[-3:] == ["end", "finish", "released"]
+
+
+def test_probe_refuses_output_over_its_cap(proj, supervised_probe):
+    _session, reader, events = supervised_probe
+    reader.over = True
+    with pytest.raises(ValueError, match="output"):
+        rmt._probe_python("/candidate", str(proj))
+    assert events[-2:] == ["finish", "released"]
+
+
+def test_probe_ends_and_reports_a_descendant_holding_stdout(proj, supervised_probe):
+    session, _reader, events = supervised_probe
+    session.settled = lambda: (True, [(123, "descendant")])
+    with pytest.raises(ValueError, match="123 descendant"):
+        rmt._probe_python("/candidate", str(proj))
+    assert "end" in events
+    assert events[-2:] == ["finish", "released"]
+
+
+@pytest.mark.parametrize("outcome", ["timeout", "leak"])
+def test_probe_reports_escaped_output_holders_on_other_failures(
+    proj, supervised_probe, outcome
+):
+    session, reader, events = supervised_probe
+    reader.eof = False
+    reader.holders = [(456, "escaped")]
+    if outcome == "timeout":
+        session.wait_exit = lambda deadline: None
+    else:
+        session.settled = lambda: (True, [(123, "descendant")])
+    with pytest.raises(ValueError, match="456 escaped.*kill"):
+        rmt._probe_python("/candidate", str(proj))
+    assert "end" in events
+    assert events[-2:] == ["finish", "released"]
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_command_runs_only_after_its_group_was_handed_over(proj, fails):
+    """apply_refactor records the group before make can write, so a killed run
+    can be told from a live one."""
+    marker = proj / "ran"
+    code = "import sys; open(%r, 'w').close(); print(repr(sys.stdin.read()))"
+    cmd = [sys.executable, "-B", "-c", code % str(marker)]
+    groups = []
+
+    def hand_over(group):
+        assert os.getpgid(group) == group and not marker.exists()
+        groups.append(group)
+        if fails:
+            raise OSError("the group was not recorded")
+
+    def run():
+        return rmt._default_runner(cmd, str(proj), 60, grace=5, before_exec=hand_over)
+
+    if fails:
+        with pytest.raises(OSError, match="was not recorded"):
+            run()
+        assert not marker.exists()
+    else:
+        assert run() == (0, "''\n"), "the command inherits no input"
+        assert marker.exists()
+    assert len(groups) == 1

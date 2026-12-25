@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+import ci_adapters
 import makefile_copy
 import optional_deps
 
@@ -215,9 +216,10 @@ def recipe_faults(makefile_text):
 def test_every_workflow_runner_is_a_configured_pinned_image():
     images = _toolchain()["runner_images"]
     workflows = _workflows()
-    assert workflows, "no workflow under %s: nothing was judged" % _WORKFLOWS
     judged, faults = runner_faults(workflows, images)
-    assert judged, "no job of %s names a runner" % sorted(workflows)
+    assert judged or ci_adapters.ships_no_github_workflow(_ROOT), (
+        "no job of %s under %s names a runner" % (sorted(workflows), _WORKFLOWS)
+    )
     assert faults == [], "\n".join(faults)
 
     def one(runs_on):
@@ -257,7 +259,9 @@ def test_the_loader_refuses_a_runner_list_that_pins_nothing():
 
 def test_setup_node_and_setup_python_read_the_toolchain_step():
     judged, faults = setup_faults(_workflows())
-    assert judged, "no setup-node or setup-python step found: nothing was judged"
+    assert judged or ci_adapters.ships_no_github_workflow(_ROOT), (
+        "no setup-node or setup-python step found: nothing was judged"
+    )
     assert faults == [], "\n".join(faults)
 
     toolchain = {

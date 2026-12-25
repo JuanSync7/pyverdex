@@ -42,12 +42,12 @@ class ExitCode(enum.IntEnum):
         member.action = action
         return member
 
-    SUCCESS = (
+    OK = (
         0,
         "it ran and found nothing wrong, or it skipped and said why",
         "nothing",
     )
-    FAILURE = (
+    FAILED = (
         1,
         "it ran and the answer is no: a check found something, or the work "
         "did not succeed",
@@ -126,11 +126,11 @@ def _require_parts(what, on, next_step):
 def report(code, what, on, next_step, stream=None):
     """Write `<what>: <on>; <next_step>` as one line to *stream* (stderr when
     None) and return *code*, for `main` to return. *code* is a member other
-    than SUCCESS: a success has nothing to report."""
+    than OK: a success has nothing to report."""
     if not isinstance(code, ExitCode):
         raise TypeError("report takes an ExitCode member, not %r" % (code,))
-    if code is ExitCode.SUCCESS:
-        raise ValueError("report is for a failure; return ExitCode.SUCCESS itself")
+    if code is ExitCode.OK:
+        raise ValueError("report is for a failure; return ExitCode.OK itself")
     _require_parts(what, on, next_step)
     (sys.stderr if stream is None else stream).write(_LINE % (what, on, next_step))
     return code

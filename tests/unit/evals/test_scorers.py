@@ -17,6 +17,7 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
 from evals import SCORERS  # noqa: E402
+from scripts import config_loader  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -143,3 +144,45 @@ def test_regex_child_failure_refuses_instead_of_scoring_false(
     monkeypatch.setattr(subprocess, "run", broken_child)
     with pytest.raises(ValueError, match="regex.pattern.*nonzero"):
         SCORERS["regex"].score("a response", {"pattern": "response"})
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        '{"n":NaN}',
+        '{"n":Infinity}',
+        '{"n":-Infinity}',
+        '{"n":1,"extra":NaN}',
+        '{"n":1,"extra":Infinity}',
+        '{"n":1,"extra":-Infinity}',
+    ],
+)
+def test_json_fields_refuses_non_json_constants(response):
+    passed, detail = SCORERS["json_fields"].score(response, {"fields": {"n": 1}})
+    assert passed is False
+    assert "not JSON" in detail
+
+
+@pytest.mark.parametrize(
+    "pattern", ["a{99999999999999999999}", "(" * 1000 + "a" + ")" * 1000]
+)
+def test_regex_compile_resource_errors_are_parameter_errors(pattern):
+    with pytest.raises(ValueError, match="regex.*pattern"):
+        SCORERS["regex"].check_params({"pattern": pattern})
+
+
+@pytest.mark.parametrize("depth", [101, 1000])
+def test_json_fields_refuses_excessive_depth(depth):
+    response = '{"n":1,"extra":' + "[" * depth + "0" + "]" * depth + "}"
+    passed, detail = SCORERS["json_fields"].score(response, {"fields": {"n": 1}})
+    assert passed is False
+    assert "not JSON" in detail
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_json_fields_depth_limit_includes_the_outer_object(extra):
+    depth = config_loader.JSON_MAX_DEPTH - 1 + extra
+    response = '{"n":1,"extra":' + "[" * depth + "0" + "]" * depth + "}"
+    passed, detail = SCORERS["json_fields"].score(response, {"fields": {"n": 1}})
+    assert passed is (extra == 0)
+    assert ("not JSON" in detail) is (extra == 1)

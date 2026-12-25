@@ -9,7 +9,7 @@ tags: [adr, secrets, security, scanner, pre-commit, ci]
 summary: "keel's own rule against a committed credential is a gate test with no outside tool: tests/integration/test_committed_secrets_gate.py fails a file a commit could carry that gives a name a secret config_loader KEYS row declares a value. A scanner covers the shapes no name declares, as a thin adapter, scripts/scan_secrets.py, behind config/project.json secrets.scanner, an adapter for gitleaks, installed from the release archive config pins by sha256 for each platform, with no build. The scanner runs on the staged diff at commit and on every commit in make verify and CI. A scanner that is missing or not the recorded build is exit 11, and a scan over zero files is exit 13, never a skip or a pass."
 id: docs-adr-0025-committed-secrets-keyed-gate-and-scanner
 created: 2026-10-20
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -25,7 +25,7 @@ are secret.
 
 ## Context
 
-"No secrets in config" was a written rule in `AGENT.md` and `config/AGENT.md`.
+"No secrets in config" was a written rule in `AGENTS.md` and `config/AGENTS.md`.
 Nothing in keel's pre-commit hooks, `make verify` or CI refused a credential,
 so a credential committed to a generated project was caught by nothing until
 a person saw it. In a sister repository one such credential needed a history

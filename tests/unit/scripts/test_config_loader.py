@@ -2,7 +2,7 @@
 title: Unit — the one config loader (declared keys, the default line, the not-set line, a refused value)
 kind: tests
 layer: n/a
-summary: scripts/config_loader.py resolves a parsed config against declared rows. An unset key with a default takes it and writes one `[using default]` line naming the key, its canonical-JSON value and the file, once per (file, key) per process under either import name, and a secret shows `<hidden>` and never its value; a set key of the wrong type or out of its bound is refused in one line naming the key, the file, the value's JSON type and what is accepted (null first for a bounded row that takes null, so the bound never reads as one on null), a secret's value never in the exception or the stream, nor a refused string that holds an `@` anywhere, which may begin a URL user part however the URL is spelled and shows as `<hidden: it holds an @>`, while a `%40` still shows; a release URL urllib cannot split, or whose port is not one, is refused and never raised; every unset required key is written as one `[not set]` line in sorted key order before one NotSet; a wrong value and a missing one together write every line and raise WrongValue. An environment value wins only for a row that names a variable and only when it is not empty, and `env` refuses a variable nothing declares. resolve neither mutates its input nor hands out the table's own default, and gives the same values and lines twice. A refused map names each entry that is refused on its own, and a named member or entry that holds an `@` is hidden as a refused value is. One table holds every place a loader message names project text (a wrong value from the file or a variable, refused and repeated members, refused entries, a key written twice at any depth, a declared variable's adapter name) against every shape (a string, a list holding one, a list inside a list, fifty deep, an object value, an object key): one `@` anywhere hides the whole of it, and its harmless neighbours, empty containers included, still show. Each seconds key refuses a value past threading.TIMEOUT_MAX, keeps one at it, and models.timeout_seconds refuses an empty map. The key table is well formed against keel's own config, every models.credential_env name has a secret variable-only row, the variables the config declares are derived from it, and the module parses on the oldest hook interpreter. A body read from disk is served only when both the corpus level and the strictest level its file states now are served, never when that level cannot be read or is outside the vocabulary; a chain with no level stated is `internal`. `shown` gives `<hidden: it holds an @>` for text holding an `@` anywhere (a key name, a later key or value of an object, a member past any cut-off) and canonical JSON otherwise, or with bare a string as written. `quoted` and `listed` print exactly what `%r` printed for a value holding no `@`, as a value, a list member and a key name: every control character kind escaped (newline, carriage return, tab, ESC, NUL, DEL, a C1 next line, a line separator), a backslash and either quote as repr writes them, and a value of any type as itself, never its JSON spelling; one holding an `@` is still hidden. Every way `read` refuses a file (absent, unreadable, not UTF-8, not JSON, a key twice, a top level that is not an object, a conflict hunk) hides a path holding an `@` in its lines and in the formatted traceback, the reason still shown, and names one holding none as written.
+summary: Exercises declared configuration rows, defaults, required keys, source precedence, type and bound refusals, private diagnostics, JSON depth and numeric limits, shared import identity, visibility decisions and terminal controls. Type refusals omit values and members; bound refusals hide configured credential matches and long values without loading recursively. Secret rows retain their existing redaction.
 @covers scripts/config_loader.py
 """
 
@@ -43,6 +43,124 @@ pytestmark = pytest.mark.unit
 
 _WHERE = "config/project.json"
 _SENTINEL = "tok-SENTINEL"
+
+
+def test_import_search_roots_have_one_loader_default(capsys):
+    key = ("import_layers", "search_roots")
+    expected = ["", "src/", "scripts/"]
+    assert resolve({}, config_loader.rows(key), CONFIG_FILE)[key] == expected
+    line = capsys.readouterr().err.split("  (", 1)[0]
+    assert line.startswith("[using default] import_layers.search_roots")
+
+
+# A generated project has no template twin to merge.
+_MANIFESTS = ["config/project.json"] + (
+    ["config/project.json.jinja"] if (_ROOT / "copier.yml").is_file() else []
+)
+
+
+@pytest.mark.parametrize("name", _MANIFESTS)
+def test_project_setting_edit_merges_beside_template_comment(tmp_path, name):
+    import subprocess
+
+    from child_env import build_child_env
+
+    base = (_ROOT / name).read_text("utf-8")
+    lines = base.splitlines(keepends=True)
+    start = next(i for i, line in enumerate(lines) if '"structure": {' in line)
+    comment = lines[start + 1]
+    setting = next(line for line in lines[start + 2 :] if '"extra_toplevel":' in line)
+    texts = [
+        base.replace(setting, setting.split(":", 1)[0] + ': ["project_extra"],\n'),
+        base,
+        base.replace(comment, comment.replace("Top-level", "Project top-level")),
+    ]
+    paths = [tmp_path / part for part in ("ours", "base", "theirs")]
+    for path, text in zip(paths, texts, strict=True):
+        path.write_text(text, encoding="utf-8")
+    result = subprocess.run(
+        ["git", "merge-file", "-p", *map(str, paths)],
+        env=build_child_env(),
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, "adjacent project and template edits conflict"
+    assert "project_extra" in result.stdout and "Project top-level" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        "--output=/outside-project",
+        "--output",
+        "--pretty=raw",
+        "--format=%s",
+        "--patch",
+        "--full-history",
+        "--all=refs/heads/main",
+        "--branches=main",
+        "--max-count=-1",
+        "--max-count=1x",
+        "--max-count=２",
+        "-n",
+        "-n-1",
+        "--since=",
+        "--until=",
+        "--author=",
+        "--committer=",
+        "--since=last week",
+        "--all\n--output=/outside-project",
+        "--",
+        "-main..HEAD",
+        "",
+    ],
+)
+def test_history_log_options_refuse_tokens_outside_the_closed_grammar(option):
+    path = ("secrets", "scanner", "history_log_opts")
+    with pytest.raises(WrongValue, match="history_log_opts"):
+        resolve(
+            {"secrets": {"scanner": {"history_log_opts": [option]}}},
+            config_loader.rows(path),
+            _WHERE,
+            environ={},
+            stream=io.StringIO(),
+        )
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        "--all",
+        "--branches",
+        "--tags",
+        "--remotes",
+        "--first-parent",
+        "--no-merges",
+        "--max-count=0",
+        "--max-count=123",
+        "-n0",
+        "-n123",
+        "--since=2026-01-01",
+        "--until=yesterday",
+        "--author=nobody-wrote-this",
+        "--committer=alice",
+        "HEAD",
+        "HEAD~3",
+        "refs/heads/topic-with-hyphens",
+        "v1.0..HEAD",
+    ],
+)
+def test_history_log_options_keep_supported_filters_and_revisions(option):
+    path = ("secrets", "scanner", "history_log_opts")
+    got = resolve(
+        {"secrets": {"scanner": {"history_log_opts": ["--all", option]}}},
+        config_loader.rows(path),
+        _WHERE,
+        environ={},
+        stream=io.StringIO(),
+    )
+    assert got[path] == ["--all", option]
 
 
 def test_compile_pattern_accepts_keels_character_bound() -> None:
@@ -112,6 +230,170 @@ def _key(
     return Key(
         tuple(path), type_, default, secret, "a row under test", env_name, file, accepts
     )
+
+
+@pytest.mark.parametrize(
+    "value,type_", [("SYNTH-123456", "int"), (["SYNTH-123456", 1], "list_of_str")]
+)
+def test_type_refusal_never_needs_the_value(value, type_):
+    stream = io.StringIO()
+    with pytest.raises(WrongValue) as caught:
+        resolve({"x": value}, (_key(("x",), type_),), _WHERE, environ={}, stream=stream)
+    assert "SYNTH" not in str(caught.value) + stream.getvalue()
+    assert "x is " in stream.getvalue() and "accepted:" in stream.getvalue()
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "SYNTH-123456",
+        "note SYNTH-123456",
+        "note\tSYNTH-123456",
+        "note\nSYNTH-123456",
+        "token:SYNTH-123456,",
+        "(SYNTH-123456)",
+        '"SYNTH-123456"',
+        "key=" + "SYNTH-123456",
+        "x" * 257,
+    ],
+)
+def test_bound_refusal_hides_configured_credentials_and_long_values(value):
+    loaded = {
+        "x": value,
+        "child_env": {"credential_value_patterns": {"test-token": "^SYNTH-[0-9]+$"}},
+    }
+    with pytest.raises(WrongValue) as caught:
+        resolve(
+            loaded,
+            (_key(("x",), "str", accepts=(lambda v: v == "ok", "ok")),),
+            _WHERE,
+            environ={},
+            stream=io.StringIO(),
+        )
+    assert value not in str(caught.value)
+    assert "x" in str(caught.value) and str(len(value)) in str(caught.value)
+
+
+@pytest.mark.parametrize("shape", ["member", "repeated", "entry", "environment"])
+def test_bound_refusal_uses_configured_patterns_for_every_value_source(
+    shape, monkeypatch
+):
+    token = "SYNTH-" + "123456"
+    loaded = {
+        "child_env": {"credential_value_patterns": {"test-token": "^SYNTH-[0-9]+$"}}
+    }
+    environ = {}
+    if shape == "entry":
+        value = {token: 0}
+        row = _key(
+            ("x",), "object", accepts=(lambda v: all(v.values()), "positive entries")
+        )
+    elif shape == "environment":
+        value = "ok"
+        environ = {"X": token}
+        row = _key(("x",), "str", env_name="X", accepts=(lambda v: v == "ok", "ok"))
+    else:
+        value = [token, token] if shape == "repeated" else [token]
+        accepts = _UNIQUE if shape == "repeated" else (lambda v: v == ["ok"], "ok")
+        row = _key(("x",), "list_of_str", accepts=accepts)
+    loaded["x"] = value
+
+    def must_not_load(*args, **kwargs):
+        raise AssertionError("diagnostic recursively loaded config")
+
+    monkeypatch.setattr(config_loader, "read", must_not_load)
+    stream = io.StringIO()
+    with pytest.raises(WrongValue) as caught:
+        resolve(loaded, (row,), _WHERE, environ=environ, stream=stream)
+    assert token not in str(caught.value) + stream.getvalue()
+    assert "length 12" in str(caught.value)
+
+
+@pytest.mark.parametrize("pattern", ["[", "x" * 65537, None, "(?a)(?u)x"])
+def test_bound_refusal_hides_values_when_redaction_policy_is_unusable(pattern):
+    loaded = {
+        "x": "private-value",
+        "child_env": {"credential_value_patterns": {"test": pattern}},
+    }
+    with pytest.raises(WrongValue) as caught:
+        resolve(
+            loaded,
+            (_key(("x",), "str", accepts=(lambda v: False, "ok")),),
+            _WHERE,
+            environ={},
+            stream=io.StringIO(),
+        )
+    assert "private-value" not in str(caught.value)
+    assert "length 13" in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "wrapper",
+    [
+        "token:%s,",
+        "(%s)",
+        '"%s"',
+        "key=%s",
+        "^%s$",
+        "&%s#",
+        "%%%s",
+        "the token is %s.",
+        "%s.",
+        "...%s",
+        "%s.json",
+        "%s/",
+        "/x/%s",
+        "key/%s",
+        "a\\%s",
+        "https://mirror.invalid/%s/file",
+        ".../%s.json/..",
+        "key=%s.json",
+        "key=/x/%s.json",
+        "%s..json",
+        "a\\%s.json",
+        "%s/leaf.json",
+        "%s\\leaf.json",
+        "config.%s",
+        "%s.tar.gz",
+        "v1.%s.json",
+        "%s.json.bak",
+        "/x/%s.tar.gz",
+        "%s=tail",
+    ],
+)
+@pytest.mark.parametrize("token", ["aB3" * 12, "aB3" * 12 + "=="])
+def test_refusal_hides_punctuation_wrapped_opaque_tokens(wrapper, token):
+    loaded = config_loader.read(str(Path(__file__).resolve().parents[3]))
+    value = wrapper % token
+    assert config_loader.refusal_value(value, loaded) == "<hidden: length %d>" % len(
+        value
+    )
+
+
+@pytest.mark.parametrize("wrapper", ["%s.tar.gz", "v1.%s", "/x/%s.a.b", "k=%s"])
+def test_refusal_hides_a_token_that_holds_dots(wrapper):
+    loaded = {
+        "child_env": {"credential_value_patterns": {"test": r"^SYNTH\.[0-9]+\.[A-Z]+$"}}
+    }
+    said = config_loader.refusal_value(wrapper % "SYNTH.123456.ABC", loaded)
+    assert "123456" not in said
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "/opt/toolchain-release-2026/bin",
+        "https://mirror.invalid/packages/latest?mode=full",
+        "An ordinary sentence (with punctuation), key=value.",
+        "package.module_name",
+        "1234567890123456789012345678901234567890",
+        "version=123.456",
+        "a/b/c.module",
+    ],
+)
+def test_refusal_keeps_ordinary_paths_urls_and_prose(value):
+    loaded = config_loader.read(str(Path(__file__).resolve().parents[3]))
+    assert config_loader.refusal_value(value, loaded) == config_loader.shown(value)
 
 
 @pytest.fixture(autouse=True)
@@ -241,6 +523,8 @@ _WRONG = (
     ("repo_path", "a/../b", "string", "repo-relative"),
     ("list_of_str", None, "null", "a list of strings"),
     ("list_of_str", ["a", 1], "array", "a list of strings"),
+    ("list_of_object", {}, "object", "a list of objects"),
+    ("list_of_object", [{}, "a"], "array", "a list of objects"),
     ("number", "1", "string", "a number"),
     ("bool", 0, "integer", "true or false"),
     ("object", [], "array", "an object"),
@@ -379,7 +663,11 @@ def test_a_refused_value_holding_a_user_part_is_never_shown(value):
 def test_a_refused_value_with_no_at_sign_is_still_shown():
     """The differential: a percent-encoded `%40` is no `@`, so the value shows."""
     buf = io.StringIO()
-    rows = (_key(("mirror", "url"), "int", NONE),)
+    rows = (
+        _key(
+            ("mirror", "url"), "str", NONE, accepts=(lambda v: False, "a supported URL")
+        ),
+    )
     with pytest.raises(WrongValue):
         resolve(
             {"mirror": {"url": "ftp://mirror.invalid/a%40b"}},
@@ -442,7 +730,7 @@ def test_a_wrong_and_a_missing_key_write_every_line_and_raise_wrong_value():
     with pytest.raises(WrongValue) as exc:
         resolve({"a": 1}, rows, _WHERE, environ={}, stream=buf)
     assert buf.getvalue().splitlines() == [
-        "config/project.json: a is integer 1; accepted: a string",
+        "config/project.json: a is integer; accepted: a string",
         "[not set] b  (required, no default; set b in config/project.json)",
     ]
     assert exc.value.lines == buf.getvalue().splitlines()
@@ -610,6 +898,26 @@ def test_env_reads_a_declared_variable_and_refuses_an_undeclared_one():
         )
     assert "KEEL_UNDECLARED_FOR_TEST" in str(exc.value)
     assert "undeclared-value-sentinel" not in str(exc.value)
+
+
+@pytest.mark.parametrize("keep_empty", [False, True])
+@pytest.mark.parametrize("value", [None, "", "v"])
+@pytest.mark.parametrize("declaration", ["row", "config"])
+def test_env_preserves_empty_only_when_requested(
+    tmp_path, keep_empty, value, declaration
+):
+    name = sorted(k.env for k in KEYS if k.env)[0]
+    if declaration == "config":
+        name = "A_RUN_DATE"
+        (tmp_path / "config").mkdir()
+        (tmp_path / CONFIG_FILE).write_text(
+            json.dumps({"evidence": {"run_date": {"env": name}}}), encoding="utf-8"
+        )
+    environ = {} if value is None else {name: value}
+    assert env(name, environ=environ, root=str(tmp_path)) == (value or None)
+    assert env(name, environ=environ, root=str(tmp_path), keep_empty=keep_empty) == (
+        value if keep_empty else value or None
+    )
 
 
 def test_the_declared_variables_are_derived_from_the_config():
@@ -968,6 +1276,47 @@ def test_a_seconds_limit_at_timeout_max_is_kept(path, value):
     assert got == {path: value}
 
 
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "old reason",
+        {"reason": "", "sites": 1},
+        {"reason": "   ", "sites": 1},
+        {"reason": "a reason"},
+        {"reason": "a reason", "sites": 0},
+        {"reason": "a reason", "sites": -1},
+        {"reason": "a reason", "sites": True},
+        {"reason": "a reason", "sites": "1"},
+        {"reason": "a reason", "sites": 1, "extra": 1},
+    ],
+)
+def test_root_config_excuses_require_a_reason_and_positive_site_count(entry):
+    path = ("tests", "root_config", "excused")
+    with pytest.raises(WrongValue, match=r"tests\.root_config\.excused"):
+        resolve(
+            _nested(path, {"scripts/cli.py:plan": entry}),
+            config_loader.rows(path),
+            _WHERE,
+            environ={},
+            stream=io.StringIO(),
+        )
+
+
+@pytest.mark.parametrize(
+    "value", [{}, {"scripts/cli.py:plan": {"reason": "why", "sites": 2}}]
+)
+def test_root_config_excuses_accept_counted_entries_and_the_empty_map(value):
+    path = ("tests", "root_config", "excused")
+    got = resolve(
+        _nested(path, value),
+        config_loader.rows(path),
+        _WHERE,
+        environ={},
+        stream=io.StringIO(),
+    )
+    assert got[path] == value
+
+
 def test_a_refused_map_names_each_entry_it_refuses():
     path = ("models", "timeout_seconds")
     with pytest.raises(WrongValue) as exc:
@@ -1028,7 +1377,7 @@ def test_a_served_level_outside_the_vocabulary_is_refused(tmp_path, value):
         (["public", "secret"], '; refused members: "secret"'),
         (["unreadable-readme"], '; refused members: "unreadable-readme"'),
         (["secret", "public", "hush", "secret"], '; refused members: "secret", "hush"'),
-        (["public", None], "; refused members: null"),
+        (["public", None], "; accepted: a list of strings"),
         (["public", "internal", "public"], '; repeated members: "public"'),
         (None, "; accepted: a list of strings"),
     ],
@@ -1124,20 +1473,8 @@ def _deep(value, depth):
 
 @pytest.fixture
 def rendering_depth():
-    # Measure from the test's call stack, because fixture setup has a different
-    # recursion budget from the renderer the test calls afterwards.
-    return _first_unrenderable_depth
-
-
-def _first_unrenderable_depth():
-    value = "leaf"
-    for depth in range(sys.getrecursionlimit() + 1):
-        try:
-            json.dumps(value, sort_keys=True)
-        except RecursionError:
-            return depth
-        value = [value]
-    pytest.fail("json.dumps accepted nesting past the interpreter recursion limit")
+    # Direct callers can supply values built in code without going through read.
+    return lambda: config_loader.JSON_MAX_DEPTH + 1
 
 
 def test_shown_hides_a_value_too_deep_for_canonical_json(rendering_depth):
@@ -1156,12 +1493,6 @@ def test_shown_rendering_failure_never_echoes_the_exception(monkeypatch):
 
 def test_quoted_hides_a_value_too_deep_for_repr(rendering_depth):
     value = _deep("leaf", rendering_depth())
-    while True:
-        try:
-            repr(value)
-        except RecursionError:  # noqa: DROP001 -- the probe found repr's limit
-            break
-        value = [value]
     assert config_loader.quoted(value) == "<hidden: nested too deep to show>"
 
 
@@ -1198,7 +1529,7 @@ def test_at_redaction_precedes_either_rendering_fallback(
     assert getattr(config_loader, renderer)(value) == expected
 
 
-def test_refused_deep_members_deduplicate_by_identity(rendering_depth):
+def test_type_refusal_omits_deep_members(rendering_depth):
     depth = rendering_depth()
     first = _deep("leaf", depth)
     second = _deep("leaf", depth)
@@ -1212,14 +1543,12 @@ def test_refused_deep_members_deduplicate_by_identity(rendering_depth):
             stream=buf,
         )
     assert caught.value.lines == [
-        "config/project.json: members is array; accepted: a list of strings; "
-        "refused members: <hidden: nested too deep to show>, "
-        "<hidden: nested too deep to show>, []"
+        "config/project.json: members is array; accepted: a list of strings"
     ]
     assert buf.getvalue() == caught.value.lines[0] + "\n"
 
 
-def test_shallow_members_still_deduplicate_by_canonical_text():
+def test_type_refusal_omits_shallow_members():
     with pytest.raises(WrongValue) as caught:
         resolve(
             {"members": [{"z": 1, "a": []}, {"a": [], "z": 1}, [], []]},
@@ -1228,7 +1557,9 @@ def test_shallow_members_still_deduplicate_by_canonical_text():
             environ={},
             stream=io.StringIO(),
         )
-    assert caught.value.lines[0].endswith('; refused members: {"a": [], "z": 1}, []')
+    assert caught.value.lines == [
+        "config/project.json: members is array; accepted: a list of strings"
+    ]
 
 
 def test_repeated_deep_members_use_identity_for_counts(monkeypatch, rendering_depth):
@@ -1352,7 +1683,7 @@ _SHOWN_AT_CASES = (
     (
         "wrong value, a string, from the file",
         _refused(("k", "x"), _AT_MEMBER, (_key(("k", "x"), "int"),)),
-        "config/project.json: k.x is string %s;" % _HID,
+        "config/project.json: k.x is string;",
     ),
     (
         "wrong value, a string, from a variable",
@@ -1362,7 +1693,7 @@ _SHOWN_AT_CASES = (
             (_key(("k", "x"), "int", env_name="KEEL_T"),),
             {"KEEL_T": _AT_MEMBER},
         ),
-        "the environment: KEEL_T is string %s;" % _HID,
+        "the environment: KEEL_T is string;",
     ),
     (
         "refused member, a string",
@@ -1372,53 +1703,52 @@ _SHOWN_AT_CASES = (
     (
         "refused member, a list holding one",
         _refused(_VIS, ["public", [_AT_MEMBER]]),
-        "; refused members: %s\n" % _HID,
+        "; accepted: a list of strings\n",
     ),
     (
         "refused member, a list inside a list",
         _refused(_VIS, ["public", [["x", [_AT_MEMBER]]]]),
-        "; refused members: %s\n" % _HID,
+        "; accepted: a list of strings\n",
     ),
     (
         "refused member, nested fifty deep",
         _refused(_VIS, ["public", _deep(_AT_MEMBER, 50)]),
-        "; refused members: %s\n" % _HID,
+        "; accepted: a list of strings\n",
     ),
     (
         "refused member, an object value holding one",
         _refused(_VIS, ["public", {"u": [1, {"v": _AT_MEMBER}]}]),
-        "; refused members: %s\n" % _HID,
+        "; accepted: a list of strings\n",
     ),
     (
         "refused member, an object key holding one",
         _refused(_VIS, ["public", {"a": {_AT_MEMBER: 1}}]),
-        "; refused members: %s\n" % _HID,
+        "; accepted: a list of strings\n",
     ),
     (
         "refused member, an object holding one in a later key",
         _refused(_VIS, ["public", {"a": 1, "b": 2, _AT_MEMBER: 3}]),
-        "; refused members: %s\n" % _HID,
+        "; accepted: a list of strings\n",
     ),
     (
         "refused member, an object holding one in a middle value",
         _refused(_VIS, ["public", {"a": 1, "b": _AT_MEMBER, "c": 3}]),
-        "; refused members: %s\n" % _HID,
+        "; accepted: a list of strings\n",
     ),
     (
         "refused member, a list wider than any cut-off, one first",
         _refused(_VIS, ["public", [_AT_MEMBER] + ["x"] * _WIDE]),
-        "; refused members: %s\n" % _HID,
+        "; accepted: a list of strings\n",
     ),
     (
         "refused member, a list wider than any cut-off, one last",
         _refused(_VIS, ["public", ["x"] * _WIDE + [_AT_MEMBER]]),
-        "; refused members: %s\n" % _HID,
+        "; accepted: a list of strings\n",
     ),
     (
         "refused members, harmless ones beside it still show",
         _refused(_VIS, ["public", 7, {"u": _AT_MEMBER}, [], {}, [["x"]]]),
-        "corpus.served_visibilities is array; accepted: a list of strings; "
-        'refused members: 7, %s, [], {}, [["x"]]\n' % _HID,
+        "corpus.served_visibilities is array; accepted: a list of strings\n",
     ),
     (
         "repeated members, a harmless one beside it still shows",
@@ -1618,9 +1948,9 @@ _CONFLICT = "{\n%s ours\n}\n%s\n}\n%s theirs\n" % ("<" * 7, "=" * 7, ">" * 7)
         (_CONFLICT, ConfigUnreadable),
         (
             '{"nested":'
-            + "[" * sys.getrecursionlimit()
+            + "[" * config_loader.JSON_MAX_DEPTH
             + "0"
-            + "]" * sys.getrecursionlimit()
+            + "]" * config_loader.JSON_MAX_DEPTH
             + "}",
             ConfigUnreadable,
         ),
@@ -1902,3 +2232,214 @@ def test_bare_and_joined_keep_printable_unicode_and_punctuation():
     text = "café/東京 'quoted' \\path"
     assert config_loader.shown(text, bare=True) == text
     assert config_loader.joined([text, "next"]) == text + ", next"
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "legacy reason",
+        {"reason": "why"},
+        {"reason": "why", "sites": True},
+        {"reason": "why", "sites": -1},
+        {"reason": "why", "sites": 0},
+        {"reason": "", "sites": 1},
+        {"reason": "why", "sites": 1, "extra": 2},
+    ],
+)
+def test_generic_environment_exceptions_require_reason_and_positive_site_count(entry):
+    with pytest.raises(WrongValue, match=r"config_reads.generic"):
+        resolve(
+            {"config_reads": {"generic": {"src/a.py": entry}}},
+            config_loader.rows(("config_reads", "generic")),
+            _WHERE,
+            environ={},
+            stream=io.StringIO(),
+        )
+
+
+def test_generic_environment_exception_accepts_counted_sites():
+    value = {"src/a.py": {"reason": "builds env", "sites": 2}}
+    assert resolve(
+        {"config_reads": {"generic": value}},
+        config_loader.rows(("config_reads", "generic")),
+        _WHERE,
+        environ={},
+        stream=io.StringIO(),
+    ) == {("config_reads", "generic"): value}
+
+
+@pytest.mark.parametrize("shape", ["list", "object", "mixed"])
+@pytest.mark.parametrize("extra", [0, 1])
+def test_read_nesting_boundary(tmp_path, shape, extra):
+    depth = config_loader.JSON_MAX_DEPTH + extra
+    text = "0"
+    for level in range(depth - 1):
+        if shape == "object" or (shape == "mixed" and level % 2):
+            text = '{"branch":' + text + "}"
+        else:
+            text = "[" + text + "]"
+    text = '{"nested":' + text + "}"
+    (tmp_path / "c.json").write_text(text, encoding="utf-8")
+    if extra:
+        with pytest.raises(ConfigUnreadable) as caught:
+            config_loader.read(str(tmp_path), "c.json")
+        assert caught.value.lines == ["c.json cannot be read as JSON (nested too deep)"]
+    else:
+        assert config_loader.read(str(tmp_path), "c.json") == json.loads(text)
+
+
+@pytest.mark.parametrize("renderer", ["shown", "quoted"])
+def test_rendering_accepts_the_nesting_boundary(renderer):
+    value = _deep("leaf", config_loader.JSON_MAX_DEPTH)
+    expected = json.dumps(value, sort_keys=True) if renderer == "shown" else repr(value)
+    assert getattr(config_loader, renderer)(value) == expected
+
+
+def test_copy_accepts_the_nesting_boundary():
+    value = {"leaf": _deep("leaf", config_loader.JSON_MAX_DEPTH - 1)}
+    result = resolve(
+        {"nested": value},
+        (_key(("nested",), "object"),),
+        _WHERE,
+        environ={},
+        stream=io.StringIO(),
+    )
+    assert result[("nested",)] == value
+    assert result[("nested",)] is not value
+
+
+def test_bare_diagnostics_hide_every_part_of_split_credentials():
+    boundaries = [
+        "\n",
+        "\r",
+        "\r\n",
+        "\v",
+        "\f",
+        "\x1c",
+        "\x1d",
+        "\x1e",
+        "\x85",
+        "\u2028",
+        "\u2029",
+    ]
+    examples = [
+        "https://u:p@s\nQQ\nx@host",
+        "a@b\nhttps://u:p\nQQ",
+        "u:QQ\nss@host",
+        "https:/u:QQ\nQQ@h",
+    ]
+    for boundary in boundaries:
+        for example in examples:
+            shown = config_loader.shown(example.replace("\n", boundary), bare=True)
+            assert "QQ" not in shown
+            assert shown == "<hidden: it holds an @>"
+
+
+@pytest.mark.parametrize(
+    "relpath", [CONFIG_FILE, config_loader.PRACTICES_FILE, "other/numeric.json"]
+)
+@pytest.mark.parametrize(
+    "number", ["1e309", "1e999", "-1e999", "NaN", "Infinity", "-Infinity"]
+)
+@pytest.mark.parametrize(
+    "body, key_path",
+    [
+        ('{"limit": %s}', "limit"),
+        ('{"limits": {"adapter": %s}}', "limits.adapter"),
+        ('{"limits": [0, {"seconds": %s}]}', "limits[1].seconds"),
+        ('{"unknown": [true, [%s]]}', "unknown[1][0]"),
+        ('{"": [%s]}', '$[""][0]'),
+        ('{"a.b": {"brackets[]": %s}}', '$["a.b"]["brackets[]"]'),
+    ],
+)
+def test_read_refuses_nonfinite_numbers_at_every_key_path(
+    tmp_path: Path, relpath: str, number: str, body: str, key_path: str
+) -> None:
+    path = tmp_path / relpath
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(body % number, encoding="utf-8")
+    with pytest.raises(ConfigUnreadable) as caught:
+        config_loader.read(str(tmp_path), relpath)
+    (line,) = caught.value.lines
+    assert relpath in line and key_path in line
+    assert "finite" in line
+
+
+@pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan")])
+def test_resolve_refuses_nonfinite_numbers_without_a_row_bound(value: float) -> None:
+    row = Key(
+        ("limit",),
+        "number",
+        NONE,
+        secret=False,
+        meaning="limit",
+        env=None,
+        file=CONFIG_FILE,
+        accepts=None,
+    )
+    with pytest.raises(WrongValue, match="limit"):
+        resolve({"limit": value}, (row,), _WHERE, environ={}, stream=io.StringIO())
+
+
+def test_read_names_the_first_nonfinite_number_and_counts_the_rest(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / CONFIG_FILE
+    path.parent.mkdir()
+    path.write_text('{"a": [-1e999, NaN, 1, Infinity]}', encoding="utf-8")
+    with pytest.raises(ConfigUnreadable) as caught:
+        config_loader.read(str(tmp_path))
+    (line,) = caught.value.lines
+    assert "$.a[0] reads as -Infinity, a non-finite number, and 2 more;" in line
+
+
+def test_read_keeps_finite_extremes_large_integers_and_numeric_strings(
+    tmp_path: Path,
+) -> None:
+    values = {"numbers": [1e308, -1e308, 0.0, 10**400], "text": ["inf", "1e999"]}
+    path = tmp_path / CONFIG_FILE
+    path.parent.mkdir()
+    path.write_text(json.dumps(values), encoding="utf-8")
+    assert config_loader.read(str(tmp_path)) == values
+    row = Key(
+        ("limit",),
+        "number",
+        NONE,
+        secret=False,
+        meaning="limit",
+        env=None,
+        file=CONFIG_FILE,
+        accepts=None,
+    )
+    assert resolve(
+        {"limit": 10**400}, (row,), _WHERE, environ={}, stream=io.StringIO()
+    ) == {("limit",): 10**400}
+
+
+def test_read_hides_a_private_key_that_holds_an_overflow(tmp_path: Path) -> None:
+    path = tmp_path / CONFIG_FILE
+    path.parent.mkdir()
+    private = "private-probe" + "@"
+    path.write_text(
+        '{"limits": {"%s": 1e999, "safe": [-1e999]}}' % private, encoding="utf-8"
+    )
+    with pytest.raises(ConfigUnreadable) as caught:
+        config_loader.read(str(tmp_path))
+    (line,) = caught.value.lines
+    assert "private-probe" not in str(caught.value)
+    assert "limits.<hidden: it holds an @> reads as Infinity" in line
+    assert "and 1 more" in line
+
+
+def test_repo_path_refuses_nul_but_keeps_other_controls(tmp_path):
+    assert not config_loader.is_repo_path("config/a\x00b.json")
+    for char in ("\n", "\r", "\t", "\x1b", "\x7f"):
+        name = "a" + char + "b.json"
+        assert config_loader.is_repo_path(name)
+        (tmp_path / name).write_text("{}", encoding="utf-8")
+        assert config_loader.read(str(tmp_path), name) == {}
+
+
+def test_read_wraps_a_direct_nul_path(tmp_path):
+    with pytest.raises(ConfigUnreadable, match="cannot be read"):
+        config_loader.read(str(tmp_path), "config/a\x00b.json")

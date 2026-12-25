@@ -72,6 +72,100 @@ def _manifest(**over):
 _DROP = object()
 
 
+def test_credential_scanning_hides_text_beyond_process_string_limit():
+    policy, errors = child_env.child_env_policy(_MANIFEST)
+    assert policy is not None and not errors
+    assert child_env.carries_credential("stderr", "x" * 200000, policy)
+
+
+@pytest.mark.parametrize("source", ["parent", "extra", "exempt", "adapter"])
+def test_child_environment_refuses_oversized_values(tmp_path, parent, source):
+    manifest = _manifest(child_env__names=["SVC_VALUE"])
+    kwargs = {}
+    if source == "exempt":
+        manifest["child_env"]["credentialed_values"] = {"SVC_VALUE": "needed"}
+    elif source == "adapter":
+        manifest["models"]["credential_env"]["a"] = ["SVC_VALUE"]
+        kwargs["credentials_for"] = "a"
+    if source == "extra":
+        kwargs["extra"] = {"SVC_VALUE": "x" * 131073}
+    else:
+        parent.setenv("SVC_VALUE", "x" * 131073)
+    with pytest.raises(child_env.ChildEnvError, match="SVC_VALUE.*131072.*shorten"):
+        child_env.build_child_env(root=_root(tmp_path, manifest), **kwargs)
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("login_name_schemes", ["note SYNTH-123456"]),
+        ("names", ["SYNTH-123456"]),
+        ("prefixes", ["SYNTH-123456"]),
+        ("credentialed_values", {"SYNTH-123456": "reason"}),
+        ("credential_value_patterns", {"SYNTH-123456": "x"}),
+        ("SYNTH-123456", []),
+    ],
+)
+def test_policy_refusals_hide_configured_credentials(key, value):
+    manifest = _manifest()
+    manifest["child_env"][key] = value
+    # Even pattern labels can carry secrets; the diagnostic uses this same map.
+    manifest["child_env"]["credential_value_patterns"]["test-token"] = "^SYNTH-[0-9]+$"
+    policy, errors = child_env.child_env_policy(manifest)
+    assert policy is None and errors
+    assert "SYNTH" not in " ".join(errors)
+    assert "child_env" in " ".join(errors)
+
+
+def test_policy_refuses_incompatible_regex_flags_without_compiler_text():
+    policy, errors = child_env.child_env_policy(
+        _manifest(child_env__credential_value_patterns={"test": "(?a)(?u)x"})
+    )
+    assert policy is None and errors
+    assert "child_env.credential_value_patterns" in " ".join(errors)
+    assert "(?a)" not in " ".join(errors)
+
+
+def test_an_oversized_parent_value_can_be_replaced_before_the_bound(tmp_path, parent):
+    parent.setenv("SVC_VALUE", "x" * 131073)
+    root = _root(tmp_path, _manifest(child_env__names=["SVC_VALUE"]))
+    assert child_env.build_child_env(root=root, extra={"SVC_VALUE": "small"}) == {
+        "SVC_VALUE": "small"
+    }
+
+
+def test_credential_matching_keeps_the_whole_boundary_value():
+    policy, errors = child_env.child_env_policy(
+        _manifest(child_env__credential_value_patterns={"last-character": "z$"})
+    )
+    assert policy is not None and not errors
+    assert (
+        child_env.carries_credential("SVC_VALUE", "x" * 131071 + "z", policy)
+        == "last-character"
+    )
+
+
+@pytest.mark.parametrize("source", ["explicit", "inherited"])
+def test_oversized_gate_values_are_refused_before_any_child(tmp_path, parent, source):
+    import run_make_target
+
+    manifest = config_loader.read(str(_ROOT))
+    root = _root(tmp_path, manifest)
+    value = "x" * 131073
+    extra = ["PY=" + value] if source == "explicit" else []
+    if source == "inherited":
+        parent.setenv("PY", value)
+
+    def must_not_run(*args, **kwargs):
+        raise AssertionError("oversized gate argument reached a child or snapshot")
+
+    result = run_make_target.run_target(
+        "check", cwd=root, extra=extra, runner=must_not_run, snapshot=must_not_run
+    )
+    assert "PY" in result["refused"]
+    assert value not in result["refused"]
+
+
 def _root(tmp_path, manifest):
     (tmp_path / "config").mkdir(exist_ok=True)
     (tmp_path / "config" / "project.json").write_text(
@@ -1257,6 +1351,49 @@ def test_pattern_compile_faults_are_one_named_refusal_without_pattern_text(patte
     assert '"compile-fault"' in errs[0]
     assert "S4_PRIVATE_FRAGMENT" not in errs[0]
     assert pattern not in errs[0]
+
+
+def test_two_bad_patterns_keep_distinct_labels_and_hide_other_values():
+    policy, errors = child_env.child_env_policy(
+        _manifest(
+            child_env__credential_value_patterns={"my-label": "(", "zz-other": "["},
+            child_env__names=["not/a/name"],
+        )
+    )
+    assert policy is None and len(errors) == 3, errors
+    for label in ("my-label", "zz-other"):
+        assert any(
+            'child_env.credential_value_patterns "%s" is not a valid regular expression'
+            % label
+            in error
+            for error in errors
+        ), errors
+    assert any("child_env.names: <hidden: length 10>" in error for error in errors)
+    assert "not/a/name" not in " ".join(errors)
+
+
+def test_valid_pattern_label_is_a_key_segment_even_when_it_matches_a_pattern():
+    policy, errors = child_env.child_env_policy(
+        _manifest(child_env__credential_value_patterns={"my-label": "my-label(?i)x"})
+    )
+    assert policy is None and len(errors) == 1, errors
+    assert (
+        'child_env.credential_value_patterns "my-label" sets a global flag' in errors[0]
+    )
+
+
+def test_credential_refusal_always_names_a_valid_pattern_label(tmp_path, parent):
+    root = _root(
+        tmp_path,
+        _manifest(
+            child_env__names=["SVC_VALUE"],
+            child_env__credential_value_patterns={"my-label": "^my-label$"},
+        ),
+    )
+    parent.setenv("SVC_VALUE", "my-label")
+    with pytest.raises(child_env.ChildEnvError) as caught:
+        child_env.build_child_env(root=root)
+    assert "SVC_VALUE=my-label" in str(caught.value)
 
 
 @pytest.mark.parametrize("pattern", [r"^S4-[0-9]+$", r"(?i:^s4-[0-9]+$)"])

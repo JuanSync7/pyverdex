@@ -2,7 +2,7 @@
 title: Eval configuration — the evals block of config/project.json, checked
 layer: n/a
 public_api: no
-summary: parse_config turns the config/project.json `evals` block into a frozen EvalConfig and reads each schema's version from its `properties.schema_version.const`, the only owner of that number; load_config reads the files for it. It is a typed view over scripts/config_loader.py, not a second loader: load_config reads the manifest through `read`, and parse_config resolves the block's eight keys through `resolve` against that module's KEYS rows, which hold each key's type and bound (a threshold with 0 < t <= 1, an integer call cap >= 0, a null or non-empty model name, object model options, and a path that is non-empty, not absolute and with no `..` part), so every key that is missing or ill-typed is named in one refusal, one loader line each, written to stderr. It adds what a row cannot say: a key the block or `evals.live` does not know is refused by its dotted name. A key name, a schema path or an error's text that quotes one is shown through scripts/config_loader.py `shown`, hidden when it holds an `@`. Each refusal here is a ConfigError carrying the loader's `lines` and `in_config`, true when an edit to config/project.json clears it and false, the default, for a schema file that cannot be read or has no positive integer version. A ConfigError from parse_config carries `evals.report_dir` whenever that key alone is still a safe relative path, so the caller can remove an earlier report rather than leave it standing.
+summary: parse_config turns the config/project.json `evals` block into a frozen EvalConfig and reads each schema's version from its `properties.schema_version.const`, the only owner of that number; load_config reads the files for it. It is a typed view over scripts/config_loader.py, not a second loader: load_config reads the manifest through `read`, and parse_config resolves the block's keys through `resolve` against that module's KEYS rows, which hold each key's type and bound (a threshold with 0 < t <= 1, an integer call cap >= 0, a null or non-empty model name, object model options, and a path that is non-empty, not absolute and with no `..` part), so every key that is missing or ill-typed is named in one refusal, one loader line each, written to stderr. Schema nesting past scripts/config_loader.py JSON_MAX_DEPTH or the decoder budget is a ConfigError naming the schema. The spend_basis row accepts an adapter map of billed, notional or unknown, defaults its * fallback to unknown, and refuses invalid declarations even for an unselected adapter. It adds what a row cannot say: a key the block or `evals.live` does not know is refused by its dotted name. A key name, a schema path or an error's text that quotes one is shown through scripts/config_loader.py `shown`, hidden when it holds an `@`. Each refusal here is a ConfigError carrying the loader's `lines` and `in_config`, true when an edit to config/project.json clears it and false, the default, for a schema file that cannot be read or has no positive integer version. A ConfigError from parse_config carries `evals.report_dir` whenever that key alone is still a safe relative path, so the caller can remove an earlier report rather than leave it standing.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import json
 import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 from scripts import config_loader
 
@@ -22,16 +22,18 @@ _MANIFEST = "config/project.json"
 _BLOCK = "evals"
 _COMMENT = "_comment"
 _PATHS = ("case_schema", "report_schema", "dataset_dir", "report_dir")
-_KEYS = frozenset(_PATHS + ("threshold", "live"))
+_KEYS = frozenset(_PATHS + ("threshold", "live", "spend_basis"))
 _LIVE_KEYS = frozenset({"model", "max_calls", "model_options"})
 _LIVE = (_BLOCK, "live")
 # The block's rows in scripts/config_loader.py KEYS: the one statement of each
-# key's type, bound and default (none has one).
+# key's type, bound and default. Adapter basis rows default to unknown.
 _ROWS = config_loader.rows(
-    *[(_BLOCK, key) for key in _PATHS + ("threshold",)],
+    *[(_BLOCK, key) for key in _PATHS + ("threshold", "spend_basis")],
     *[_LIVE + (key,) for key in sorted(_LIVE_KEYS)],
 )
 _REPORT_DIR_ROW = config_loader.rows((_BLOCK, "report_dir"))
+_SPEND_BASIS_ROW = config_loader.rows((_BLOCK, "spend_basis"))[0]
+_DEFAULT_BASES = cast(Mapping[str, str], _SPEND_BASIS_ROW.default)
 
 
 class ConfigError(Exception):
@@ -61,7 +63,8 @@ class ConfigError(Exception):
 
 @dataclass(frozen=True)
 class EvalConfig:
-    """The checked `evals` block, plus the version each schema declares."""
+    """The checked `evals` block and schema versions; live_spend_basis is the
+    selected adapter's declaration, unknown when it has none."""
 
     case_schema: str
     report_schema: str
@@ -73,6 +76,7 @@ class EvalConfig:
     live_model_options: Mapping[str, object] = field(default_factory=dict)
     schema_version: int = 1
     report_schema_version: int = 1
+    live_spend_basis: str = _DEFAULT_BASES["*"]
 
 
 def _from_loader(exc: config_loader.ConfigError) -> ConfigError:
@@ -107,6 +111,12 @@ def _shown(text: str | OSError) -> str:
 def _version(read_schema: Callable[[str], object], rel: str, key: str) -> int:
     try:
         schema = read_schema(rel)
+        config_loader.check_json_depth(schema)
+    except RecursionError:
+        raise ConfigError(
+            "%s (`%s.%s`): JSON nesting exceeds keel's limit"
+            % (_shown(rel), _BLOCK, key)
+        ) from None
     except (OSError, ValueError) as exc:
         # `from None`: the cause's message holds the configured text this
         # line hides.
@@ -176,6 +186,11 @@ def _parse(
     except config_loader.ConfigError as exc:
         raise _from_loader(exc) from exc
     paths = {key: values[(_BLOCK, key)] for key in _PATHS}
+    # The loader row owns the fallback as well as every declaration's bound;
+    # merging it preserves unknown for an adapter absent from a partial map.
+    bases = dict(_DEFAULT_BASES)
+    bases.update(values[(_BLOCK, "spend_basis")])
+    model = values[_LIVE + ("model",)]
     return EvalConfig(
         case_schema=paths["case_schema"],
         report_schema=paths["report_schema"],
@@ -189,6 +204,7 @@ def _parse(
         report_schema_version=_version(
             read_schema, paths["report_schema"], "report_schema"
         ),
+        live_spend_basis=bases[model] if model in bases else bases["*"],
     )
 
 

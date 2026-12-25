@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """
-title: install_sources — the configured mirror for one install source
+title: install_sources — which extras an install takes, and the configured mirror for one source
 kind: script
 layer: n/a
-summary: Prints the URL config/project.json `install_sources` sets for one source, so the command that installs from it can be pointed at a company mirror: `python_index` (pip's --index-url, for CI's install and the command `make check-venv` names), `npm_registry` (npm's --registry, for `make fe-install`) and `browser_download_host` (PLAYWRIGHT_DOWNLOAD_HOST, for `make fe-browsers`). A configured URL is printed alone on one line; null prints nothing, so the caller passes no flag and the tool's own configuration (pip.conf, .npmrc, the browser runner's default host) holds. The scanner's mirror is `secrets.scanner.release_url`, which scripts/install_scanner.py reads itself. A value the loader refuses (not https, no host, a user part, a query, a fragment or whitespace) is CONFIG naming the key, a user part never printed; a source outside `SOURCES` is USAGE. It reads config and writes nothing. Stdlib-only and 3.6-safe, because the Makefile may run it under an interpreter older than requires-python.
+summary: Prints the URL config/project.json `install_sources` sets for one source, so the command that installs from it can be pointed at a company mirror: `python_index` (pip's --index-url, for CI's install and the command `make check-venv` names), `npm_registry` (npm's --registry, for `make fe-install`) and `browser_download_host` (PLAYWRIGHT_DOWNLOAD_HOST, for `make fe-browsers`). A configured URL is printed alone on one line; null prints nothing, so the caller passes no flag and the tool's own configuration (pip.conf, .npmrc, the browser runner's default host) holds. The scanner's mirror is `secrets.scanner.release_url`, which scripts/install_scanner.py reads itself. A value the loader refuses (not https, no host, a user part, a query, a fragment or whitespace) is CONFIG naming the key, a user part never printed; a source outside `SOURCES` is USAGE. `wanted_extras` and `python_index` are the two answers a Python install needs, the extras the gate imports and pip's index, shared by scripts/check_venv.py, which judges them, and scripts/setup_machine.py, which installs them, so the two never differ. It reads config and writes nothing. Stdlib-only and 3.6-safe, because the Makefile may run it under an interpreter older than requires-python.
 """
 
 import argparse
 import os
 import sys
-from typing import Any, List, Mapping, Optional
+from typing import Any, List, Mapping, Optional, cast
 
 _SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPTS not in sys.path:
@@ -18,13 +18,47 @@ if _SCRIPTS not in sys.path:
 import config_loader  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 
-__all__ = ["SOURCES", "main"]
+__all__ = ["SOURCES", "main", "python_index", "wanted_extras"]
 
 ROOT = os.path.dirname(_SCRIPTS)
 _BLOCK = "install_sources"
 # The closed list, one entry per scripts/config_loader.py `install_sources` row
 # (tests/unit/scripts/test_install_sources.py holds the two equal).
 SOURCES = ("browser_download_host", "npm_registry", "python_index")
+
+_GATE_EXTRAS = ("venv", "extras")
+_ENABLED = ("transports", "enabled")
+_TRANSPORT_EXTRAS = ("transports", "extras")
+_INDEX = (_BLOCK, "python_index")
+
+
+def wanted_extras(loaded: Mapping[str, Any]) -> List[str]:
+    """The extras the gate needs: config `venv.extras`, then the extra each
+    enabled transport names, in that order and each once. Raises the loader's
+    ConfigError for a value it refuses."""
+    values = config_loader.resolve(
+        loaded,
+        config_loader.rows(_GATE_EXTRAS, _ENABLED, _TRANSPORT_EXTRAS),
+        config_loader.CONFIG_FILE,
+    )
+    out: List[str] = []
+    by_transport = values[_TRANSPORT_EXTRAS]
+    named = list(values[_GATE_EXTRAS]) + [
+        by_transport[t] for t in values[_ENABLED] if t in by_transport
+    ]
+    for extra in named:
+        if extra not in out:
+            out.append(extra)
+    return out
+
+
+def python_index(loaded: Mapping[str, Any]) -> Optional[str]:
+    """pip's configured index, or None so pip's own configuration holds. Raises
+    the loader's ConfigError for a value it refuses."""
+    values = config_loader.resolve(
+        loaded, config_loader.rows(_INDEX), config_loader.CONFIG_FILE
+    )
+    return cast(Optional[str], values[_INDEX])
 
 
 def _parse(argv: List[str]) -> argparse.Namespace:
@@ -51,7 +85,7 @@ def main(
         # argparse ends the process itself: status 0 after --help, and a usage
         # error it has already written to stderr otherwise.
         if not exc.code:
-            return ExitCode.SUCCESS
+            return ExitCode.OK
         return report(
             ExitCode.USAGE,
             "argparse refused the arguments above",
@@ -77,7 +111,7 @@ def main(
     url = values[path]
     if url is not None:
         sys.stdout.write(url + "\n")
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

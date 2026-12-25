@@ -46,7 +46,8 @@ The user wants an *existing* codebase brought toward one **named** practice from
    model calls cost money.
 
 4. **Report** `refactored` (chunks whose edit passed the gate) vs `skipped`
-   (chunks with no accepted edit). A chunk is *done* only if the gate stayed
+   (chunks with no accepted edit). `declined` lists the skipped chunks the
+   model answered with no edit. A chunk is *done* only if the gate stayed
    green — never on self-assessment.
 
 ## Rules
@@ -54,6 +55,6 @@ The user wants an *existing* codebase brought toward one **named** practice from
   and gates each one).
 - Default to dry-run; only pass `--execute` after the preview is reviewed.
 - Never bypass the doer with a raw edit — the gate is the definition of done
-  (root `AGENT.md`; CONVENTIONS §17).
+  (root `AGENTS.md`; CONVENTIONS §17).
 - Pick the model with `--model <name>` from the `models/` registry; never name a
   provider here (the doer stays vendor-agnostic).

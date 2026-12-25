@@ -2,7 +2,7 @@
 title: Integration — a configured value is read only through the config loader
 kind: tests
 layer: n/a
-summary: A tree-wide gate over the Python files tests/source_tree.py `python_files` lists under config/project.json `config_reads.roots`, read from the syntax tree, scripts/config_loader.py itself left out. It fails three kinds of direct read. The first is a read of a config file scripts/config_loader.py `PROJECT_READS` declares, found by tests/source_tree.py `config_path_reads`: an `open`, `io.open` or other `.open` call, or a `.read_text`, `.read_bytes` or `.open` on a path, whose path is a string constant naming the file, a join or `Path` of constants whose last segments are its parts (a `*NAME` of a tuple of constants, or `*TEXT.split(...)` of such a string, included), a name bound to one at module level or earlier in the same function, or a path constant (a string or a join of constants) of a project module a module-level absolute import binds, read as `mod.NAME` or imported by name with `from mod import NAME` (resolved through config/project.json `import_layers.search_roots`); or a call to a function of the same module that opens the parameter it hands such a path to. The second is a read of a variable the config declares as carrying a value (scripts/config_loader.py `declared_variables`, with each KEYS row's variable), found by tests/source_tree.py `env_reads`: `environ[...]`, `environ.get/pop/setdefault(...)`, `... in environ` or `getenv(...)` with the name a literal or a module-level string constant. The third is a shell script under the same roots (scripts/shell_gate.py `kind` and `shell.excluded_paths`, the generated exit-code helper aside) whose code, its comment cut at a `#` that opens a word (at the line's start or after a blank, one of `;&|()<>` or a backquote), names a declared config file: it prints a value with scripts/config_get.py instead; a `#` inside quotes is cut too, which can hide a read but never invents one, and a path the script builds from parts is not seen. Keel's own tree holds no such script, so its tree test, rather than pass over zero files or skip, proves in a scratch copy of the first root that the rule fails a read of each declared file. Each finding is one line, `<file>:<line>: <rule> — <what to do>`. The exceptions are `config_reads.allowed`, a map from a file to the reason it still reads directly; an entry whose reason is blank, whose file is absent or outside the walk, or whose file no longer reads directly is red, and the map may hold no more entries than `_CEILING`, so it only shrinks. A walk over no root, no file, no declared file or no declared variable is a failure, never a pass. An open for writing counts too, since the loader is the one module that touches the file. It cannot see a path handed in as a parameter, an attribute of a module imported inside a function or relatively, a function of another module that opens what it is given, a method called through an object, a git cat-file blob, a variable whose name the code holds in a variable (`os.environ.get(name)` with `name` a parameter), a read through subprocess or importlib, os.environ handed on as a mapping, or a path built at run time from a value that is not a constant. It also walks the Python helper modules directly under config_reads.test_helpers_root (tests), except conftest.py and test_*.py; those files and nested test modules read and write config to build fixtures and are left out of the helper walk. The three finding tests hand what they see to scripts/expiring_tier.py as the checks `config-reads-file`, `config-reads-variable` and `config-reads-shell`: in the template repository, which holds copier.yml, every finding is red; in a generated project a finding its `expiring_tier.baseline` records warns until `expiring_tier.expires`, and any other is red. Not a check_* letter: the letters A to Z are taken.
+summary: The config-read gate walks configured code roots and direct test helpers. It reports direct config-file reads, literal-key environment operations on declared variables, every unjudged environment reference, and shell references to config files. Environment syntax is closed: subscript load/assignment/delete, get/pop/setdefault/getenv with one literal text key and optional positional default, and literal membership. Only os/environ/getenv imported at module top under their own names or an alias bound once qualify; assignments, constants, class attributes and parameters are not followed. Unsupported references, including getattr(os, anything), byte APIs, mutators, dynamic keys and handoffs, are findings at the source reference. config_reads.allowed excuses direct reads by file and reason; config_reads.generic requires {reason, sites} and excuses only an exact count of unjudged sites. Missing, stale, unreasoned and out-of-walk exceptions fail; file and site ceilings bound the inventory. The config-file path heuristic still follows constants, imported path constants and same-module opening helpers, and cannot see dynamic paths, other modules' opening functions or subprocess/importlib reads. The loader itself is excluded. Fixture modules are excluded from the direct-helper walk. Finding tests use the expiring tier in generated projects; every finding is red in the template.
 """
 
 import io
@@ -29,7 +29,12 @@ import source_tree as st  # noqa: E402
 pytestmark = pytest.mark.integration
 
 _BLOCK = "config_reads"
-_POLICY_ROWS = ((_BLOCK, "allowed"), (_BLOCK, "roots"), (_BLOCK, "test_helpers_root"))
+_POLICY_ROWS = (
+    (_BLOCK, "allowed"),
+    (_BLOCK, "generic"),
+    (_BLOCK, "roots"),
+    (_BLOCK, "test_helpers_root"),
+)
 # The loader is the one module allowed to open a config file and read a
 # declared variable, so the walk leaves it out.
 _LOADER = "scripts/config_loader.py"
@@ -38,7 +43,11 @@ _LOADER = "scripts/config_loader.py"
 # A generated project renders out the entries for files it does not ship, so
 # its count is lower; tests/integration/test_copier_generation.py, which
 # copier prunes, holds keel's count equal to this number.
-_CEILING = 6
+_CEILING = 5
+# Separate file and site bounds keep a reviewed exception from silently
+# admitting another reference in the same file. Generated projects ship fewer.
+_GENERIC_CEILING = 6
+_GENERIC_SITE_CEILING = 23
 # The finding tests' check ids in scripts/expiring_tier_data.py CHECKS: the
 # tier judges what each one sees (red in the template, warn-then-fail in a
 # generated project).
@@ -51,6 +60,15 @@ _SHELL_CHECK = "config-reads-shell"
 _ALLOW = "or allowlist it in config/project.json config_reads.allowed with a reason"
 _FILE_FIX = "read it through scripts/config_loader.py read and resolve, " + _ALLOW
 _ENV_FIX = "read it through scripts/config_loader.py env, " + _ALLOW
+_GENERIC_ALLOW = "or excuse the sites in config/project.json config_reads.generic with reason and sites"
+_UNJUDGED_FIX = (
+    "read the variable through scripts/config_loader.py env, naming it, "
+    + _GENERIC_ALLOW
+)
+# A finding's rule, which says which map excuses it: allowed for a read of a
+# declared file or variable, generic for a use of the environment no name can
+# be read from.
+_UNJUDGED_RULE = ": reads the environment unjudged"
 _SHELL_FIX = "print the value with scripts/config_get.py KEY, " + _ALLOW
 _SHELL_RULE = " in shell code"
 # A `#` that opens a word starts a shell comment, and a word opens after a
@@ -60,7 +78,7 @@ _SHELL_COMMENT = re.compile(r"(?:^|[\s;&|()<>`])#.*")
 
 
 def reads_policy(manifest, where=config_loader.CONFIG_FILE):
-    """{roots, test_helpers_root, allowed} of a parsed config/project.json, resolved through the
+    """{roots, test_helpers_root, allowed, generic} of a parsed config/project.json, resolved through the
     loader's rows. Raises SourceTreeError naming what is missing or malformed,
     because a gate that cannot read its policy must not pass."""
     try:
@@ -72,6 +90,7 @@ def reads_policy(manifest, where=config_loader.CONFIG_FILE):
     roots = got[(_BLOCK, "roots")]
     test_helpers_root = got[(_BLOCK, "test_helpers_root")]
     allowed = got[(_BLOCK, "allowed")]
+    generic = got[(_BLOCK, "generic")]
     if not roots:
         raise st.SourceTreeError(
             "%s: %s.roots names no code root -- zero items" % (where, _BLOCK)
@@ -94,6 +113,7 @@ def reads_policy(manifest, where=config_loader.CONFIG_FILE):
         "roots": list(roots),
         "test_helpers_root": test_helpers_root,
         "allowed": dict(allowed),
+        "generic": dict(generic),
     }
 
 
@@ -124,7 +144,8 @@ def direct_reads(
 ):
     """{files, findings}: *files* the walked files, *findings* {file: [line]}
     for each direct read of a declared config file in *paths* or of a variable
-    in *variables*, in line order; *search_roots* (config/project.json
+    in *variables*, and each use of the environment no variable name can be read
+    from (a key held in a name, a copy, a handoff), in line order; *search_roots* (config/project.json
     `import_layers.search_roots`) resolve the project modules whose string
     constants a path may name. Raises SourceTreeError for a walk over no root,
     no file, no declared file or no declared variable. Also judges the Python
@@ -154,10 +175,15 @@ def direct_reads(
             (line, "opens %s directly" % path, _FILE_FIX)
             for line, path in st.config_path_reads(tree, paths, imported)
         ]
+        reads, unjudged = st.env_scan(tree)
         found += [
             (line, "reads the declared variable %s directly" % name, _ENV_FIX)
-            for line, name in st.env_reads(tree)
+            for line, name in reads
             if name in wanted
+        ]
+        found += [
+            (line, "reads the environment unjudged (%s)" % kind, _UNJUDGED_FIX)
+            for line, kind in unjudged
         ]
         if found:
             findings[relpath] = [
@@ -221,15 +247,27 @@ def shell_reads(root, relpath, paths):
     return found
 
 
-def allowlist_findings(root, roots, allowed, findings, *, test_helpers_root=None):
-    """One line per `config_reads.allowed` entry that is not a live exception:
-    a blank reason, a file that is absent or outside *roots*, or a file that
-    makes no direct read in *findings*."""
+def allowlist_findings(
+    root, roots, allowed, findings, *, test_helpers_root=None, key="allowed"
+):
+    """One line per `config_reads.<key>` entry that is not a live exception:
+    a blank reason, a file that is absent or outside *roots*, a file with no
+    finding of its kind, or a generic count that differs from its sites. *key* is `allowed` for a direct read of a
+    declared file or variable and `generic` for a use of the environment no
+    name can be read from; each map excuses only its own kind."""
+    generic = key == "generic"
+    live = {
+        relpath
+        for relpath, lines in findings.items()
+        if any((_UNJUDGED_RULE in line) is generic for line in lines)
+    }
     out = []
     for relpath in sorted(allowed):
-        where = "config/project.json config_reads.allowed %s" % relpath
-        if st.blank(allowed[relpath]):
-            out.append("%s: gives no reason; say why it still reads directly" % where)
+        where = "config/project.json config_reads.%s %s" % (key, relpath)
+        entry = allowed[relpath]
+        reason = entry["reason"] if generic else entry
+        if st.blank(reason):
+            out.append("%s: gives no reason; say why it still reads that way" % where)
         if not (Path(root) / relpath).is_file():
             out.append("%s: no such file; delete the entry" % where)
         elif not (_under(relpath, roots) or _test_helper(relpath, test_helpers_root)):
@@ -238,11 +276,24 @@ def allowlist_findings(root, roots, allowed, findings, *, test_helpers_root=None
                 "config_reads.test_helpers_root, so the gate never walks it; "
                 "delete the entry" % where
             )
-        elif relpath not in findings:
+        elif relpath not in live:
+            ceiling = "_GENERIC_CEILING" if generic else "_CEILING"
             out.append(
-                "%s: makes no direct read any more; delete the entry and lower "
-                "_CEILING in tests/integration/test_config_reads_gate.py" % where
+                "%s: makes no %s any more; delete the entry and lower %s in "
+                "tests/integration/test_config_reads_gate.py"
+                % (
+                    where,
+                    "unjudged use of the environment" if generic else "direct read",
+                    ceiling,
+                )
             )
+        elif generic:
+            sites = sum(_UNJUDGED_RULE in line for line in findings[relpath])
+            if sites != entry["sites"]:
+                out.append(
+                    "%s: has %d unjudged sites, expected %d; review every site and update sites"
+                    % (where, sites, entry["sites"])
+                )
     return out
 
 
@@ -267,19 +318,28 @@ def _tree():
     return _RESULT
 
 
-def _unexcused(rule, check):
-    """The red findings of *rule* no allowlist entry excuses, judged by
-    scripts/expiring_tier.py as *check*: all of them in the template, and in a
-    generated project those its baseline does not hold within the grace."""
+def _unexcused(rules, check):
+    """The red findings of *rules* (a rule, or a tuple of them) no allowlist
+    entry excuses, judged by scripts/expiring_tier.py as *check*: all of them in
+    the template, and in a generated project those its baseline does not hold
+    within the grace. A use of the environment no name can be read from is
+    excused by `generic` alone, every other finding by `allowed`."""
     tree = _tree()
-    allowed = tree["policy"]["allowed"]
-    found = [
-        line
-        for relpath, lines in sorted(tree["findings"].items())
-        if relpath not in allowed
-        for line in lines
-        if rule in line
-    ]
+    policy = tree["policy"]
+    rules = (rules,) if isinstance(rules, str) else rules
+    found = []
+    for relpath, lines in sorted(tree["findings"].items()):
+        for line in lines:
+            if not any(rule in line for rule in rules):
+                continue
+            if _UNJUDGED_RULE in line:
+                entry = policy["generic"].get(relpath)
+                sites = sum(_UNJUDGED_RULE in item for item in lines)
+                excused = entry is not None and sites == entry["sites"]
+            else:
+                excused = relpath in policy["allowed"]
+            if not excused:
+                found.append(line)
     return expiring_tier.apply(check, found, str(_ROOT))
 
 
@@ -289,7 +349,9 @@ def test_no_code_root_reads_a_config_file_outside_the_loader():
 
 
 def test_no_code_root_reads_a_declared_variable_outside_the_loader():
-    unexcused = _unexcused(": reads the declared variable ", _ENV_CHECK)
+    unexcused = _unexcused(
+        (": reads the declared variable ", _UNJUDGED_RULE), _ENV_CHECK
+    )
     assert not unexcused, "\n".join(unexcused)
 
 
@@ -322,6 +384,35 @@ def test_every_allowlist_entry_is_a_live_exception_with_a_reason():
         test_helpers_root=tree["policy"]["test_helpers_root"],
     )
     assert not found, "\n".join(found)
+
+
+def test_every_generic_entry_is_a_live_exception_with_a_reason():
+    tree = _tree()
+    found = allowlist_findings(
+        _ROOT,
+        tree["policy"]["roots"],
+        tree["policy"]["generic"],
+        tree["findings"],
+        test_helpers_root=tree["policy"]["test_helpers_root"],
+        key="generic",
+    )
+    assert not found, "\n".join(found)
+
+
+def test_the_generic_list_stays_within_its_ceiling():
+    generic = _tree()["policy"]["generic"]
+    assert len(generic) <= _GENERIC_CEILING, (
+        "config/project.json config_reads.generic holds %d entries, more than "
+        "the %d tests/integration/test_config_reads_gate.py _GENERIC_CEILING "
+        "allows; read the variable through scripts/config_loader.py env, naming it, "
+        "instead" % (len(generic), _GENERIC_CEILING)
+    )
+
+
+def test_the_generic_site_count_stays_within_its_ceiling():
+    generic = _tree()["policy"]["generic"]
+    sites = sum(entry["sites"] for entry in generic.values())
+    assert 0 < sites <= _GENERIC_SITE_CEILING, (sites, _GENERIC_SITE_CEILING)
 
 
 def test_the_allowlist_only_shrinks():
@@ -541,9 +632,25 @@ _PLANTED = [
     (
         "import os\n_NAME = 'KEEL_MCP_MODEL'\nset_ = _NAME in os.environ\n",
         3,
-        "variable KEEL_MCP_MODEL",
+        "reads the environment unjudged",
     ),
     ("import os\nd = os.getenv(%r)\n", 2, "variable %s"),
+    ("from os import getenv\nd = getenv(%r)\n", 2, "variable %s"),
+    (
+        "import os\nd = 'KEEL_MCP_MODEL' not in os.environ\n",
+        2,
+        "reads the environment unjudged",
+    ),
+    (
+        "from os import environ as env\nd = env['KEEL_MCP_MODEL']\n",
+        2,
+        "variable KEEL_MCP_MODEL",
+    ),
+    (
+        "import os\ne = os.environ\nd = e.get('KEEL_MCP_MODEL')\n",
+        2,
+        "reads the environment unjudged",
+    ),
 ]
 
 
@@ -569,6 +676,10 @@ _PLANTED = [
         "environ.get",
         "membership through a module constant",
         "getenv of the run-date variable",
+        "a bare getenv imported from os",
+        "not in environ",
+        "environ imported under another name",
+        "a name assigned from os.environ",
     ],
 )
 def test_a_planted_direct_read_is_red(tmp_path, text, line, rule):
@@ -580,7 +691,8 @@ def test_a_planted_direct_read_is_red(tmp_path, text, line, rule):
     assert found[0].startswith("src/mod.py:%d: " % line), found
     assert rule in found[0], found
     assert "scripts/config_loader.py" in found[0], found
-    assert "config_reads.allowed" in found[0], found
+    excuse = "generic" if "reads the environment unjudged" in rule else "allowed"
+    assert "config_reads." + excuse in found[0], found
 
 
 @pytest.mark.parametrize(
@@ -601,7 +713,6 @@ def test_a_planted_direct_read_is_red(tmp_path, text, line, rule):
         "subprocess.run(['git', 'cat-file', 'blob', 'HEAD:config/project.json'])\n",
         "print('config/project.json is the manifest')\n",
         "import os\nh = os.environ.get('HOME')\n",
-        "import os\ndef f(name):\n    return os.environ.get(name)\n",
         "import os\n"
         "def f(root):\n"
         "    path = os.path.join(root, 'config', 'project.json')\n"
@@ -630,7 +741,6 @@ def test_a_planted_direct_read_is_red(tmp_path, text, line, rule):
         "a git cat-file blob",
         "a message naming the path",
         "an undeclared variable",
-        "a variable named by a parameter",
         "a name rebound to another path",
         "a helper never handed a config path",
         "another module's constant naming another file",
@@ -640,6 +750,130 @@ def test_a_planted_direct_read_is_red(tmp_path, text, line, rule):
 )
 def test_a_read_that_is_no_direct_config_read_is_not_a_finding(tmp_path, text):
     assert _findings(tmp_path, text) == []
+
+
+@pytest.mark.parametrize(
+    "text, line, kind",
+    [
+        (
+            "import os\ndef f(name):\n    return os.environ.get(name)\n",
+            3,
+            "dynamic-key",
+        ),
+        ("import os\nenv = dict(os.environ)\n", 2, "whole-environment"),
+        (
+            "import os\nimport subprocess\nsubprocess.run('x', env=os.environ)\n",
+            3,
+            "handoff",
+        ),
+    ],
+    ids=["a name held in a parameter", "a copy of the environment", "a handoff"],
+)
+def test_an_environment_read_no_name_can_be_read_from_is_a_finding(
+    tmp_path, text, line, kind
+):
+    found = _findings(tmp_path, text)
+    assert len(found) == 1, found
+    assert found[0].startswith("src/mod.py:%d: " % line), found
+    assert "reads the environment unjudged (%s)" % kind in found[0], found
+    assert "config_reads.generic" in found[0], found
+
+
+def _gate_root(tmp_path, monkeypatch, text, allowed=None, generic=None):
+    """A copy of keel's manifest, with *allowed* and *generic* as its excuses,
+    holding one source file *text*, set as the tree the gate judges."""
+    root = _project(tmp_path, text)
+    manifest = config_loader.read(str(_ROOT))
+    manifest[_BLOCK]["allowed"] = allowed or {}
+    manifest[_BLOCK]["generic"] = generic or {}
+    (root / "config").mkdir()
+    (root / "config" / "project.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    # copier.yml marks the template, where every finding is red.
+    (root / "copier.yml").write_text("", encoding="utf-8")
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", root)
+    monkeypatch.setattr(sys.modules[__name__], "_RESULT", {})
+    return root
+
+
+_UNJUDGED_SOURCE = "import os\ndef f(name):\n    return os.environ.get(name)\n"
+_REASON = "builds a child's environment from names it is handed"
+
+
+def test_an_unjudged_site_is_red_unless_its_file_is_in_generic(tmp_path, monkeypatch):
+    _gate_root(tmp_path, monkeypatch, _UNJUDGED_SOURCE)
+    red = _unexcused(_UNJUDGED_RULE, _ENV_CHECK)
+    assert len(red) == 1 and red[0].startswith("src/mod.py:3: "), red
+    # The allowed map excuses a direct read, never a use no name can be read from.
+    _gate_root(
+        tmp_path / "allowed",
+        monkeypatch,
+        _UNJUDGED_SOURCE,
+        allowed={"src/mod.py": _REASON},
+    )
+    assert len(_unexcused(_UNJUDGED_RULE, _ENV_CHECK)) == 1
+    _gate_root(
+        tmp_path / "generic",
+        monkeypatch,
+        _UNJUDGED_SOURCE,
+        generic={"src/mod.py": {"reason": _REASON, "sites": 1}},
+    )
+    assert _unexcused(_UNJUDGED_RULE, _ENV_CHECK) == []
+
+
+def test_a_generic_entry_does_not_excuse_a_named_declared_read(tmp_path, monkeypatch):
+    text = "import os\nm = os.environ.get(%r)\n" % _run_date_variable()
+    _gate_root(
+        tmp_path,
+        monkeypatch,
+        text,
+        generic={"src/mod.py": {"reason": _REASON, "sites": 1}},
+    )
+    red = _unexcused(": reads the declared variable ", _ENV_CHECK)
+    assert len(red) == 1 and "src/mod.py:2: " in red[0], red
+
+
+def test_the_variable_test_judges_an_unjudged_site_too(tmp_path, monkeypatch):
+    _gate_root(tmp_path, monkeypatch, _UNJUDGED_SOURCE)
+    with pytest.raises(AssertionError, match="reads the environment unjudged"):
+        test_no_code_root_reads_a_declared_variable_outside_the_loader()
+
+
+def test_a_stale_or_unreasoned_generic_entry_is_red(tmp_path):
+    root = _project(tmp_path, _UNJUDGED_SOURCE)
+    (root / "src" / "clean.py").write_text("x = 1\n", encoding="utf-8")
+    (root / "src" / "named.py").write_text(
+        "import os\nm = os.environ['A']\n", encoding="utf-8"
+    )
+    (root / "other").mkdir()
+    (root / "other" / "out.py").write_text("x = 1\n", encoding="utf-8")
+    result = direct_reads(root, ["src"], _PATHS, [_MCP_MODEL], _SEARCH)
+    ok = allowlist_findings(
+        root,
+        ["src"],
+        {"src/mod.py": {"reason": _REASON, "sites": 1}},
+        result["findings"],
+        key="generic",
+    )
+    assert ok == []
+    for generic, expected in (
+        ({"src/mod.py": " -- "}, "src/mod.py: gives no reason"),
+        ({"src/gone.py": _REASON}, "src/gone.py: no such file"),
+        ({"other/out.py": _REASON}, "other/out.py: is outside config_reads.roots"),
+        ({"src/clean.py": _REASON}, "src/clean.py: makes no unjudged use"),
+        # a file whose only finding is a named read is no generic reader
+        ({"src/named.py": _REASON}, "src/named.py: makes no unjudged use"),
+    ):
+        found = allowlist_findings(
+            root,
+            ["src"],
+            {path: {"reason": reason, "sites": 1} for path, reason in generic.items()},
+            result["findings"],
+            key="generic",
+        )
+        assert len(found) == 1 and expected in found[0], (generic, found)
+        assert "config_reads.generic" in found[0], found
 
 
 def test_a_stale_or_unreasoned_allowlist_entry_is_red(tmp_path):
@@ -686,7 +920,31 @@ def test_a_policy_with_a_missing_or_wrong_key_is_refused_by_name():
         "roots": ["src"],
         "test_helpers_root": "tests",
         "allowed": {},
+        "generic": {},
     }
+    assert reads_policy(
+        {
+            _BLOCK: {
+                "roots": ["src"],
+                "allowed": {},
+                "generic": {
+                    "src/a.py": {"reason": "builds an environment", "sites": 1}
+                },
+                "test_helpers_root": "tests",
+            }
+        }
+    )["generic"] == {"src/a.py": {"reason": "builds an environment", "sites": 1}}
+    with pytest.raises(st.SourceTreeError, match=r"config_reads\.generic"):
+        reads_policy(
+            {
+                _BLOCK: {
+                    "roots": ["src"],
+                    "allowed": {},
+                    "generic": {"src/a.py": 1},
+                    "test_helpers_root": "tests",
+                }
+            }
+        )
 
 
 def test_a_walk_over_zero_files_or_zero_declared_names_fails(tmp_path):
@@ -844,3 +1102,24 @@ def test_an_allowlisted_shell_script_is_a_live_exception(tmp_path):
         allowlist_findings(root, ["src"], {"src/run.sh": reason}, result["findings"])
         == []
     )
+
+
+@pytest.mark.parametrize("sites", [1, 3])
+def test_generic_site_count_drift_is_red(tmp_path, monkeypatch, sites):
+    text = "import os\nos.environ[first]\nos.environ[second]\n"
+    root = _gate_root(
+        tmp_path,
+        monkeypatch,
+        text,
+        generic={"src/mod.py": {"reason": _REASON, "sites": sites}},
+    )
+    red = _unexcused(_UNJUDGED_RULE, _ENV_CHECK)
+    assert len(red) == 2, red
+    found = allowlist_findings(
+        root,
+        ["src"],
+        {"src/mod.py": {"reason": _REASON, "sites": sites}},
+        _tree()["findings"],
+        key="generic",
+    )
+    assert any("2 unjudged sites" in line for line in found), found

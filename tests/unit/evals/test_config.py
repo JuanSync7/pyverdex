@@ -224,3 +224,19 @@ def test_schema_os_errors_keep_the_reason_and_hide_the_path(key, number, reason)
     assert "<hidden: it holds an @>" in str(refused.value)
     assert "SCHEMA_SENTINEL" not in "".join(traceback.format_exception(refused.value))
     assert refused.value.__suppress_context__
+
+
+@pytest.mark.parametrize("depth", [101, 1000])
+def test_schema_depth_is_a_config_refusal(tmp_path, depth):
+    root = _project(tmp_path, json.dumps({"evals": _BLOCK}))
+    schema = root / _BLOCK["case_schema"]
+    schema.write_text(
+        '{"properties":{"schema_version":{"const":1}},"nested":'
+        + "[" * depth
+        + "0"
+        + "]" * depth
+        + "}",
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError, match="evals.case_schema.*nest"):
+        load_config(root)

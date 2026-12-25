@@ -2,7 +2,7 @@
 title: corpus_level — the levels a file states, read the way the corpus build reads them, and the checkout a corpus is read in
 kind: script
 layer: n/a
-summary: The one reader of the visibility a file states on disk. `split_frontmatter` and `docstring_meta` are the corpus build's frontmatter and module-docstring grammars; `opens_frontmatter` is the one test of whether a text opens a frontmatter block (it starts with three dashes, whatever else the first line holds), which the four block readers (`split_frontmatter`, `frontmatter_keys`, `top_level_values`, `quoted_top_level_keys`) and scripts/jobs/stamp_docs.py all ask. `read_readme` is the one read of the level a README.md states, a README that cannot be read standing for UNREADABLE_README, whose UNREADABLE_VISIBILITY is a value outside CONVENTIONS §1's vocabulary. `readmes_upward` names each README.md from a directory up to the root, and `readme_chain` is the chain a file takes its level from: its walked directory's, then, for a symlink to a file elsewhere in the root, its real directory's. scripts/check_structure.py re-exports these, so check_A and scripts/jobs/build_corpus.py, which ranks a node over check_structure served_chain, judge a README.md by the same reader. `stated_now(root, relpath)` reads the file at *relpath* again and returns its own level followed by each README.md's on its readme_chain, or None when the file cannot be read, is a Markdown file with no frontmatter, a Python file that does not parse or has no docstring, or any other kind of file, so a reader that checks a node's file now (CONVENTIONS §1 lists them) decides with `config_loader.is_served_now` on the level the file states now as well as the corpus's. `CORPUS_PATH` is where a checkout keeps its corpus, and `checkout(root, corpus, default, name)` is every corpus reader's one way to name what it reads: it derives the corpus from a root, or the root from a corpus at some directory's CORPUS_PATH (*default* when neither is given), and raises NotACheckout, a ValueError carrying report()'s three parts, for both given, an empty root, or a corpus anywhere else, since no rule can tell a stale copy or another project from the real checkout by the files it holds, and for a corpus named that does not exist, so only a root, given or the default, can name a checkout with no corpus yet. Callers must pass `config_loader.checkout_name` as the required `name` callback so every refusal names the checkout folder without its host path; the rule is passed in to keep this module free of project imports, and it never changes the paths read. It imports nothing of the project, so the module reached as `corpus_level` and as `scripts.corpus_level` holds the same pure functions; ranking the levels is scripts/config_loader.py's. Stdlib-only and 3.6-safe; it reads files and writes none.
+summary: The one reader of the visibility a file states on disk. `split_frontmatter` and `docstring_meta` are the corpus build's frontmatter and module-docstring grammars; `opens_frontmatter` is the one test of whether a text opens a frontmatter block (its first line is exactly three dashes after trailing whitespace), which the four block readers (`split_frontmatter`, `frontmatter_keys`, `top_level_values`, `quoted_top_level_keys`) and scripts/jobs/stamp_docs.py all ask. `read_readme` is the one read of the level a README.md states, a README that cannot be read standing for UNREADABLE_README, whose UNREADABLE_VISIBILITY is a value outside CONVENTIONS §1's vocabulary. `readmes_upward` names each README.md from a directory up to the root, and `readme_chain` is the chain a file takes its level from: its walked directory's, then, for a symlink to a file elsewhere in the root, its real directory's. `served_chain(path, root, walked)` adds the chain of every other path the walk reaches the same real file by (`walked_paths` of a `sorted_tree` walk, or of the gate's own), the chain build_corpus ranks a node by and a reader that checks a file now must take too. scripts/check_structure.py re-exports these, so check_A and scripts/jobs/build_corpus.py, which ranks a node over check_structure served_chain, judge a README.md by the same reader. `content_state(path)` is the digest or the distinct non-reading state of a name, the key a reader of the live tree keeps what it derived from a file under. `stated_now(root, relpath, walked)` reads the file at *relpath* again and returns its own level followed by each README.md's on its readme_chain (its served_chain when *walked* is given), or None when the file cannot be read, is a Markdown file with no frontmatter, a Python file that does not parse or has no docstring, or any other kind of file, so a reader that checks a node's file now (CONVENTIONS §1 lists them) decides with `config_loader.is_served_now` on the level the file states now as well as the corpus's. `CORPUS_PATH` is where a checkout keeps its corpus, and `checkout(root, corpus, default, name)` is every corpus reader's one way to name what it reads: it derives the corpus from a root, or the root from a corpus at some directory's CORPUS_PATH (*default* when neither is given), and raises NotACheckout, a ValueError carrying report()'s three parts, for both given, an empty root, or a corpus anywhere else, since no rule can tell a stale copy or another project from the real checkout by the files it holds, and for a corpus named that does not exist, so only a root, given or the default, can name a checkout with no corpus yet. Callers must pass `config_loader.checkout_name` as the required `name` callback so every refusal names the checkout folder without its host path; the rule is passed in to keep this module free of project imports, and it never changes the paths read. `shape_fault(corpus)` is the one shape definition for retrieval, showcase exporters and index-enforcer counts, naming the first malformed field and node before consumers proceed. `ChainWalkRefused` names an existing directory that cannot be listed; absent and non-directory paths are skipped; chain_walk refuses the entire incomplete chain. `chain_walk(root, leave_out)` is the one walk that ranks a file by its README.md chain: scripts/check_structure.py `walked_paths` (the corpus build's) and every live reader of the chain take it with the same set of left-out directories, and a reader that cannot ask for the set (it sits below scripts/, and git is the judge) takes it from the corpus: `leave_out_record` writes the real left-out directories under a root as sorted root-relative `/` paths (one outside the root, or the root itself, cannot change a walk of it and is not written) and `leave_out_from_record` reads them back as real paths, or raises ValueError, naming no path and no value, for anything that is not such a list. `stated_in` is `stated_now` for the bytes its caller already read, so a reader judges one read of the file and serves that read; `decode_text` is the one decoding of those bytes and `content_state_of` their digest, the state `content_state` reports for a file that reads. Its only project import is scripts/module_identity.py register_module, which makes the module reached as `corpus_level` and as `scripts.corpus_level` one object; ranking the levels is scripts/config_loader.py's. Stdlib-only and 3.6-safe; it reads files and writes none.
 effect: read-only
 """
 
@@ -12,8 +12,21 @@ effect: read-only
 # (tests/integration/test_gate_scope.py `_bottom_import_layer`).
 
 import ast
+import hashlib
+import io
 import os
-from typing import TYPE_CHECKING, Callable, Collection, Dict, List, Optional, Tuple
+from typing import (
+    TYPE_CHECKING,
+    Callable,
+    Collection,
+    Dict,
+    Iterable,
+    Iterator,
+    List,
+    Optional,
+    Set,
+    Tuple,
+)
 
 if TYPE_CHECKING or __package__:
     from .module_identity import register_module
@@ -25,26 +38,48 @@ __all__ = [
     "DOC_FORMAT_FAMILY",
     "DOC_FORMAT_KEY",
     "DOC_FORMAT_VERSIONS",
+    "IMPORT_STUB_NAME",
+    "IMPORT_STUB_TEXT",
     "NotACheckout",
+    "ChainWalkRefused",
     "UNREADABLE_README",
     "UNREADABLE_VISIBILITY",
     "WALK_SKIP_DIRS",
+    "CONTENT_ABSENT",
+    "CONTENT_DANGLING",
+    "CONTENT_DIRECTORY",
+    "CONTENT_READ",
+    "CONTENT_UNREADABLE",
+    "chain_walk",
     "checkout",
+    "content_state",
+    "content_state_of",
+    "decode_text",
     "doc_stamp",
     "docstring_meta",
+    "duplicate_frontmatter_keys",
     "frontmatter_keys",
+    "frontmatter_key_lines",
     "is_governed",
+    "is_import_stub",
     "is_leave_out_dir",
     "is_left_out",
+    "leave_out_from_record",
+    "leave_out_record",
     "opens_frontmatter",
     "quoted_top_level_keys",
     "read_readme",
     "readme_chain",
     "readmes_upward",
+    "served_chain",
+    "shape_fault",
+    "sorted_tree",
     "split_frontmatter",
+    "stated_in",
     "stated_now",
     "top_level_values",
     "walk_markdown",
+    "walked_paths",
 ]
 
 # File names this module compares a path's basename with and never opens at a
@@ -52,10 +87,17 @@ __all__ = [
 # not be refused over a root README.md that holds a conflict hunk on their
 # behalf, since they open it only if the walk finds it.
 PROJECT_PATHS_NOT_READ = (
-    ("AGENT.md", "a label-file basename the governed-document rule compares"),
+    ("AGENTS.md", "a label-file basename the governed-document rule compares"),
     ("CLAUDE.md", "a label-file basename the governed-document rule compares"),
     ("README.md", "a label-file basename the governed-document rule compares"),
 )
+
+# The one-line file that stands in for the agent-rules file for the one agent
+# tool that reads it by that name: CLAUDE.md holds this text and nothing else, so
+# it has no frontmatter, no date and no place in the corpus. check_I judges its
+# bytes; every walker of Markdown asks is_import_stub to leave it out.
+IMPORT_STUB_NAME = "CLAUDE.md"
+IMPORT_STUB_TEXT = "@AGENTS.md\n"
 
 # The directories no walk descends into: check_structure's IGNORE_DIRS, so a
 # writer's notion of "the tree" and the gate's agree;
@@ -109,6 +151,68 @@ class NotACheckout(ValueError):
     def __init__(self, what: str, on: str, next_step: str) -> None:
         super().__init__("%s: %s; %s" % (what, on, next_step))
         self.parts = (what, on, next_step)
+
+
+class ChainWalkRefused(OSError):
+    """A directory could not be listed, so its visibility chain is unknown.
+
+    The directory is relative to the walked root, never a host path.
+    """
+
+    def __init__(self, directory: str) -> None:
+        super().__init__("cannot list visibility-chain directory: %s" % directory)
+        self.directory = directory
+
+
+# The node fields retrieval and showcase exports read, by their shared shape.
+_TEXT_FIELDS = ("title", "summary", "text_excerpt", "kind", "summary_source")
+_TEXT_OR_NULL_FIELDS = ("path", "parent", "owner", "owner_source", "anchor")
+_STRING_LIST_FIELDS = ("tags", "children")
+
+
+def shape_fault(corpus: object) -> str:
+    """The first way *corpus* is not the shape corpus readers use, or "" when
+    it is: `nodes` is a list of objects, each with a string
+    `node_id`, and every other field it reads, when present, of the type it
+    reads (served_now, rank, config_loader.cut_hidden)."""
+    if not isinstance(corpus, dict):
+        return "it is not a JSON object"
+    nodes = corpus.get("nodes")
+    if not isinstance(nodes, list):
+        return "`nodes` is not a list"
+    for index, node in enumerate(nodes):
+        fault = _node_fault(node)
+        if fault:
+            return "in `nodes`, node %d %s" % (index, fault)
+    return ""
+
+
+def _node_fault(node: object) -> str:
+    """The first way one corpus *node* is not the shape corpus readers use,
+    or ""."""
+    if not isinstance(node, dict):
+        return "is not an object"
+    if not isinstance(node.get("node_id"), str):
+        return "`node_id` is not a string"
+    for field in _TEXT_FIELDS:
+        if field in node and not isinstance(node[field], str):
+            return "`%s` is not a string" % field
+    for field in _TEXT_OR_NULL_FIELDS:
+        if node.get(field) is not None and not isinstance(node[field], str):
+            return "`%s` is not a string or null" % field
+    for field in _STRING_LIST_FIELDS:
+        value = node.get(field, [])
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            return "`%s` is not a list of strings" % field
+    lineno = node.get("lineno")
+    if lineno is not None and type(lineno) is not int:  # a bool is an int too
+        return "`lineno` is not an integer or null"
+    links = node.get("links", [])
+    if not isinstance(links, list) or not all(
+        isinstance(link, dict) and isinstance(link.get("to"), str) for link in links
+    ):
+        return "`links` is not a list of objects each with a string `to`"
+    return ""
 
 
 def checkout(
@@ -243,7 +347,7 @@ def walk_markdown(
     that walked one would rewrite what the gate never judges. A directory is
     matched by its real path, not its name, so another folder of the same name
     is still walked. The caller asks once; this module imports nothing of the
-    project."""
+    project. The CLAUDE.md import file (is_import_stub) is never listed."""
     left_out = _checked_leave_out(leave_out)
     if os.path.realpath(root) in left_out:
         return []
@@ -256,7 +360,7 @@ def walk_markdown(
             and not is_leave_out_dir(os.path.join(dirpath, d), left_out)
         )
         for name in filenames:
-            if name.endswith(suffixes):
+            if name.endswith(suffixes) and not is_import_stub(name):
                 rel = os.path.relpath(os.path.join(dirpath, name), root)
                 found.append(rel.replace(os.sep, "/"))
     return found
@@ -272,12 +376,92 @@ _DOCSTRING_KEYS = ("title", "summary", "layer", "public_api", "owner", "visibili
 
 
 def opens_frontmatter(text: str) -> bool:
-    """True when *text* opens a frontmatter block: it starts with `---`, however
-    the first line goes on. The one test every block reader here asks, and the
-    one a writer that edits a block must ask too, so the writer and the gate
-    cannot disagree on whether a block starts. It does not strip a BOM and does
-    not look at the rest of the line (`----` and `--- ` open a block). Pure."""
-    return text.startswith("---")
+    """True when the first line is exactly three dashes after trailing whitespace.
+    A BOM, indentation or another character refuses the opener. Pure."""
+    return bool(text) and text.split("\n", 1)[0].rstrip() == "---"
+
+
+def frontmatter_key_lines(
+    text: str, *, template: bool = False
+) -> Iterator[Tuple[int, Optional[str], str]]:
+    """Line number, key and value inside frontmatter; None keys mark if/elif/else/endif
+    statements only when *template* names a Jinja document.
+    Comments, sequence items, indentation and template expressions are not keys.
+    Quoted keys keep doubled single quotes and double-quoted backslash escapes.
+    Only LF and CRLF delimit lines. An unclosed block yields what was read. Pure.
+    """
+    if not opens_frontmatter(text):
+        return
+    raw = False
+    for number, line in enumerate(text.split("\n")[1:], 2):
+        if opens_frontmatter(line):
+            return
+        statement = line.strip()
+        if template and statement.startswith("{%") and statement.endswith("%}"):
+            words = statement[2:-2].strip().strip("-").strip().split()
+            if words and words[0] == "endraw":
+                raw = False
+            elif words and words[0] == "raw":
+                raw = True
+            elif not raw and words and words[0] in ("if", "elif", "else", "endif"):
+                yield number, None, words[0]
+            continue
+        if (
+            not line
+            or line[:1].isspace()
+            or line.startswith(("#", "- ", "-\t", "{", "["))
+        ):
+            continue
+        # A colon between the quotes belongs to the key; escaped quotes cannot
+        # close it. An unpaired quote is read as the bare text it is.
+        close = 0
+        if line[0] in "\"'":
+            quote = line[0]
+            index = 1
+            while index < len(line):
+                if (quote == '"' and line[index] == "\\") or (
+                    quote == "'" and line[index : index + 2] == "''"
+                ):
+                    index += 2
+                elif line[index] == quote:
+                    close = index + 1
+                    break
+                else:
+                    index += 1
+        key, colon, value = line[close:].partition(":")
+        key = (line[:close] + key).strip()
+        if colon and key:
+            yield number, key, value.strip()
+
+
+def duplicate_frontmatter_keys(
+    text: str, *, template: bool = False
+) -> List[Tuple[int, str]]:
+    """Duplicate keys with line numbers, allowing alternative Jinja if branches.
+    Keys outside an if block count against every branch and its following keys.
+    Nested branches retain the enclosing branch's keys. Pure."""
+    seen: Set[str] = set()
+    branches: List[Tuple[Set[str], Set[str]]] = []
+    duplicates: List[Tuple[int, str]] = []
+    for number, key, value in frontmatter_key_lines(text, template=template):
+        if key is None:
+            if value == "if":
+                branches.append((seen.copy(), set()))
+            elif value in ("else", "elif") and branches:
+                before, completed = branches[-1]
+                completed.update(seen)
+                seen = before.copy()
+            elif value == "endif" and branches:
+                before, completed = branches.pop()
+                seen.update(before | completed)
+            continue
+        bare = (
+            key[1:-1] if len(key) > 2 and key[0] == key[-1] and key[0] in "\"'" else key
+        )
+        if bare in seen:
+            duplicates.append((number, bare))
+        seen.add(bare)
+    return duplicates
 
 
 def split_frontmatter(text: str) -> Tuple[Optional[Dict[str, str]], str]:
@@ -287,11 +471,13 @@ def split_frontmatter(text: str) -> Tuple[Optional[Dict[str, str]], str]:
     corpus's parse, which build_corpus reads every document by. Pure."""
     if not opens_frontmatter(text):
         return None, text
-    lines = text.splitlines()
+    lines = text.replace("\r\n", "\n").split("\n")
+    if lines[-1] == "":
+        lines.pop()
     data = {}  # type: Dict[str, str]
     body_start = len(lines)
     for i in range(1, len(lines)):
-        if lines[i].strip() == "---":
+        if opens_frontmatter(lines[i]):
             body_start = i + 1
             break
         line = lines[i]
@@ -304,83 +490,62 @@ def split_frontmatter(text: str) -> Tuple[Optional[Dict[str, str]], str]:
 
 
 def frontmatter_keys(text: str) -> Optional[Dict[str, str]]:
-    """The top-level `key: value` pairs of *text*'s closed frontmatter block, or
-    None when it does not open with `---` or the block never closes. check_A's
-    parse (scripts/check_structure.py parse_frontmatter reads a file through
-    it), which differs from `split_frontmatter` on a block that never closes:
-    that one keeps what it read, this one refuses the document. Pure."""
-    if not opens_frontmatter(text):
+    """Top-level pairs in a closed frontmatter block, or None. Pure."""
+    if not opens_frontmatter(text) or not any(
+        opens_frontmatter(line) for line in text.split("\n")[1:]
+    ):
         return None
-    data = {}  # type: Dict[str, str]
-    for line in text.splitlines()[1:]:
-        if line.strip() == "---":
-            return data
-        if line[:1] in (" ", "\t"):
-            continue  # a nested key (cdm: sub-keys), not a top-level one
-        if ":" in line:
-            k, _, v = line.partition(":")
-            data[k.strip()] = v.strip()
-    return None
+    return {
+        key: value
+        for _number, key, value in frontmatter_key_lines(text)
+        if key is not None
+    }
 
 
 def top_level_values(text: str, key: str) -> Optional[List[str]]:
-    """The value of every top-level `key:` line in *text*'s closed frontmatter
-    block, in order, or None when it does not open with `---` or never closes.
-    `frontmatter_keys` keeps one value per key, the last, so a block that writes
-    a key twice reads as one there; this is how a reader that must refuse the
-    block sees both. A key is top-level and its line is read as
-    `frontmatter_keys` reads it. Pure."""
-    if not opens_frontmatter(text):
+    """Every value of *key* in a closed frontmatter block, or None. Pure."""
+    if frontmatter_keys(text) is None:
         return None
-    found = []  # type: List[str]
-    for line in text.splitlines()[1:]:
-        if line.strip() == "---":
-            return found
-        if line[:1] in (" ", "\t"):
-            continue
-        if ":" in line:
-            k, _, v = line.partition(":")
-            if k.strip() == key:
-                found.append(v.strip())
-    return None
+    return [
+        value for _number, name, value in frontmatter_key_lines(text) if name == key
+    ]
 
 
-def quoted_top_level_keys(text: str, key: str) -> List[str]:
-    """Each top-level key of *text*'s closed frontmatter block whose name is
-    *key* once one pair of matching quotes (`"` or `'`) is taken off, as it is
-    written, in order; empty when the block is not closed or no key is.
-    CONVENTIONS section 1 calls the block YAML, where `"schema":` and `schema:`
-    are one key, but `top_level_values` and `frontmatter_keys` read a line up to
-    its first colon and see two. A writer or a gate that must not guess which
-    reading is meant refuses the quoted spelling with this. A line is read as
-    `top_level_values` reads it: an indented line, a line inside a block scalar
-    or a list, a quote that has no partner, two pairs of quotes and a value that
-    holds the word are not reported. Pure."""
-    if not opens_frontmatter(text):
+def quoted_top_level_keys(text: str, key: Optional[str] = None) -> List[str]:
+    """Quoted top-level spellings in a closed block, optionally of *key*. Pure."""
+    if frontmatter_keys(text) is None:
         return []
-    found = []  # type: List[str]
-    for line in text.splitlines()[1:]:
-        if line.strip() == "---":
-            return found
-        if line[:1] in (" ", "\t"):
-            continue
-        if ":" in line:
-            name = line.partition(":")[0].strip()
-            quoted = len(name) > 2 and name[0] == name[-1] and name[0] in "\"'"
-            if quoted and name[1:-1] == key:
-                found.append(name)
-    return []
+    return [
+        name
+        for _number, name, _value in frontmatter_key_lines(text)
+        if name is not None
+        and len(name) > 2
+        and name[0] == name[-1]
+        and name[0] in "\"'"
+        and (key is None or name[1:-1] == key)
+    ]
+
+
+def is_import_stub(name: str) -> bool:
+    """True when the file basename *name* is the one-line import file
+    (IMPORT_STUB_NAME): a Markdown walker that reads frontmatter, stamps, indexes
+    or publishes skips it, since its whole content is IMPORT_STUB_TEXT. The one
+    place the rule is written. Pure."""
+    return name == IMPORT_STUB_NAME
 
 
 def is_governed(top: str, name: str, fm: Optional[Dict[str, str]]) -> bool:
     """True when check_A judges the file *name* under the top-level directory
     *top* ("" at the root; the first segment of its relative path otherwise):
-    a README.md, AGENT.md or CLAUDE.md anywhere, any `.md` under docs/ or
+    a README.md or AGENTS.md anywhere (never the CLAUDE.md import file, which
+    is_import_stub names), any `.md` under docs/ or
     test-docs/, an `agents/` tool spec, and any other `.md` or `.md.jinja`
     whose frontmatter *fm* (None when it has no closed block) says `kind: doc`
     or carries a `form` key. The one place the rule is written: check_A and the
     stamp writer both ask it. Pure."""
-    if name in ("README.md", "AGENT.md", "CLAUDE.md"):
+    if is_import_stub(name):
+        return False
+    if name in ("README.md", "AGENTS.md"):
         return True
     if top in ("docs", "test-docs") and name.endswith(".md"):
         return True
@@ -466,7 +631,173 @@ def readme_chain(path: str, root: str) -> List[str]:
     return chain
 
 
-def stated_now(root: str, relpath: Optional[str]) -> Optional[List[Optional[str]]]:
+# The states content_state tells apart. Only CONTENT_READ carries a digest.
+CONTENT_READ = "read"
+CONTENT_ABSENT = "absent"
+CONTENT_DIRECTORY = "directory"
+CONTENT_DANGLING = "dangling"
+CONTENT_UNREADABLE = "unreadable"
+
+
+def content_state(path: str) -> Tuple[str, str]:
+    """(state, digest) of the name at *path*, read now: (CONTENT_READ, the
+    SHA-256 of its bytes) when it reads, else a state with no digest:
+    CONTENT_ABSENT when no name is there, CONTENT_DIRECTORY for a directory,
+    CONTENT_DANGLING for a link whose target is missing or loops, and
+    CONTENT_UNREADABLE for anything else that fails to open or read. A reader
+    that keeps what it derived from a file keys it on this, never on the
+    file's size or times (a rewrite of the same length inside one timestamp
+    tick, which coarse and network filesystems allow, leaves those as they
+    were), and serves what it kept only for a state that reads cleanly: the
+    other four are distinct so a name that appears, turns into a directory
+    or a link, or stops reading is never mistaken for the one that was
+    there. Reads the whole file; it parses nothing."""
+    if not os.path.lexists(path):
+        return (CONTENT_ABSENT, "")
+    if os.path.isdir(path):
+        return (CONTENT_DIRECTORY, "")
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read()
+    except OSError:  # noqa: DROP001 -- the failure is the answer: a state that serves nothing
+        if os.path.exists(path):
+            return (CONTENT_UNREADABLE, "")
+        return (CONTENT_DANGLING, "")
+    return content_state_of(data)
+
+
+def content_state_of(data: bytes) -> Tuple[str, str]:
+    """The state content_state reports for a name whose bytes are *data*:
+    (CONTENT_READ, their SHA-256), so a reader that already holds the bytes
+    keys what it derives on the digest of the bytes it holds, never on a second
+    read of the name."""
+    return (CONTENT_READ, hashlib.sha256(data).hexdigest())
+
+
+def decode_text(data: bytes) -> str:
+    """*data* as text the way every reader of a level reads a file: UTF-8 with
+    a byte-order mark taken off and line ends read as `\n`, as open() in text
+    mode reads it. Raises ValueError (UnicodeDecodeError) for bytes that are
+    not UTF-8."""
+    with io.TextIOWrapper(io.BytesIO(data), encoding="utf-8-sig") as fh:
+        return fh.read()
+
+
+def sorted_tree(
+    root: str, leave_out: Collection[str] = ()
+) -> Iterator[Tuple[str, List[str], List[str]]]:
+    """os.walk of *root* outside WALK_SKIP_DIRS and *leave_out* (the real
+    paths walk_markdown takes), directories and file names sorted, so a
+    reader that keeps the first path to a file keeps the same one on every
+    host and filesystem. This module cannot read the checkout's
+    configuration, so the caller hands it the left-out set: a walk made with
+    another set reaches other files, and so ranks a file by another chain.
+    An existing directory that cannot be listed raises ChainWalkRefused;
+    a missing path or one that is no directory is absent from the walk,
+    matching check_structure's onerror rule."""
+    left_out = _checked_leave_out(leave_out)
+    if os.path.realpath(root) in left_out:
+        return
+
+    def refuse(exc: OSError) -> None:
+        if isinstance(exc, (FileNotFoundError, NotADirectoryError)):
+            return
+        directory = os.path.relpath(exc.filename or root, root).replace(os.sep, "/")
+        raise ChainWalkRefused(directory) from exc
+
+    for dirpath, dirnames, filenames in os.walk(root, onerror=refuse):
+        dirnames[:] = sorted(
+            d
+            for d in dirnames
+            if d not in WALK_SKIP_DIRS
+            and not is_leave_out_dir(os.path.join(dirpath, d), left_out)
+        )
+        yield dirpath, dirnames, sorted(filenames)
+
+
+def chain_walk(root: str, leave_out: Collection[str]) -> Dict[str, List[str]]:
+    """walked_paths of sorted_tree of *root* outside *leave_out*: the one walk
+    whose paths served_chain ranks a file by. The corpus build asks it (through
+    scripts/check_structure.py walked_paths) with the checkout's left-out
+    directories, and a reader that checks a file now asks it with the set the
+    corpus recorded (leave_out_from_record), so both rank a file by the same
+    chain."""
+    return walked_paths(sorted_tree(root, leave_out))
+
+
+def leave_out_record(root: str, leave_out: Collection[str]) -> List[str]:
+    """The directories of *leave_out* (real paths, as sorted_tree takes them)
+    that lie below the real path of *root*, as sorted root-relative paths
+    joined by `/`: what a corpus records of the walk that built it. One outside
+    *root*, or *root* itself, cannot change a walk of *root* and is left out of
+    the record."""
+    real = os.path.realpath(root)
+    record = set()  # type: set[str]
+    for path in _checked_leave_out(leave_out):
+        rel = os.path.relpath(path, real).replace(os.sep, "/")
+        if rel == "." or rel == ".." or rel.startswith("../"):
+            continue
+        record.add(rel)
+    return sorted(record)
+
+
+def leave_out_from_record(root: str, record: object) -> Tuple[str, ...]:
+    """The real paths under *root* that a corpus's `leave_out` *record* names,
+    the set sorted_tree takes. ValueError, naming no path and no value, when
+    *record* is not a list of strings that are each a relative `/`-joined path
+    with no empty, `.` or `..` part, sorted and each once: the form
+    leave_out_record writes, so a record in any other form was not written by a
+    build and is not trusted."""
+    if not isinstance(record, list):
+        raise ValueError("the record is not a list")
+    for entry in record:
+        if not isinstance(entry, str) or any(
+            part in ("", ".", "..") for part in entry.split("/")
+        ):
+            raise ValueError("a record entry is not a relative path of plain parts")
+    if record != sorted(set(record)):
+        raise ValueError("the record is not sorted, each entry once")
+    real = os.path.realpath(root)
+    return tuple(os.path.join(real, *entry.split("/")) for entry in record)
+
+
+def walked_paths(
+    walk: Iterable[Tuple[str, List[str], List[str]]],
+) -> Dict[str, List[str]]:
+    """{real path: every path *walk* reaches it by, in walk order} for every
+    file in *walk*, an iterable of os.walk triples (sorted_tree, or the gate's
+    sorted walk): the paths served_chain ranks one real file by."""
+    walked = {}  # type: Dict[str, List[str]]
+    for dirpath, _, filenames in walk:
+        for f in filenames:
+            full = os.path.join(dirpath, f)
+            walked.setdefault(os.path.realpath(full), []).append(full)
+    return walked
+
+
+def served_chain(path: str, root: str, walked: Dict[str, List[str]]) -> List[str]:
+    """The README.md paths a file at *path* is served by: readme_chain of
+    every path in *walked* (walked_paths of *root*) to the same real file,
+    and of *path* itself, in walk order, each once. Each readme_chain holds
+    the real file's own chain too, so the strictest level on this chain is
+    the strictest of every chain that reaches the file: no directory name,
+    and so no sort order, decides which chain is left out. build_corpus
+    ranks a node by it, check_A judges the file by it, and a reader that
+    checks a node's file now (stated_now's callers) must take the same chain,
+    so a README.md that reaches the file only through a link still counts."""
+    chain = []  # type: List[str]
+    for reached in walked.get(os.path.realpath(path), []) + [path]:
+        for readme in readme_chain(reached, root):
+            if readme not in chain:
+                chain.append(readme)
+    return chain
+
+
+def stated_now(
+    root: str,
+    relpath: Optional[str],
+    walked: Optional[Dict[str, List[str]]] = None,
+) -> Optional[List[Optional[str]]]:
     """The level the file at *relpath* under *root* states itself on disk
     now (None for none), followed by the level each README.md on its
     readme_chain states, read by read_readme and nearest first, or None when
@@ -474,15 +805,38 @@ def stated_now(root: str, relpath: Optional[str]) -> Optional[List[Optional[str]
     Markdown file with no frontmatter, a Python file that does not parse or
     has no docstring, or a file of any other kind. None is never a level, so
     a reader that gets it serves nothing. The corpus also ranks a node by the
-    chain of every other path the walk reaches its file by (check_structure
-    served_chain); this reads the one path the corpus keeps."""
+    chain of every other path the walk reaches its file by (served_chain):
+    given *walked* (walked_paths of *root*), so does this; without it this
+    reads the one path the corpus keeps, and a README.md that reaches the
+    file only through a link is not read."""
+    if not relpath:
+        return None
+    try:
+        with open(os.path.join(root, relpath), "rb") as fh:
+            data = fh.read()
+    except _UNREADABLE:  # noqa: DROP001 -- None when the file states no level it can read, as documented
+        return None
+    return stated_in(root, relpath, data, walked)
+
+
+def stated_in(
+    root: str,
+    relpath: Optional[str],
+    data: bytes,
+    walked: Optional[Dict[str, List[str]]] = None,
+) -> Optional[List[Optional[str]]]:
+    """stated_now for a file whose bytes the caller has read: *data* are the
+    bytes of the file at *relpath* under *root*, judged as they are, so a
+    reader that serves them serves what it judged and never opens the path
+    again. The README.md files on the chain are still read here, one by one;
+    a judgement is a snapshot, and one that tightens after it is seen by the
+    next. Decoded as the corpus build reads (decode_text): a BOM'd file states
+    its level."""
     if not relpath:
         return None
     path = os.path.join(root, relpath)
     try:
-        # utf-8-sig, as the corpus build reads: a BOM'd file states its level.
-        with open(path, encoding="utf-8-sig") as fh:
-            text = fh.read()
+        text = decode_text(data)
     except _UNREADABLE:  # noqa: DROP001 -- None when the file states no level it can read, as documented
         return None
     if relpath.endswith(".md"):
@@ -501,7 +855,11 @@ def stated_now(root: str, relpath: Optional[str]) -> Optional[List[Optional[str]
     else:
         return None
     levels = [own]  # type: List[Optional[str]]
-    for readme in readme_chain(path, root):
+    if walked is None:
+        chain = readme_chain(path, root)
+    else:
+        chain = served_chain(path, root, walked)
+    for readme in chain:
         fm, _ = read_readme(readme)
         if fm is not None:
             levels.append(fm.get("visibility"))

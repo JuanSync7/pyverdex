@@ -2,7 +2,7 @@
 title: child_env — the environment a child process inherits
 kind: script
 layer: n/a
-summary: Builds the environment keel's code hands a process it starts. It starts from an empty dict and copies from os.environ only what config/project.json allows — a `child_env.names` entry, a name under a `child_env.prefixes` entry, a `make_targets` unattended or gate variable, and, for a named model adapter, that adapter's `models.credential_env` names — then adds the caller's `extra`. git's repository context (`child_env.repo_context_names`: the variables git binds to the repository it started a process in, such as a hook's GIT_DIR and GIT_INDEX_FILE) is never copied unless the call passes `repo_context=True`, and no allowlist source may list one; the opt-in is a keyword because it is one call's decision, visible where the child starts, not a project-wide setting. A copied value that carries user information is a credential whatever its variable is called: a user part in a URL's authority (after `scheme://` or a leading `//`, read as RFC 3986 reads it), a whole value that is a scheme-less `user[:password]@host:port`, or, in a variable a proxy reader takes (a name ending `_proxy` in any case), any user part urllib's proxy parser finds. carries_credential states that rule, and build_child_env refuses such a value with a ChildEnvError that names the variable and never the value, unless `child_env.credentialed_values` names it with a reason, the chosen adapter's `models.credential_env` declares it, or the call's `extra` replaces it; the same holds for a value matching a `child_env.credential_value_patterns` regular expression (the error names the variable and the pattern's label), and in a `child_env.login_name_schemes` URL (ssh, say) a user part with no password is a login name, not a credential. The configuration-injection family (`child_env.config_injection_names` and `config_injection_prefixes`: the variables through which a parent hands git its `-c` settings) is never copied from the parent, and child_env_policy refuses any allowlist source that admits a member. It reads config/project.json through scripts/config_loader.py `read`, loaded by path because this module is imported under two names (a packaged copy, imported under a package other than `scripts`, loads the file beside it by path under its own package's name), so a missing, unreadable or malformed manifest, a key written twice in one object, and a manifest an update left conflicted (named as that conflict, with the hunk's line and the step that finishes the update) are each a ChildEnvError carrying the loader's line, never a fall-back to the parent's environment; an absent `child_env.login_name_schemes` takes the loader's declared default, an empty list, and the loader writes that default to stderr once per process. The policy also carries `models.allowed_hosts`, per adapter the `host` or `host:port` entries it may send its credential to, each written in the one form canonical_host_entry returns (a lower-case ASCII name, a dotted-quad IPv4 address or a bracketed compressed IPv6 address; a trailing dot, a wildcard, a zone id, an IPv4-mapped address and any other numeric spelling refused), with no duplicate and no adapter outside `models.available`; an absent key allows no host, and models/openai_compatible.py compares its base_url's host through the same function. It reads config/project.json on every call, declares that read in `PROJECT_READS` so a copier job whose imports reach it refuses over a conflicted manifest, and writes no file; a refusal it builds from configured text, a member, an entry or key name, or an adapter name in a joined list, shows each through scripts/config_loader.py `shown`, so one holding an `@` reads `<hidden: it holds an @>` and every other one reads as JSON, or as written when it is a segment of a dotted key path; the credential_value_patterns label a credential refusal names after its variable is passed through it as well, which hides nothing in practice, because the policy refuses a label holding an `@` (`_LABEL` admits none) before any child starts. scripts/check_structure.py check_X holds every spawn under the code roots to this helper. The credential refusal names each variable, one a `child_env.prefixes` entry admitted from the environment included, through scripts/config_loader.py `shown`, so a name holding an `@` is hidden; every pattern that validates a configured name, prefix, label, scheme or host anchors at the end of the text, so a value ending in a newline is refused. Defence-in-depth, not a sandbox (docs/adr/keel/K-0012-child-process-environment-allowlist.md). Pattern compilation syntax, recursion and overflow faults produce a refusal naming child_env.credential_value_patterns and the label, never the pattern or compiler text.
+summary: Builds the environment keel's code hands a process it starts. It starts from an empty dict and copies from os.environ only what config/project.json allows — a `child_env.names` entry, a name under a `child_env.prefixes` entry, a `make_targets` unattended or gate variable, and, for a named model adapter, that adapter's `models.credential_env` names — then adds the caller's `extra`. git's repository context (`child_env.repo_context_names`: the variables git binds to the repository it started a process in, such as a hook's GIT_DIR and GIT_INDEX_FILE) is never copied unless the call passes `repo_context=True`, and no allowlist source may list one; the opt-in is a keyword because it is one call's decision, visible where the child starts, not a project-wide setting. A copied value that carries user information is a credential whatever its variable is called: a user part in a URL's authority (after `scheme://` or a leading `//`, read as RFC 3986 reads it), a whole value that is a scheme-less `user[:password]@host:port`, or, in a variable a proxy reader takes (a name ending `_proxy` in any case), any user part urllib's proxy parser finds. carries_credential states that rule, and build_child_env refuses such a value with a ChildEnvError that names the variable and never the value, unless `child_env.credentialed_values` names it with a reason, the chosen adapter's `models.credential_env` declares it, or the call's `extra` replaces it; the same holds for a value matching a `child_env.credential_value_patterns` regular expression (the error names the variable and the pattern's label), and in a `child_env.login_name_schemes` URL (ssh, say) a user part with no password is a login name, not a credential. The configuration-injection family (`child_env.config_injection_names` and `config_injection_prefixes`: the variables through which a parent hands git its `-c` settings) is never copied from the parent, and child_env_policy refuses any allowlist source that admits a member. It reads config/project.json through scripts/config_loader.py `read`, loaded by path because this module is imported under two names (a packaged copy, imported under a package other than `scripts`, loads the file beside it by path under its own package's name), so a missing, unreadable or malformed manifest, a key written twice in one object, and a manifest an update left conflicted (named as that conflict, with the hunk's line and the step that finishes the update) are each a ChildEnvError carrying the loader's line, never a fall-back to the parent's environment; an absent `child_env.login_name_schemes` takes the loader's declared default, an empty list, and the loader writes that default to stderr once per process. The policy also carries `models.allowed_hosts`, per adapter the `host` or `host:port` entries it may send its credential to, each written in the one form canonical_host_entry returns (a lower-case ASCII name, a dotted-quad IPv4 address or a bracketed compressed IPv6 address; a trailing dot, a wildcard, a zone id, an IPv4-mapped address and any other numeric spelling refused), with no duplicate and no adapter outside `models.available`; an absent key allows no host, and models/openai_compatible.py compares its base_url's host through the same function. It reads config/project.json on every call, declares that read in `PROJECT_READS` so a copier job whose imports reach it refuses over a conflicted manifest, and writes no file; a refusal it builds from configured text, a member, an entry or key name, or an adapter name in a joined list, shows each through scripts/config_loader.py `refusal_value` with the loaded manifest, hiding long text, credential-pattern matches in the text, its whitespace- and punctuation-delimited tokens or assignment suffixes, and values under an unusable redaction policy; grammatical credential_value_patterns labels identify their entries and always print. scripts/check_structure.py check_X holds every spawn under the code roots to this helper. The credential refusal names each variable, one a `child_env.prefixes` entry admitted from the environment included, through scripts/config_loader.py `shown`, so a name holding an `@` is hidden; every pattern that validates a configured name, prefix, label, scheme or host anchors at the end of the text, so a value ending in a newline is refused. Defence-in-depth, not a sandbox (docs/adr/keel/K-0012-child-process-environment-allowlist.md). Child environment construction refuses values longer than 131072 characters, including credentials and explicit replacements, naming the variable and shortening remedy; carries_credential returns text-too-long for oversized text so gate arguments are refused and diagnostic scanners hide it before regex execution; bounded text is not a runtime guarantee. Pattern compilation syntax, recursion and overflow faults produce a refusal naming child_env.credential_value_patterns and the label, never the pattern or compiler text.
 """
 
 # NB: stdlib only, no `from __future__ import annotations`, no f-strings, no walrus,
@@ -89,6 +89,9 @@ _LATE_GLOBAL_FLAG = re.compile(r".\(\?[aiLmsux]+\)")
 _INVALID_VALUE_PATTERN = (
     "%s is not a valid regular expression (the pattern is not shown)"
 )
+# A process environment entry is OS-scale text (Linux permits 128 KiB per
+# argument/string); refuse larger text rather than matching a truncated value.
+_VALUE_MAX_CHARS = 131072
 # make passes its command-line variables to every child through these. Carrying
 # one across a Python hop would hand a nested make the outer make's goals and
 # overrides, which no label of the nested target declared.
@@ -160,21 +163,34 @@ class ChildEnvError(Exception):
     models.ModelUnavailable (a RuntimeError) must not skip a broken config."""
 
 
-def _shown(value: object, *, bare: bool = False) -> str:
+def _shown(
+    value: object,
+    *,
+    bare: bool = False,
+    manifest: Optional[Mapping[str, object]] = None,
+) -> str:
     """Configured *value* as a refusal may show it. scripts/config_loader.py
-    `shown` is the one rule (hidden when an `@` sits anywhere in it, else
-    canonical JSON, or a key path's segment as written); this module keeps no
-    copy of it."""
-    text: str = _config_loader().shown(value, bare=bare)
+    `refusal_value` applies the loaded credential patterns and length cap,
+    preserving safe JSON or a safe key-path segment; this module keeps no
+    copy of that rule."""
+    text: str = _config_loader().refusal_value(value, manifest or {}, bare=bare)
     return text
 
 
-def _shown_all(values: Iterable[object]) -> str:
+def _shown_all(
+    values: Iterable[object], *, manifest: Optional[Mapping[str, object]] = None
+) -> str:
     """Each of *values* through _shown, joined for one refusal line."""
-    return ", ".join(_shown(v) for v in values)
+    return ", ".join(_shown(v, manifest=manifest) for v in values)
 
 
-def _name_list(value: object, where: str, errs: List[str]) -> Optional[List[str]]:
+def _name_list(
+    value: object,
+    where: str,
+    errs: List[str],
+    *,
+    manifest: Optional[Mapping[str, object]] = None,
+) -> Optional[List[str]]:
     """value as a list of unique, valid, non-control names, else None (errs grows)."""
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
         errs.append("%s must be a list of environment variable names" % where)
@@ -182,19 +198,20 @@ def _name_list(value: object, where: str, errs: List[str]) -> Optional[List[str]
     bad = [v for v in value if not _NAME.match(v)]
     if bad:
         errs.append(
-            "%s: %s is not an environment variable name" % (where, _shown_all(bad))
+            "%s: %s is not an environment variable name"
+            % (where, _shown_all(bad, manifest=manifest))
         )
         return None
     dup = sorted({v for v in value if value.count(v) > 1})
     if dup:
-        errs.append("%s names %s twice" % (where, _shown_all(dup)))
+        errs.append("%s names %s twice" % (where, _shown_all(dup, manifest=manifest)))
         return None
     control = [v for v in value if v in _MAKE_CONTROL]
     if control:
         errs.append(
             "%s names %s, which make uses to hand its command line to a child -- "
             "a nested make would inherit goals and overrides no label declared"
-            % (where, _shown_all(control))
+            % (where, _shown_all(control, manifest=manifest))
         )
         return None
     return list(value)
@@ -292,7 +309,13 @@ def canonical_host_entry(text: str) -> str:
     return "%s:%s" % (host, port)
 
 
-def _host_list(value: object, where: str, errs: List[str]) -> Optional[Tuple[str, ...]]:
+def _host_list(
+    value: object,
+    where: str,
+    errs: List[str],
+    *,
+    manifest: Optional[Mapping[str, object]] = None,
+) -> Optional[Tuple[str, ...]]:
     """value as a tuple of unique canonical host entries, in the order written,
     else None (errs grows by one error per faulty entry)."""
     if not isinstance(value, list):
@@ -312,30 +335,43 @@ def _host_list(value: object, where: str, errs: List[str]) -> Optional[Tuple[str
         try:
             canonical = canonical_host_entry(entry)
         except ValueError as why:
-            errs.append("%s %s is refused: %s" % (at, _shown(entry), why))
+            errs.append(
+                "%s %s is refused: %s" % (at, _shown(entry, manifest=manifest), why)
+            )
             ok = False
             continue
         if canonical != entry:
             errs.append(
                 "%s %s is not in canonical form; write it %s, the form the "
-                "adapter compares" % (at, _shown(entry), _shown(canonical))
+                "adapter compares"
+                % (
+                    at,
+                    _shown(entry, manifest=manifest),
+                    _shown(canonical, manifest=manifest),
+                )
             )
             ok = False
         elif entry in seen:
-            errs.append("%s repeats %s" % (at, _shown(entry)))
+            errs.append("%s repeats %s" % (at, _shown(entry, manifest=manifest)))
             ok = False
         seen.add(canonical)
     return tuple(value) if ok else None
 
 
-def _bound(source: str, names: List[str], fix: str) -> str:
+def _bound(
+    source: str,
+    names: List[str],
+    fix: str,
+    *,
+    manifest: Optional[Mapping[str, object]] = None,
+) -> str:
     """The refusal for an allowlist source that re-admits a repository variable."""
     return (
         "%s %s, which child_env.repo_context_names marks as bound to the "
         "repository the parent was started in -- a child that runs git in another "
         "directory would act on that repository; %s (a child that must act on the "
         "parent's repository passes build_child_env(repo_context=True))"
-        % (source, _shown_all(sorted(names)), fix)
+        % (source, _shown_all(sorted(names), manifest=manifest), fix)
     )
 
 
@@ -345,6 +381,8 @@ def _overlaps(
     prefixes: Optional[List[str]],
     make_vars: Dict[str, List[str]],
     credentials: Dict[str, Tuple[str, ...]],
+    *,
+    manifest: Optional[Mapping[str, object]] = None,
 ) -> List[str]:
     """One error per allowlist source that would copy a repo_context name.
 
@@ -356,7 +394,7 @@ def _overlaps(
     sources.extend(("make_targets." + key, make_vars[key]) for key in sorted(make_vars))
     sources.extend(
         (
-            "models.credential_env." + _shown(adapter, bare=True),
+            "models.credential_env." + _shown(adapter, bare=True, manifest=manifest),
             list(credentials[adapter]),
         )
         for adapter in sorted(credentials)
@@ -364,22 +402,32 @@ def _overlaps(
     for source, listed in sources:
         hit = sorted(bound & set(listed or ()))
         if hit:
-            errs.append(_bound(source + " lists", hit, "remove them from %s" % source))
+            errs.append(
+                _bound(
+                    source + " lists",
+                    hit,
+                    "remove them from %s" % source,
+                    manifest=manifest,
+                )
+            )
     for prefix in sorted(prefixes or ()):
         hit = sorted(n for n in bound if n.startswith(prefix))
         if hit:
             errs.append(
                 _bound(
-                    "child_env.prefixes %s admits" % _shown(prefix),
+                    "child_env.prefixes %s admits" % _shown(prefix, manifest=manifest),
                     hit,
                     "remove %s from child_env.prefixes and list the names it "
-                    "was for in child_env.names" % _shown(prefix),
+                    "was for in child_env.names" % _shown(prefix, manifest=manifest),
+                    manifest=manifest,
                 )
             )
     return errs
 
 
-def _missing_repo_context(names: object) -> str:
+def _missing_repo_context(
+    names: object, *, manifest: Optional[Mapping[str, object]] = None
+) -> str:
     """The refusal for a manifest from before repo_context_names existed.
 
     Such a project's child_env.names usually still lists GIT_DIR and its
@@ -399,7 +447,8 @@ def _missing_repo_context(names: object) -> str:
     if candidates:
         msg += (
             " (child_env.names lists %s: move each one `git rev-parse "
-            "--local-env-vars` prints, keep the rest)" % _shown_all(candidates)
+            "--local-env-vars` prints, keep the rest)"
+            % _shown_all(candidates, manifest=manifest)
         )
     return msg
 
@@ -413,7 +462,10 @@ def _missing(key: str, what: str) -> str:
 
 
 def _injection(
-    block: Dict[str, object], errs: List[str]
+    block: Dict[str, object],
+    errs: List[str],
+    *,
+    manifest: Optional[Mapping[str, object]] = None,
 ) -> Tuple[Optional[List[str]], Optional[List[str]]]:
     """child_env.config_injection_names and _prefixes, each None when invalid.
 
@@ -435,7 +487,7 @@ def _injection(
             "the variables that carry a parent's git configuration" % key
         )
     else:
-        names = _name_list(block[key], "child_env." + key, errs)
+        names = _name_list(block[key], "child_env." + key, errs, manifest=manifest)
 
     prefixes: Optional[List[str]] = None
     key = "config_injection_prefixes"
@@ -461,23 +513,32 @@ def _injection(
         if bad:
             errs.append(
                 "child_env.%s: %s is not a letter-led prefix ending in `_`"
-                % (key, _shown_all(bad))
+                % (key, _shown_all(bad, manifest=manifest))
             )
         elif dup:
-            errs.append("child_env.%s names %s twice" % (key, _shown_all(dup)))
+            errs.append(
+                "child_env.%s names %s twice"
+                % (key, _shown_all(dup, manifest=manifest))
+            )
         else:
             prefixes = list(value)
     return names, prefixes
 
 
-def _injects(source: str, names: List[str], fix: str) -> str:
+def _injects(
+    source: str,
+    names: List[str],
+    fix: str,
+    *,
+    manifest: Optional[Mapping[str, object]] = None,
+) -> str:
     """The refusal for an allowlist source that admits configuration injection."""
     return (
         "%s %s, which child_env.config_injection_names or "
         "child_env.config_injection_prefixes marks as configuration a parent "
         "hands git through the environment -- a child would run git with the "
         "parent's `-c` settings (a hook path or a credential helper among them); "
-        "%s" % (source, _shown_all(sorted(names)), fix)
+        "%s" % (source, _shown_all(sorted(names), manifest=manifest), fix)
     )
 
 
@@ -488,6 +549,8 @@ def _admits_injection(
     prefixes: Optional[List[str]],
     make_vars: Dict[str, List[str]],
     credentials: Dict[str, Tuple[str, ...]],
+    *,
+    manifest: Optional[Mapping[str, object]] = None,
 ) -> List[str]:
     """One error per allowlist source that would copy a configuration-injection
     variable: a listed name in the family, or an allowlist prefix that covers,
@@ -506,7 +569,7 @@ def _admits_injection(
     sources.extend(("make_targets." + key, make_vars[key]) for key in sorted(make_vars))
     sources.extend(
         (
-            "models.credential_env." + _shown(adapter, bare=True),
+            "models.credential_env." + _shown(adapter, bare=True, manifest=manifest),
             list(credentials[adapter]),
         )
         for adapter in sorted(credentials)
@@ -515,7 +578,12 @@ def _admits_injection(
         hit = hits(listed or ())
         if hit:
             errs.append(
-                _injects(source + " lists", hit, "remove them from %s" % source)
+                _injects(
+                    source + " lists",
+                    hit,
+                    "remove them from %s" % source,
+                    manifest=manifest,
+                )
             )
     for prefix in sorted(prefixes or ()):
         hit = sorted(n for n in family if n.startswith(prefix)) + sorted(
@@ -526,17 +594,22 @@ def _admits_injection(
         if hit:
             errs.append(
                 _injects(
-                    "child_env.prefixes %s admits" % _shown(prefix),
+                    "child_env.prefixes %s admits" % _shown(prefix, manifest=manifest),
                     hit,
                     "remove %s from child_env.prefixes and list the names it "
-                    "was for in child_env.names" % _shown(prefix),
+                    "was for in child_env.names" % _shown(prefix, manifest=manifest),
+                    manifest=manifest,
                 )
             )
     return errs
 
 
 def _injection_overlap(
-    repo_context: List[str], injection: List[str], injection_prefixes: List[str]
+    repo_context: List[str],
+    injection: List[str],
+    injection_prefixes: List[str],
+    *,
+    manifest: Optional[Mapping[str, object]] = None,
 ) -> List[str]:
     """One error when a name is both repository context and injection: the two
     lists are held back for different reasons, and a name in both would leave
@@ -552,12 +625,15 @@ def _injection_overlap(
         "child_env.repo_context_names lists %s, which child_env.config_injection_names "
         "or child_env.config_injection_prefixes also covers -- a variable is "
         "repository context or configuration injection, never both; remove it "
-        "from one" % _shown_all(hit)
+        "from one" % _shown_all(hit, manifest=manifest)
     ]
 
 
 def _value_patterns(
-    block: Dict[str, object], errs: List[str]
+    block: Dict[str, object],
+    errs: List[str],
+    *,
+    manifest: Optional[Mapping[str, object]] = None,
 ) -> Optional[Tuple[Tuple[str, object], ...]]:
     """child_env.credential_value_patterns as sorted (label, compiled), else None.
 
@@ -589,7 +665,13 @@ def _value_patterns(
     ok = True
     for label in sorted(value):
         pattern = value[label]
-        where = "child_env.%s %s" % (key, _shown(label))
+        # A grammatical label identifies the entry to repair, not its value.
+        shown_label = (
+            _config_loader().shown(label)
+            if _LABEL.match(label)
+            else _shown(label, manifest=manifest)
+        )
+        where = "child_env.%s %s" % (key, shown_label)
         if not _LABEL.match(label):
             errs.append("%s: the label is not lower-case words joined by `-`" % where)
             ok = False
@@ -606,14 +688,17 @@ def _value_patterns(
         else:
             try:
                 compiled.append((label, re.compile(pattern)))
-            except (re.error, RecursionError, OverflowError):  # noqa: DROP001 -- the named refusal replaces compiler text that may expose the pattern
+            except (re.error, ValueError, RecursionError, OverflowError):  # noqa: DROP001 -- the named refusal replaces compiler text that may expose the pattern
                 errs.append(_INVALID_VALUE_PATTERN % where)
                 ok = False
     return tuple(compiled) if ok else None
 
 
 def _login_schemes(
-    block: Dict[str, object], errs: List[str]
+    block: Dict[str, object],
+    errs: List[str],
+    *,
+    manifest: Optional[Mapping[str, object]] = None,
 ) -> Optional[FrozenSet[str]]:
     """child_env.login_name_schemes, else None (errs grows). Absent is empty:
     no scheme, so every user part counts, the fail-closed reading."""
@@ -632,12 +717,12 @@ def _login_schemes(
     if bad:
         errs.append(
             "%s: %s is not a lower-case URL scheme (RFC 3986 section 3.1)"
-            % (where, _shown_all(bad))
+            % (where, _shown_all(bad, manifest=manifest))
         )
         return None
     dup = sorted({v for v in value if value.count(v) > 1})
     if dup:
-        errs.append("%s names %s twice" % (where, _shown_all(dup)))
+        errs.append("%s names %s twice" % (where, _shown_all(dup, manifest=manifest)))
         return None
     return frozenset(value)
 
@@ -704,7 +789,10 @@ def carries_credential(
     Then, given a policy, each ``child_env.credential_value_patterns`` label
     in order. It is the rule build_child_env refuses a copied value by, for a
     caller that puts a value somewhere else a child can read (make's command
-    line)."""
+    line). Text beyond 131072 characters returns `text-too-long` so diagnostic
+    scanners hide it and environment or command-line callers refuse it."""
+    if len(value) > _VALUE_MAX_CHARS:
+        return "text-too-long"
     if name.lower().endswith(_PROXY_SUFFIX) and _proxy_userinfo(value):
         return "proxy-userinfo"
     if _BARE_AUTHORITY.match(value):
@@ -723,7 +811,9 @@ def carries_credential(
     return None
 
 
-def _credentialed(leaked: List[Tuple[str, str]]) -> str:
+def _credentialed(
+    leaked: List[Tuple[str, str]], *, manifest: Optional[Mapping[str, object]] = None
+) -> str:
     """The refusal for copied values that carry a credential. Pure.
 
     It names the variables and the label each matched, and never a value: the
@@ -739,17 +829,23 @@ def _credentialed(leaked: List[Tuple[str, str]]) -> str:
         "with the reason (docs/adr/keel/K-0012-child-process-environment-allowlist.md) "
         "(matched: %s)"
         % (
-            ", ".join(_shown(n, bare=True) for n in names),
+            ", ".join(_shown(n, bare=True, manifest=manifest) for n in names),
             "holds" if len(names) == 1 else "hold",
             ", ".join(
-                "%s=%s" % (_shown(n, bare=True), _shown(label, bare=True))
+                "%s=%s"
+                % (
+                    _shown(n, bare=True, manifest=manifest),
+                    _config_loader().shown(label, bare=True),
+                )
                 for n, label in sorted(leaked)
             ),
         )
     )
 
 
-def _credentialed_values(value: object, errs: List[str]) -> Optional[Dict[str, str]]:
+def _credentialed_values(
+    value: object, errs: List[str], *, manifest: Optional[Mapping[str, object]] = None
+) -> Optional[Dict[str, str]]:
     """child_env.credentialed_values as name -> reason, else None (errs grows)."""
     if not isinstance(value, dict):
         errs.append(
@@ -762,7 +858,7 @@ def _credentialed_values(value: object, errs: List[str]) -> Optional[Dict[str, s
     if bad:
         errs.append(
             "child_env.credentialed_values: %s is not an environment variable name"
-            % _shown_all(bad)
+            % _shown_all(bad, manifest=manifest)
         )
     bare = sorted(
         k
@@ -773,7 +869,7 @@ def _credentialed_values(value: object, errs: List[str]) -> Optional[Dict[str, s
         errs.append(
             "child_env.credentialed_values: %s carries no reason -- an entry says "
             "why this project's children may receive that variable's credential"
-            % _shown_all(bare)
+            % _shown_all(bare, manifest=manifest)
         )
     if bad or bare:
         return None
@@ -785,6 +881,8 @@ def _stale_credentialed(
     copied: List[str],
     prefixes: List[str],
     repo_context: List[str],
+    *,
+    manifest: Optional[Mapping[str, object]] = None,
 ) -> List[str]:
     """One error per credentialed_values entry no allowlist source copies.
 
@@ -794,7 +892,8 @@ def _stale_credentialed(
         "child_env.credentialed_values names %s, which no allowlist source "
         "copies (child_env.names, child_env.prefixes, child_env.repo_context_names "
         "or the make_targets variables) -- drop the stale entry; a model adapter's "
-        "credential is declared in models.credential_env" % _shown(key)
+        "credential is declared in models.credential_env"
+        % _shown(key, manifest=manifest)
         for key in sorted(credentialed)
         if key not in copied
         and key not in repo_context
@@ -828,14 +927,15 @@ def child_env_policy(manifest: object) -> Tuple[Optional[Policy], List[str]]:
     errs: List[str] = []
     known = ", ".join("`%s`" % k for k in sorted(_BLOCK_KEYS))
     errs.extend(
-        "child_env has an unknown key %s (the keys are %s)" % (_shown(key), known)
+        "child_env has an unknown key %s (the keys are %s)"
+        % (_shown(key, manifest=manifest), known)
         for key in sorted(block)
         if key not in _BLOCK_KEYS
     )
-    names = _name_list(block.get("names"), "child_env.names", errs)
+    names = _name_list(block.get("names"), "child_env.names", errs, manifest=manifest)
     repo_context: Optional[List[str]] = None
     if "repo_context_names" not in block:
-        errs.append(_missing_repo_context(block.get("names")))
+        errs.append(_missing_repo_context(block.get("names"), manifest=manifest))
     elif block["repo_context_names"] == []:
         # A pass over zero names would hold nothing back and look like a guard.
         errs.append(
@@ -844,7 +944,10 @@ def child_env_policy(manifest: object) -> Tuple[Optional[Policy], List[str]]:
         )
     else:
         repo_context = _name_list(
-            block["repo_context_names"], "child_env.repo_context_names", errs
+            block["repo_context_names"],
+            "child_env.repo_context_names",
+            errs,
+            manifest=manifest,
         )
     prefixes = block.get("prefixes")
     if not isinstance(prefixes, list) or not all(isinstance(p, str) for p in prefixes):
@@ -856,20 +959,22 @@ def child_env_policy(manifest: object) -> Tuple[Optional[Policy], List[str]]:
             errs.append(
                 "child_env.prefixes: %s is not a letter-led prefix ending in `_` "
                 "(a shorter one would admit a whole family of unrelated names)"
-                % _shown_all(bad)
+                % _shown_all(bad, manifest=manifest)
             )
             prefixes = None
 
-    injection, injection_prefixes = _injection(block, errs)
-    value_patterns = _value_patterns(block, errs)
-    login_schemes = _login_schemes(block, errs)
+    injection, injection_prefixes = _injection(block, errs, manifest=manifest)
+    value_patterns = _value_patterns(block, errs, manifest=manifest)
+    login_schemes = _login_schemes(block, errs, manifest=manifest)
 
     # Absent is no exemption, which already fails closed, so the key is
     # optional; empty is valid for the same reason (unlike repo_context_names,
     # it is an exemption list, not a guard).
     credentialed: Optional[Dict[str, str]] = {}
     if "credentialed_values" in block:
-        credentialed = _credentialed_values(block["credentialed_values"], errs)
+        credentialed = _credentialed_values(
+            block["credentialed_values"], errs, manifest=manifest
+        )
 
     extra_names: List[str] = []
     make_vars: Dict[str, List[str]] = {}
@@ -881,7 +986,9 @@ def child_env_policy(manifest: object) -> Tuple[Optional[Policy], List[str]]:
     elif isinstance(targets, dict):
         for key in ("unattended_vars", "gate_vars"):
             if key in targets:
-                got = _name_list(targets[key], "make_targets." + key, errs)
+                got = _name_list(
+                    targets[key], "make_targets." + key, errs, manifest=manifest
+                )
                 extra_names.extend(got or [])
                 if got is not None:
                     make_vars[key] = got
@@ -911,13 +1018,18 @@ def child_env_policy(manifest: object) -> Tuple[Optional[Policy], List[str]]:
                         errs.append(
                             "models.credential_env names %s, which is not in "
                             "models.available (%s)"
-                            % (_shown(adapter), _shown_all(adapters or ()))
+                            % (
+                                _shown(adapter, manifest=manifest),
+                                _shown_all(adapters or (), manifest=manifest),
+                            )
                         )
                         continue
                     got = _name_list(
                         cred[adapter],
-                        "models.credential_env.%s" % _shown(adapter, bare=True),
+                        "models.credential_env.%s"
+                        % _shown(adapter, bare=True, manifest=manifest),
                         errs,
+                        manifest=manifest,
                     )
                     if got is not None:
                         credentials[adapter] = tuple(sorted(got))
@@ -934,27 +1046,46 @@ def child_env_policy(manifest: object) -> Tuple[Optional[Policy], List[str]]:
                         errs.append(
                             "models.allowed_hosts names %s, which is not in "
                             "models.available (%s)"
-                            % (_shown(adapter), _shown_all(adapters or ()))
+                            % (
+                                _shown(adapter, manifest=manifest),
+                                _shown_all(adapters or (), manifest=manifest),
+                            )
                         )
                         continue
                     listed = _host_list(
                         hosts[adapter],
-                        "models.allowed_hosts.%s" % _shown(adapter, bare=True),
+                        "models.allowed_hosts.%s"
+                        % _shown(adapter, bare=True, manifest=manifest),
                         errs,
+                        manifest=manifest,
                     )
                     if listed is not None:
                         allowed_hosts[adapter] = listed
 
     if repo_context is not None:
-        errs.extend(_overlaps(repo_context, names, prefixes, make_vars, credentials))
+        errs.extend(
+            _overlaps(
+                repo_context, names, prefixes, make_vars, credentials, manifest=manifest
+            )
+        )
     if injection is not None and injection_prefixes is not None:
         errs.extend(
             _admits_injection(
-                injection, injection_prefixes, names, prefixes, make_vars, credentials
+                injection,
+                injection_prefixes,
+                names,
+                prefixes,
+                make_vars,
+                credentials,
+                manifest=manifest,
             )
         )
         if repo_context is not None:
-            errs.extend(_injection_overlap(repo_context, injection, injection_prefixes))
+            errs.extend(
+                _injection_overlap(
+                    repo_context, injection, injection_prefixes, manifest=manifest
+                )
+            )
     # Judged only against sources that validated, so one root cause (a broken
     # names list, say) is never also reported as a stale entry.
     if (
@@ -966,7 +1097,11 @@ def child_env_policy(manifest: object) -> Tuple[Optional[Policy], List[str]]:
     ):
         errs.extend(
             _stale_credentialed(
-                credentialed, names + extra_names, prefixes, repo_context
+                credentialed,
+                names + extra_names,
+                prefixes,
+                repo_context,
+                manifest=manifest,
             )
         )
     if (
@@ -1104,6 +1239,14 @@ def build_child_env(
     policy = load_policy(root)
 
     allowed = set(policy.names)
+    manifest = {
+        "child_env": {
+            "credential_value_patterns": {
+                label: pattern.pattern  # type: ignore[attr-defined]
+                for label, pattern in policy.value_patterns
+            }
+        }
+    }
     env: Dict[str, str] = {}
     # What the allowlist copies unasked; only these are judged for a credential.
     inherited: Set[str] = set()
@@ -1123,8 +1266,8 @@ def build_child_env(
                 "no declared credentials"
                 % (
                     _MANIFEST,
-                    _shown(credentials_for),
-                    _shown_all(policy.adapters),
+                    _shown(credentials_for, manifest=manifest),
+                    _shown_all(policy.adapters, manifest=manifest),
                 )
             )
         for key in policy.credentials.get(credentials_for, ()):
@@ -1151,6 +1294,14 @@ def build_child_env(
         replaced.add(key)
     # After extra, so a replaced parent value is never judged: it never reaches
     # the child.
+    for key, value in sorted(env.items()):
+        if len(value) > _VALUE_MAX_CHARS:
+            raise ChildEnvError(
+                "%s exceeds the %d character text limit for "
+                "child_env.credential_value_patterns; shorten the value before "
+                "starting a child"
+                % (_shown(key, bare=True, manifest=manifest), _VALUE_MAX_CHARS)
+            )
     exempt = set(policy.credentialed)
     if credentials_for is not None:
         exempt |= set(policy.credentials.get(credentials_for, ()))
@@ -1162,7 +1313,7 @@ def build_child_env(
     if leaked:
         # No `from`, and raised outside any except: no chained exception may
         # carry the value.
-        raise ChildEnvError(_credentialed(leaked))
+        raise ChildEnvError(_credentialed(leaked, manifest=manifest))
     return env
 
 

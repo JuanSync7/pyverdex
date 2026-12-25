@@ -2,7 +2,7 @@
 title: Unit — every agent CLI holds an --execute run to the model-call cap and says which model it chose
 kind: tests
 layer: n/a
-summary: scripts/doc_review.py, scripts/refactor_practice.py, scripts/hooks/on_stop_doc_review.py and scripts/hooks/on_stop_triage.py each check, before the agent runs, that the run's upper bound of model calls (--max-chunks, --max-nodes, or the one call triage makes) is within config/project.json `agents.max_model_calls` (read through scripts/model_budget.py): a bound over the cap, or a negative bound that sets none, returns USAGE with the agent never called, a cap the config cannot give returns CONFIG, and a dry run is never refused, since it calls no model. An approved run hands the agent its bound as `max_model_calls`, the count its counted backend stops at; the agent stopping at that count (models.CallCapReached) returns FAILURE and a saved run the approval does not cover (models.RunNotApproved) returns USAGE, each naming what to do next. With --execute and no --model, each writes to stderr which model the registry default chose and why; with --model it writes no such line. A ConfigError the loader raises once the agent runs (NotSet or WrongValue) returns CONFIG with the loader line on stderr, dry run and --execute alike; two cases run the real chain against this checkout's config, changed as scripts/config_loader.py read returns it: triage on claude-code-headless with no models.timeout_seconds entry for it (PATH empty, so no CLI could start), and a doc_review dry run with runtimes.max_steps 0. A tool child the agent starts that scripts/resource_limits.py ends at config/project.json `agents.tool_timeout_seconds` or `agents.tool_max_output_bytes` (ChildTimedOut, ChildOutputTooLarge) returns FAILURE with the message naming the key and no traceback, for each CLI whose agent runs tools, dry run and --execute alike; a third real-chain case runs a doc_review dry run whose agents.tool_timeout_seconds is no longer than make_targets.gate_timeout_seconds, which run_tool refuses as CONFIG before its first child starts; a fourth runs a doc_review and a refactor_practice dry run under a --root whose make_targets.gate_timeout_seconds outlasts the shipped tool limit, which run_tool, reading that root's config as the gate runner does, refuses as CONFIG the same way. Every entry point under scripts/, mcp/ and api/ that ends in finish(main()) and reaches agents, evals, models or runtimes through any chain of imports among the modules and packages under those three directories (model_budget is one such helper; a sibling under scripts/jobs/, a helper's helper, a package and a `from scripts import` each count, and a case for each fails if the scan stops seeing it) must be one of these four or named in _HELD_ELSEWHERE with the test that holds it, and that test file must exist and name the entry point, so a new doer is not left out and a row excuses nothing it does not name. A module importlib or runpy loads by a name spelled whole in literals (a `+` of literals, an f-string with no field, a module-level name assigned one), or from a `.py` path whose every part after an anchor on the doer's own `__file__` is such a literal, is an import like any other, and every directory on that path is named too, so running models/__init__.py by its path reaches models. A load whose name or path holds any part the scan cannot read (a literal prefix beside sys.argv included), an `__import__` from-list it cannot read, a loader named other than as the callee of a call (assigned to a name or passed as a value), a loader fetched by getattr from importlib or runpy by a loader's name or a name the scan cannot read, and an exec or eval of text it cannot read each count as reaching unless _DYNAMIC_LOADS names the file with the reason; an `import_module as load` alias is followed to its call, and a row whose file no longer has such a load fails. Elsewhere the agent function is replaced by a recorder, so no model is built and nothing is written.
+summary: scripts/doc_review.py, scripts/refactor_practice.py, scripts/hooks/on_stop_doc_review.py and scripts/hooks/on_stop_triage.py each check, before the agent runs, that the run's upper bound of model calls (--max-chunks, --max-nodes, or the one call triage makes) is within config/project.json `agents.max_model_calls` (read through scripts/model_budget.py): a bound over the cap, or a negative bound that sets none, returns USAGE with the agent never called, a cap the config cannot give returns CONFIG, and a dry run is never refused, since it calls no model. An approved run hands the agent its bound as `max_model_calls`, the count its counted backend stops at; the agent stopping at that count (models.CallCapReached) returns FAILED and a saved run the approval does not cover (models.RunNotApproved) or one made for another request (runtimes.ResumeRefused) returns USAGE, each naming what to do next. With --execute and no --model, each writes to stderr which model the registry default chose and why; with --model it writes no such line. A ConfigError the loader raises once the agent runs (NotSet or WrongValue) returns CONFIG with the loader line on stderr, dry run and --execute alike; two cases run the real chain against this checkout's config, changed as scripts/config_loader.py read returns it: triage on claude-code-headless with no models.timeout_seconds entry for it (PATH empty, so no CLI could start), and a doc_review dry run with runtimes.max_steps 0. A tool child the agent starts that scripts/resource_limits.py ends at config/project.json `agents.tool_timeout_seconds` or `agents.tool_max_output_bytes` (ChildTimedOut, ChildOutputTooLarge) returns FAILED with the message naming the key and no traceback, for each CLI whose agent runs tools, dry run and --execute alike; a third real-chain case runs a doc_review dry run whose agents.tool_timeout_seconds is no longer than make_targets.gate_timeout_seconds, which run_tool refuses as CONFIG before its first child starts; a fourth runs a doc_review and a refactor_practice dry run under a --root whose make_targets.gate_timeout_seconds outlasts the shipped tool limit, which run_tool, reading that root's config as the gate runner does, refuses as CONFIG the same way. Every entry point under scripts/, mcp/ and api/ that ends in finish(main()) and reaches agents, evals, models or runtimes through any chain of imports among the modules and packages under those three directories (model_budget is one such helper; a sibling under scripts/jobs/, a helper's helper, a package and a `from scripts import` each count, and a case for each fails if the scan stops seeing it) must be one of these four or named in _HELD_ELSEWHERE with the test that holds it, and that test file must exist and name the entry point, so a new doer is not left out and a row excuses nothing it does not name. A module importlib or runpy loads by a name spelled whole in literals (a `+` of literals, an f-string with no field, a module-level name assigned one), or from a `.py` path whose every part after an anchor on the doer's own `__file__` is such a literal, is an import like any other, and every directory on that path is named too, so running models/__init__.py by its path reaches models. A load whose name or path holds any part the scan cannot read (a literal prefix beside sys.argv included), an `__import__` from-list it cannot read, a loader named other than as the callee of a call (assigned to a name or passed as a value), a loader fetched by getattr from importlib or runpy by a loader's name or a name the scan cannot read, and an exec or eval of text it cannot read each count as reaching unless _DYNAMIC_LOADS names the file with the reason; an `import_module as load` alias is followed to its call, and a row whose file no longer has such a load fails. Elsewhere the agent function is replaced by a recorder, so no model is built and nothing is written.
 """
 
 import ast
@@ -92,7 +92,7 @@ def test_a_cap_of_zero_refuses_an_execute_run_before_the_agent_runs(
 @pytest.mark.parametrize("name", sorted(_CLIS))
 def test_a_dry_run_is_never_refused_and_names_no_model(name, monkeypatch, capsys):
     module, argv, _flag, calls = _wire(monkeypatch, name, 0)
-    assert module.main(argv) is ExitCode.SUCCESS
+    assert module.main(argv) is ExitCode.OK
     assert len(calls) == 1 and not calls[0].get("execute")
     assert "registry default" not in capsys.readouterr().err
 
@@ -102,7 +102,7 @@ def test_an_approved_run_without_model_says_which_model_and_why(
     name, monkeypatch, capsys
 ):
     module, argv, _flag, calls = _wire(monkeypatch, name, 8)
-    assert module.main(argv + ["--execute"]) is ExitCode.SUCCESS
+    assert module.main(argv + ["--execute"]) is ExitCode.OK
     assert len(calls) == 1 and calls[0]["execute"] is True
     err = capsys.readouterr().err
     assert repr(DEFAULT_MODEL) in err and "registry default" in err
@@ -111,7 +111,7 @@ def test_an_approved_run_without_model_says_which_model_and_why(
 @pytest.mark.parametrize("name", sorted(_CLIS))
 def test_a_named_model_is_not_announced(name, monkeypatch, capsys):
     module, argv, _flag, calls = _wire(monkeypatch, name, 8)
-    assert module.main(argv + ["--execute", "--model", "fake"]) is ExitCode.SUCCESS
+    assert module.main(argv + ["--execute", "--model", "fake"]) is ExitCode.OK
     assert calls[0]["model"] == "fake"
     assert "registry default" not in capsys.readouterr().err
 
@@ -123,14 +123,14 @@ def test_a_bound_over_the_cap_is_refused_and_the_bound_is_what_runs(
     module, argv, flag, calls = _wire(monkeypatch, name, 3)
     assert module.main(argv + ["--execute", flag, "4"]) is ExitCode.USAGE
     assert calls == [] and flag in capsys.readouterr().err
-    assert module.main(argv + ["--execute", flag, "3"]) is ExitCode.SUCCESS
+    assert module.main(argv + ["--execute", flag, "3"]) is ExitCode.OK
     bound = {"--max-chunks": "max_chunks", "--max-nodes": "max_nodes"}[flag]
     assert calls[0][bound] == 3 and calls[0]["max_model_calls"] == 3
 
 
 def test_triage_is_approved_its_one_call(monkeypatch):
     module, argv, _flag, calls = _wire(monkeypatch, "on_stop_triage", 8)
-    assert module.main(argv + ["--execute"]) is ExitCode.SUCCESS
+    assert module.main(argv + ["--execute"]) is ExitCode.OK
     assert calls[0]["max_model_calls"] == 1
 
 
@@ -150,7 +150,7 @@ def test_a_run_stopped_at_its_count_is_a_failure_naming_the_count(
     name, monkeypatch, capsys
 ):
     module, argv = _raising(monkeypatch, name, CallCapReached(3, 3))
-    assert module.main(argv + ["--execute"]) is ExitCode.FAILURE
+    assert module.main(argv + ["--execute"]) is ExitCode.FAILED
     err = capsys.readouterr().err
     assert "approved 3 model call(s)" in err and "agents.max_model_calls" in err
 
@@ -162,6 +162,19 @@ def test_a_saved_run_the_approval_does_not_cover_is_refused(name, monkeypatch, c
     assert module.main(argv + ["--execute"]) is ExitCode.USAGE
     err = capsys.readouterr().err
     assert "the saved run differs" in err and "remove s.json" in err
+
+
+@pytest.mark.parametrize("name", sorted(n for n in _CLIS if _CLIS[n][3]))
+def test_a_saved_run_of_another_request_is_refused(name, monkeypatch, capsys):
+    import runtimes
+
+    refusal = runtimes.ResumeRefused(
+        "the saved run was made for another request", "s.json", "remove s.json"
+    )
+    module, argv = _raising(monkeypatch, name, refusal)
+    assert module.main(argv + ["--execute"]) is ExitCode.USAGE
+    err = capsys.readouterr().err
+    assert "another request" in err and "remove s.json" in err
 
 
 @pytest.mark.parametrize("name", sorted(n for n in _CLIS if _CLIS[n][3]))
@@ -238,7 +251,7 @@ def test_a_tool_child_ended_at_its_limit_is_a_failure_naming_the_key(
     name, execute, end, monkeypatch, capsys
 ):
     module, argv = _raising(monkeypatch, name, _TOOL_ENDS[end])
-    assert module.main(argv + (["--execute"] if execute else [])) is ExitCode.FAILURE
+    assert module.main(argv + (["--execute"] if execute else [])) is ExitCode.FAILED
     err = capsys.readouterr().err
     assert str(_TOOL_ENDS[end]) in err and name in err, err
     assert "Traceback" not in err
@@ -364,9 +377,18 @@ _DYNAMIC = "<a load the scan cannot name>"
 # Each file whose unresolvable load is known not to reach an agent package,
 # and why; a row whose file has no such load fails, so it excuses nothing.
 _DYNAMIC_LOADS = {
+    "scripts/optional_import.py": (
+        "probes the top-level name with importlib.util.find_spec and each "
+        "child with PathFinder.find_spec over package search locations; "
+        "these two probes execute no package code"
+    ),
     "scripts/check_structure.py": (
         "loads the project's own checks from config/project.json "
         "structure.project_checks, a directory outside scripts/, mcp/ and api/"
+    ),
+    "scripts/import_paths.py": (
+        "load_module runs the file its caller names, and the scan reads each "
+        "caller's argument, because load_module is a loader in _BY_FILE"
     ),
     "scripts/run_app.py": (
         "runs config/project.json layers.app.module, the app under app/, "
@@ -382,14 +404,28 @@ _BY_FILE = {
     "spec_from_file_location": (1, "location"),
     "run_path": (0, "path_name"),
     "SourceFileLoader": (1, "path"),
+    "load_module": (0, "path"),  # scripts/import_paths.py
 }
 _LOADERS = (*_BY_NAME, *_BY_FILE)
 _RUNS_TEXT = ("exec", "eval")
 # The modules the loaders live in: a getattr on one of them may fetch a loader.
-_LOADER_MODULES = ("importlib", "importlib.util", "importlib.machinery", "runpy")
+_LOADER_MODULES = (
+    "importlib",
+    "importlib.util",
+    "importlib.machinery",
+    "runpy",
+    "import_paths",
+    "scripts.import_paths",
+)
 # The only names a file path's anchor may use, so the anchor is the doer's own
 # file and the literal parts after it say where the loaded module is.
-_ANCHOR_NAMES = {"__file__", "os", "path", "Path", "pathlib"}
+_ANCHOR_NAMES = {"__file__", "os", "path", "Path", "pathlib", "str"}
+
+
+def _without(assigned, name):
+    """*assigned* less *name*, so a name bound to itself ends the walk while a
+    second reading of the same path still finds every other name."""
+    return {key: value for key, value in assigned.items() if key != name}
 
 
 def _literal(node, assigned):
@@ -400,7 +436,7 @@ def _literal(node, assigned):
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value
     if isinstance(node, ast.Name) and node.id in assigned:
-        return _literal(assigned.pop(node.id), assigned)
+        return _literal(assigned[node.id], _without(assigned, node.id))
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
         left = _literal(node.left, assigned)
         right = _literal(node.right, assigned)
@@ -413,18 +449,32 @@ def _literal(node, assigned):
 
 def _anchored(node, assigned):
     """Whether *node* is a directory derived from the doer's own `__file__`
-    and nothing else, so a path built on it is known up to its literal tail."""
-    if isinstance(node, ast.Name) and node.id in assigned:
-        return _anchored(assigned.pop(node.id), assigned)
-    ids = {part.id for part in ast.walk(node) if isinstance(part, ast.Name)}
-    return "__file__" in ids and ids <= _ANCHOR_NAMES
+    and nothing else, so a path built on it is known up to its literal tail. A
+    literal inside it, other than a step up, is a component the caller of this
+    function would lose, so it refuses the node."""
+    texts = {
+        part.value
+        for part in ast.walk(node)
+        if isinstance(part, ast.Constant) and isinstance(part.value, str)
+    }
+    if texts - {".", ".."}:
+        return False
+    names = {part.id for part in ast.walk(node) if isinstance(part, ast.Name)}
+    own = names - set(assigned)
+    return (
+        ("__file__" in own or bool(names - own))
+        and own <= _ANCHOR_NAMES
+        and all(
+            _anchored(assigned[name], _without(assigned, name)) for name in names - own
+        )
+    )
 
 
 def _path_parts(node, assigned):
     """The literal path components *node* names, or None when the path holds
     a part the scan cannot read; an anchor on `__file__` may open the path."""
     if isinstance(node, ast.Name) and node.id in assigned:
-        return _path_parts(assigned.pop(node.id), assigned)
+        return _path_parts(assigned[node.id], _without(assigned, node.id))
     text = _literal(node, assigned)
     if text is not None:
         return [text]
@@ -435,6 +485,20 @@ def _path_parts(node, assigned):
             return None
         tail = [_literal(arg, assigned) for arg in rest]
         return None if None in tail else (head or []) + tail
+    if isinstance(node, ast.Call) and _called(node) == "str" and len(node.args) == 1:
+        return _path_parts(node.args[0], assigned)
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "with_name"
+        and len(node.args) == 1
+    ):
+        # The name it replaces stays in the list, so nothing on the path is lost.
+        name = _literal(node.args[0], assigned)
+        head = _path_parts(node.func.value, assigned)
+        if name is None or (head is None and not _anchored(node.func.value, assigned)):
+            return None
+        return (head or []) + [name]
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
         right = _literal(node.right, assigned)
         head = _path_parts(node.left, assigned)
@@ -456,6 +520,9 @@ def _called(node, aliases=None):
     func = node.func
     if isinstance(func, ast.Attribute):
         return func.attr
+    # runpy.run_path returns a module's names in a dict: _imports["load_module"](...)
+    if isinstance(func, ast.Subscript) and isinstance(func.slice, ast.Constant):
+        return func.slice.value
     if not isinstance(func, ast.Name):
         return None
     return (aliases or {}).get(func.id, func.id)
@@ -519,7 +586,7 @@ def _loader_aliases(tree):
         if isinstance(node, ast.ImportFrom) and node.level == 0:
             for alias in node.names:
                 full = "%s.%s" % (node.module, alias.name)
-                if node.module in _LOADER_MODULES and alias.name in _LOADERS:
+                if alias.name in _LOADERS:  # from any module: one may re-export it
                     aliases[alias.asname or alias.name] = alias.name
                 elif full in _LOADER_MODULES:
                     modules.add(alias.asname or alias.name)
@@ -536,11 +603,61 @@ def _names_a_loader(node, aliases):
     return isinstance(node, ast.Name) and (node.id in aliases or node.id in _LOADERS)
 
 
+def _unread_namespaces(tree, aliases):
+    """A _DYNAMIC for each use of the dict a runpy call returns that is not a
+    read of one key spelled as a literal: the key may be a loader's name. A
+    loader's name read by a literal key and not called at once is one too."""
+    parents = {
+        id(child): node
+        for node in ast.walk(tree)
+        for child in ast.iter_child_nodes(node)
+    }
+    runs = {
+        id(node)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and _called(node, aliases) in ("run_path", "run_module")
+    }
+    held = {
+        target.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign) and id(node.value) in runs
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+    for node in ast.walk(tree):
+        parent = parents.get(id(node))
+        if id(node) in runs:
+            if isinstance(parent, ast.Expr) or (
+                isinstance(parent, ast.Assign)
+                and all(isinstance(target, ast.Name) for target in parent.targets)
+            ):
+                continue
+        elif not (
+            isinstance(node, ast.Name)
+            and node.id in held
+            and isinstance(node.ctx, ast.Load)
+        ):
+            continue
+        key = parent.slice if isinstance(parent, ast.Subscript) else None
+        if not isinstance(key, ast.Constant) or parent.value is not node:
+            yield _DYNAMIC
+            continue
+        user = parents.get(id(parent))
+        called = isinstance(user, ast.Call) and user.func is parent
+        if key.value in _LOADERS and not called:
+            yield _DYNAMIC
+
+
 def _escaped_loaders(tree, aliases, modules):
     """A _DYNAMIC for each loader the scan cannot follow to its call: one
-    named other than as the callee of a call (assigned, passed as a value), and
+    imported under another name (a module may import that name from here, where
+    nothing says it is a loader), one named other than as the callee of a call
+    (assigned, passed as a value), and
     one fetched by getattr from a loader's module by a loader's name or by a
     name the scan cannot read."""
+    if any(name != loader for name, loader in aliases.items()):
+        yield _DYNAMIC
     callees = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
     for node in ast.walk(tree):
         if id(node) in callees or not isinstance(getattr(node, "ctx", None), ast.Load):
@@ -580,6 +697,7 @@ def _imported_names(path):
     }
     aliases, modules = _loader_aliases(tree)
     yield from _escaped_loaders(tree, aliases, modules)
+    yield from _unread_namespaces(tree, aliases)
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
@@ -633,9 +751,84 @@ def _imports_an_agent_package(path, reaching, root=None):
 # Each shape a doer can reach models through, as the files that build it: the
 # doer is the last file, and the scan must count it as reaching.
 _REACH_SHAPES = {
+    "a loader another module exports under a new name": {
+        "scripts/bridge.py": "from scripts.import_paths import load_module as load\n",
+        "scripts/probe_helper.py": "import models\n",
+        "scripts/probe_doer.py": (
+            "from pathlib import Path\nfrom scripts.bridge import load\n"
+            "load(str(Path(__file__).with_name('probe_helper.py')), 'x')\n"
+        ),
+    },
     "a sibling under scripts/jobs/": {
         "scripts/jobs/probe_helper.py": "import models\n",
         "scripts/jobs/probe_doer.py": "import probe_helper\n",
+    },
+    "a file loaded by a helper fetched from the run module's names": {
+        "scripts/probe_helper.py": "import models\n",
+        "scripts/probe_doer.py": (
+            "import runpy\nfrom pathlib import Path\n"
+            "_names = runpy.run_path(str(Path(__file__).with_name('quiet.py')))\n"
+            "_names['load_module'](str(Path(__file__).with_name('probe_helper.py')))\n"
+        ),
+    },
+    "the shared file loader under another name": {
+        "models/probe.py": "import models\n",
+        "scripts/probe_doer.py": (
+            "from scripts.import_paths import load_module as load\n"
+            "load('models/probe.py', '_probe')\n"
+        ),
+    },
+    "a package directory inside a resolved path": {
+        "models/probe.py": "import models\n",
+        "scripts/probe_doer.py": (
+            "import runpy\n"
+            "from pathlib import Path\n"
+            "ROOT = Path(__file__).resolve().parents[1]\n"
+            "runpy.run_path(str((ROOT / 'models').resolve() / 'probe.py'))\n"
+        ),
+    },
+    "a loader read from a run module by a variable key": {
+        "models/probe.py": "import models\n",
+        "scripts/probe_doer.py": (
+            "import runpy\n"
+            "ns = runpy.run_path('scripts/import_paths.py')\n"
+            "key = 'load_module'\n"
+            "ns[key]('models/probe.py', '_probe')\n"
+        ),
+    },
+    "a loader read from a module run by name": {
+        "models/probe.py": "import models\n",
+        "scripts/probe_doer.py": (
+            "import runpy\n"
+            "ns = runpy.run_module('scripts.import_paths')\n"
+            "key = 'load_module'\n"
+            "ns[key]('models/probe.py', '_probe')\n"
+        ),
+    },
+    "the shared file loader re-exported and renamed": {
+        "models/probe.py": "import models\n",
+        "scripts/probe_loads.py": "from scripts.import_paths import load_module\n",
+        "scripts/probe_doer.py": (
+            "from scripts.probe_loads import load_module as load\n"
+            "load('models/probe.py', '_probe')\n"
+        ),
+    },
+    "a loader kept from a run module and called later": {
+        "models/probe.py": "import models\n",
+        "scripts/probe_doer.py": (
+            "import runpy\n"
+            "ns = runpy.run_path('scripts/import_paths.py')\n"
+            "load = ns['load_module']\n"
+            "load('models/probe.py', '_probe')\n"
+        ),
+    },
+    "a loader fetched with get from a run module": {
+        "models/probe.py": "import models\n",
+        "scripts/probe_doer.py": (
+            "import runpy\n"
+            "ns = runpy.run_path('scripts/import_paths.py')\n"
+            "ns.get('load_module')('models/probe.py', '_probe')\n"
+        ),
     },
     "a helper's helper": {
         "scripts/probe_low.py": "from models import get_model\n",
@@ -765,6 +958,12 @@ def test_a_doer_reaching_models_through_any_import_chain_is_seen(tmp_path, shape
 # whole in literals, so the scan names the helper instead of counting the load
 # as one it cannot read.
 _QUIET_SHAPES = {
+    "a file loaded by a helper fetched from the run module's names": (
+        "import runpy\nfrom pathlib import Path\n"
+        "_ROOT = str(Path(__file__).resolve().parents[1])\n"
+        "_names = runpy.run_path(str(Path(_ROOT) / 'scripts' / 'probe_helper.py'))\n"
+        "_names['load_module'](str(Path(__file__).with_name('probe_helper.py')), 'x')\n"
+    ),
     "a plain import": "import probe_helper\n",
     "a name joined from two literals": (
         "import importlib\nimportlib.import_module('scripts.' + 'probe_helper')\n"
@@ -789,6 +988,12 @@ def test_a_doer_reaching_no_agent_package_is_not_seen(tmp_path, shape):
     assert not _imports_an_agent_package(
         doer, _agent_reaching_names(tmp_path), tmp_path
     )
+
+
+def test_optional_dependency_probes_do_not_count_as_agent_loads():
+    path = _ROOT / "scripts/optional_import.py"
+    assert list(_imported_names(path)).count(_DYNAMIC) == 2
+    assert _DYNAMIC not in _names(path, _ROOT)
 
 
 def test_every_entry_point_that_builds_a_model_or_runtime_is_held():

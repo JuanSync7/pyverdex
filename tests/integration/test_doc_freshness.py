@@ -8,6 +8,7 @@ summary: The freshness rule of scripts/jobs/review_docs.py as a gate: `updated:`
 import datetime
 import json
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -21,11 +22,87 @@ sys.path.insert(0, str(_ROOT / "tests"))
 
 import child_env  # noqa: E402
 import exit_codes  # noqa: E402
+import expiring_tier  # noqa: E402
+import expiring_tier_data  # noqa: E402
 import review_docs  # noqa: E402
 
 import hermetic_git  # noqa: E402
 
 pytestmark = pytest.mark.integration
+
+
+def test_requirement_coverage_has_no_hand_register():
+    findings = []
+    if (_ROOT / "test-docs" / "coverage" / "register.md").exists():
+        findings.append(
+            "test-docs/coverage/register.md:1: hand coverage register duplicates generated coverage"
+            " — remove it; make trace derives .evidence/traceability/matrix.json"
+        )
+    red = expiring_tier.apply("hand-coverage-register", findings, str(_ROOT))
+    assert not red, "\n".join(red)
+
+
+def test_a_restored_hand_register_fails_the_gate(tmp_path, monkeypatch):
+    register = tmp_path / "test-docs" / "coverage" / "register.md"
+    register.parent.mkdir(parents=True)
+    register.write_text("Hand coverage\n", encoding="utf-8")
+    matrix = tmp_path / ".evidence" / "traceability" / "matrix.json"
+    matrix.parent.mkdir(parents=True)
+    matrix.write_text("{}\n", encoding="utf-8")
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "project.json").write_text(
+        json.dumps(
+            {
+                "expiring_tier": {
+                    "expires": "2027-01-31",
+                    "baseline": "config/baseline.json",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    with pytest.raises(AssertionError, match="make trace"):
+        test_requirement_coverage_has_no_hand_register()
+
+
+def test_a_recorded_hand_register_warns_until_expiry(tmp_path, monkeypatch):
+    register = tmp_path / "test-docs" / "coverage" / "register.md"
+    register.parent.mkdir(parents=True)
+    register.write_text("Project edits\n", encoding="utf-8")
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "project.json").write_text(
+        json.dumps(
+            {
+                "expiring_tier": {
+                    "expires": "2027-01-31",
+                    "baseline": "config/baseline.json",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    check = "hand-coverage-register"
+    identity = (
+        "test-docs/coverage/register.md: hand coverage register duplicates generated coverage"
+        " — remove it; make trace derives .evidence/traceability/matrix.json"
+    )
+    checks = {name: [] for name in expiring_tier_data.CHECKS}
+    checks[check] = [identity]
+    (tmp_path / "config" / "baseline.json").write_text(
+        json.dumps({"checks": checks, "commit": "v0.1.0"}), encoding="utf-8"
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    monkeypatch.setattr(
+        expiring_tier, "run_today", lambda root: datetime.date(2027, 1, 30)
+    )
+    with pytest.warns(expiring_tier.ExpiringTierWarning, match="make trace"):
+        test_requirement_coverage_has_no_hand_register()
+    monkeypatch.setattr(
+        expiring_tier, "run_today", lambda root: datetime.date(2027, 1, 31)
+    )
+    with pytest.raises(AssertionError, match="ended on 2027-01-31"):
+        test_requirement_coverage_has_no_hand_register()
 
 
 def test_every_governed_document_is_fresh():
@@ -104,6 +181,75 @@ def _judge(repo, env, **extra):
     )
 
 
+def test_freshness_gate_skips_a_directory_with_no_repository(tmp_path, monkeypatch):
+    for key, value in hermetic_git.git_env(tmp_path).items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    with pytest.raises(pytest.skip.Exception, match="no git repository"):
+        test_every_governed_document_is_fresh()
+
+
+def test_strict_freshness_quotes_a_corrupt_heads_git_status(tmp_path):
+    repo, env = _touched_yesterday(tmp_path, datetime.date.today())
+    (repo / ".git" / "HEAD").write_bytes(b"not a git head\n")
+    env["GIT_CEILING_DIRECTORIES"] = str(repo.parent)
+    judged = _judge(repo, env)
+    assert judged.returncode == exit_codes.ExitCode.USAGE, judged.stderr
+    assert "git exited 128" in judged.stderr
+    assert "freshness unverified" not in judged.stdout
+
+
+def test_freshness_disables_filter_drivers_and_keeps_the_index(tmp_path, monkeypatch):
+    repo, env = _touched_yesterday(tmp_path, datetime.date.today())
+    doc = repo / "docs" / "note.md"
+    # A size change lets status skip hashing; an old, same-size edit must hash.
+    doc.write_text((_DOC % "2020-01-01").replace("# t", "# x"), encoding="utf-8")
+    os.utime(doc, (1_600_000_000, 1_600_000_000))
+    baseline_marker = tmp_path / "unprotected-filter-ran"
+    marker = tmp_path / "filter-ran"
+    command = "printf ran > %s; cat" % shlex.quote(str(marker))
+    _git(
+        repo,
+        env,
+        "config",
+        "filter.probe.clean",
+        "printf ran > %s; cat" % shlex.quote(str(baseline_marker)),
+    )
+    _git(repo, env, "config", "filter.probe.smudge", command)
+    _git(repo, env, "config", "filter.probe.required", "true")
+    (repo / ".git" / "info" / "attributes").write_text(
+        "docs/*.md filter=probe\n", encoding="utf-8"
+    )
+    _git(repo, env, "--no-optional-locks", "status", "--porcelain=v1", "-z")
+    assert baseline_marker.read_bytes() == b"ran", (
+        "the unprotected status must run the filter"
+    )
+    _git(repo, env, "config", "filter.probe.clean", command)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    index = repo / ".git" / "index"
+    before = index.read_bytes(), index.stat().st_mtime_ns
+    calls = []
+    run = subprocess.run
+
+    def recorded(argv, **kwargs):
+        calls.append(argv)
+        result = run(argv, **kwargs)
+        assert not (repo / ".git" / "index.lock").exists()
+        return result
+
+    monkeypatch.setattr(subprocess, "run", recorded)
+    assert review_docs.collect(str(repo))
+    assert not marker.exists()
+    assert (index.read_bytes(), index.stat().st_mtime_ns) == before
+    for argv in calls:
+        if "status" in argv or "log" in argv:
+            assert "--no-optional-locks" in argv
+            for option in ("clean=", "smudge=", "process=", "required=false"):
+                assert "filter.probe." + option in argv
+
+
 @pytest.mark.parametrize("stamp", ["2026-09-02", "2026-09-01"])
 def test_a_cherry_picked_document_is_judged_by_when_its_text_was_written(
     tmp_path, stamp
@@ -146,12 +292,12 @@ def test_a_cherry_picked_document_is_judged_by_when_its_text_was_written(
     env = child_env.build_child_env(extra=hermetic_git.git_env_vars(work))
     judged = _judge(repo, env)
     if stamp == written:
-        assert judged.returncode == exit_codes.ExitCode.SUCCESS, (
+        assert judged.returncode == exit_codes.ExitCode.OK, (
             judged.stdout + judged.stderr
         )
         assert " 0 stale" in judged.stdout, judged.stdout
     else:
-        assert judged.returncode == exit_codes.ExitCode.FAILURE, (
+        assert judged.returncode == exit_codes.ExitCode.FAILED, (
             judged.stdout + judged.stderr
         )
         assert "STALE docs/note.md" in judged.stdout, judged.stdout
@@ -192,15 +338,15 @@ def test_a_doc_stamped_on_the_run_date_stays_fresh_after_the_clock_passes_midnig
         if datetime.date.today() - _DAY == began:
             break
     codes = {key: (run.returncode, run.stderr) for key, run in runs.items()}
-    assert runs["run-date"].returncode == exit_codes.ExitCode.SUCCESS, codes
+    assert runs["run-date"].returncode == exit_codes.ExitCode.OK, codes
     assert " 0 stale" in runs["run-date"].stdout, runs["run-date"].stdout
-    assert runs["clock"].returncode == exit_codes.ExitCode.FAILURE, codes
+    assert runs["clock"].returncode == exit_codes.ExitCode.FAILED, codes
     assert "STALE docs/note.md" in runs["clock"].stdout, runs["clock"].stdout
     for refused in ("too-old", "tomorrow", "not-a-date"):
         assert runs[refused].returncode == exit_codes.ExitCode.USAGE, (refused, codes)
         assert name in runs[refused].stderr, (refused, codes)
         assert "STALE" not in runs[refused].stdout, refused
-    assert runs["pinned"].returncode == exit_codes.ExitCode.FAILURE, codes
+    assert runs["pinned"].returncode == exit_codes.ExitCode.FAILED, codes
 
 
 def test_a_tree_the_suite_commits_inside_a_run_begun_yesterday_stays_fresh(
@@ -240,7 +386,5 @@ def test_a_tree_the_suite_commits_inside_a_run_begun_yesterday_stays_fresh(
             break
     assert env.get(name) == began.isoformat(), "the judge did not get the run date"
     assert committed == began.isoformat(), (committed, began)
-    assert judged.returncode == exit_codes.ExitCode.SUCCESS, (
-        judged.stdout + judged.stderr
-    )
+    assert judged.returncode == exit_codes.ExitCode.OK, judged.stdout + judged.stderr
     assert " 0 stale" in judged.stdout, judged.stdout

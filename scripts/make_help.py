@@ -3,7 +3,7 @@
 title: make help — targets grouped and labelled by effect
 kind: script
 layer: n/a
-summary: Renders `make help`. Reads the help recipe's `grep -H` lines (`file:target: ## [label] text`) on stdin and the makefiles on the command line, groups targets by `##@` area header (by makefile when there is none), and shows each target's effect label with a legend. `--effect <word>` keeps the targets whose label holds that word, `--area <name>` one area; a value outside the vocabulary, or an area filter with no area headers, exits 2 naming the valid values rather than listing nothing. An unlabelled target shows `[?]`, never vanishes. Stdlib, 3.6-safe; the label grammar and its meanings are check_structure's.
+summary: Renders `make help`. Reads the help recipe's `grep -H` lines (`file:target: ## [label] text`) on stdin and the makefiles on the command line, groups targets by `##@` area header (by makefile when there is none), and shows each target's effect label with a legend. `--effect <word>` keeps the targets whose label holds that word, `--area <name>` one area; a value outside the vocabulary, or an area filter with no area headers, exits 2 naming the valid values rather than listing nothing. The `STANDARD` targets (setup, doctor, check, test, verify, run) lead the list in a group of their own, under every filter that keeps them. An unlabelled target shows `[?]`, never vanishes. Stdlib, 3.6-safe; the label grammar and its meanings are check_structure's.
 """
 
 import argparse
@@ -19,6 +19,10 @@ from exit_codes import ExitCode, finish, report
 _GREP_LINE = re.compile(r"^([^:]+):([A-Za-z0-9_.-]+):.*?##\s(.*)$")
 _ROW = "  %-22s %-12s %s"
 _UNLABELLED = "?"
+# The targets a newcomer needs, in the order they are run, listed first under
+# every filter that keeps them. A name the project has no target for is left out.
+STANDARD = ("setup", "doctor", "check", "test", "verify", "run")
+_STANDARD_GROUP = {"area": "standard targets", "about": "start here"}
 
 
 def _area_of(headers):
@@ -79,6 +83,21 @@ def group(grep_lines, headers, area, effect):
     return [groups[name] for name in order]
 
 
+def lead(groups):
+    """*groups* with the STANDARD targets moved, each row once, into a first
+    group of their own; a group they leave empty is dropped."""
+    rows = {row["target"]: row for g in groups for row in g["targets"]}
+    first = [rows[name] for name in STANDARD if name in rows]
+    if not first:
+        return groups
+    out = [dict(_STANDARD_GROUP, targets=first)]
+    for g in groups:
+        rest = [row for row in g["targets"] if row["target"] not in STANDARD]
+        if rest:
+            out.append(dict(g, targets=rest))
+    return out
+
+
 def render(groups):
     """The help text: one block per group, each row `target [label] text`,
     then the legend."""
@@ -132,8 +151,8 @@ def main(argv=None):
             str(exc),
             "name an area or an effect `make help` lists, or restore the makefile",
         )
-    sys.stdout.write(render(groups))
-    return ExitCode.SUCCESS
+    sys.stdout.write(render(lead(groups)))
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ import datetime
 import json
 import re
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -102,6 +103,154 @@ def test_a_refusal_never_quotes_a_long_value():
 # --- the driver and the reader ------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    "reader", [run_date.today, run_date.for_run, run_date.git_dates]
+)
+@pytest.mark.parametrize(
+    "source",
+    [
+        "process",
+        "absent",
+        "invalid",
+        "undeclared",
+        "mapping",
+        "empty-mapping",
+        "empty-process",
+        "checkout",
+        "loader-invalid",
+    ],
+)
+def test_optional_mapping_uses_the_loader_and_explicit_mapping_wins(
+    reader, source, monkeypatch, tmp_path
+):
+    policy = run_date.load(str(_ROOT))
+    yesterday = _CLOCK - _DAY
+    reads = []
+
+    def clock():
+        reads.append(1)
+        return _moment(_CLOCK, 9, 0, 0) if reader is run_date.git_dates else _CLOCK
+
+    monkeypatch.setenv(policy.env, yesterday.isoformat())
+    kwargs = {"policy": policy, "clock": clock}
+    expected = yesterday
+    if source == "checkout":
+        (tmp_path / "config").mkdir()
+        (tmp_path / "config/project.json").write_text(json.dumps(_manifest(_block())))
+        policy = run_date.load(str(tmp_path))
+        kwargs.update(policy=policy, root=str(tmp_path))
+        monkeypatch.setenv(policy.env, yesterday.isoformat())
+    elif source == "loader-invalid":
+        (tmp_path / "config").mkdir()
+        (tmp_path / "config/project.json").write_text(
+            json.dumps(_manifest(_block(env=5)))
+        )
+        kwargs.update(policy=_policy(), root=str(tmp_path))
+        with pytest.raises(config_loader.WrongValue) as expected_error:
+            config_loader.env(_NAME, root=str(tmp_path))
+        with pytest.raises(run_date.RunDateConfigError) as caught:
+            reader(**kwargs)
+        assert str(caught.value) == "; ".join(expected_error.value.lines)
+        return
+    elif source == "absent":
+        monkeypatch.delenv(policy.env)
+        expected = _CLOCK
+    elif source == "empty-process":
+        monkeypatch.setenv(policy.env, "")
+        with pytest.raises(run_date.RunDateError) as process_error:
+            reader(**kwargs)
+        with pytest.raises(run_date.RunDateError) as mapping_error:
+            reader(environ={policy.env: ""}, **kwargs)
+        assert str(process_error.value) == str(mapping_error.value)
+        assert "not a calendar date written YYYY-MM-DD" in str(process_error.value)
+        return
+    elif source == "invalid":
+        monkeypatch.setenv(policy.env, "not-a-date")
+        with pytest.raises(run_date.RunDateError, match="not a calendar date"):
+            reader(**kwargs)
+        return
+    elif source == "undeclared":
+        kwargs["policy"] = _policy()
+        with pytest.raises(run_date.RunDateConfigError) as caught:
+            reader(**kwargs)
+        assert str(caught.value) == (
+            "%s is not a variable a scripts/config_loader.py KEYS row or "
+            "config/project.json declares; declare it before reading it" % _NAME
+        )
+        return
+    elif source == "mapping":
+        monkeypatch.setenv(policy.env, "not-a-date")
+        kwargs["environ"] = {policy.env: _CLOCK.isoformat()}
+        expected = _CLOCK
+    elif source == "empty-mapping":
+        kwargs["environ"] = {}
+        expected = _CLOCK
+    result = reader(**kwargs)
+    if reader is run_date.today:
+        assert result == expected
+    elif reader is run_date.for_run:
+        assert result == (policy.env, expected.isoformat())
+    elif source in ("absent", "empty-mapping"):
+        assert result == {}
+    else:
+        stamp = expected.isoformat() + (
+            " 09:00:00" if expected == _CLOCK else " 23:59:59"
+        )
+        _dated(result, stamp)
+    assert len(reads) == (0 if result == {} else 1)
+
+
+@pytest.mark.parametrize(
+    "reader", [run_date.today, run_date.for_run, run_date.git_dates]
+)
+@pytest.mark.parametrize(
+    "key, block",
+    [
+        ("models.credential_env", {"models": {"credential_env": 5}}),
+        ("e2e.mcp_env", {"e2e": {"mcp_env": 5}}),
+    ],
+)
+def test_environment_loader_remedy_points_at_the_diagnostic(
+    reader, key, block, tmp_path
+):
+    manifest = _manifest(_block())
+    manifest.update(block)
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+
+    def clock():
+        return _moment(_CLOCK, 9, 0, 0) if reader is run_date.git_dates else _CLOCK
+
+    with pytest.raises(run_date.RunDateConfigError) as caught:
+        reader(policy=_policy(), clock=clock, root=str(tmp_path))
+    assert key in str(caught.value)
+    assert "where the message points" in caught.value.remedy
+    assert "evidence.run_date" not in caught.value.remedy
+
+
+@pytest.mark.parametrize("reader", [run_date.policy, run_date.load])
+@pytest.mark.parametrize("key", ["evidence", "child_env"])
+def test_policy_loader_remedy_points_at_the_diagnostic(reader, key, tmp_path):
+    manifest = _manifest(_block())
+    manifest[key] = 5
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    with pytest.raises(run_date.RunDateConfigError) as caught:
+        reader(manifest if reader is run_date.policy else str(tmp_path))
+    assert key in str(caught.value)
+    assert "where the message points" in caught.value.remedy
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"policy": None}])
+def test_driver_without_a_policy_refuses_with_a_named_error(kwargs):
+    with pytest.raises(run_date.RunDateConfigError, match="evidence.run_date"):
+        run_date.for_run(**kwargs)
+
+
 def test_the_driver_and_the_reader_agree_on_the_date():
     policy = _policy()
     yesterday = _CLOCK - _DAY
@@ -182,6 +331,39 @@ def test_a_commit_made_on_the_run_date_is_dated_now():
     now = _moment(_CLOCK, 14, 0, 5, 123456)
     dates = run_date.git_dates({_NAME: _CLOCK.isoformat()}, _policy(), lambda: now)
     _dated(dates, "2031-03-01 14:00:05")
+
+
+@pytest.mark.skipif(
+    not hasattr(time, "tzset"), reason="requires a local timezone override"
+)
+@pytest.mark.parametrize(
+    "now, moment_offset, clock_offset",
+    [
+        (datetime.datetime(2025, 3, 30, 4), "+0100", "+0200"),
+        (datetime.datetime(2025, 10, 26, 4), "+0200", "+0100"),
+    ],
+    ids=["daylight-saving-start", "daylight-saving-end"],
+)
+def test_a_commit_uses_the_run_dates_offset_across_dst(
+    monkeypatch, now, moment_offset, clock_offset
+):
+    yesterday = now.date() - _DAY
+    try:
+        with monkeypatch.context() as local:
+            # POSIX rules make both transitions independent of installed tzdata.
+            local.setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3")
+            time.tzset()
+            assert (
+                time.strftime("%z", time.localtime(time.mktime(now.timetuple())))
+                == clock_offset
+            )
+            dates = run_date.git_dates(
+                {_NAME: yesterday.isoformat()}, _policy(), lambda: now
+            )
+            expected = yesterday.isoformat() + " 23:59:59 " + moment_offset
+            assert dates == dict.fromkeys(_GIT_DATES, expected)
+    finally:
+        time.tzset()
 
 
 def test_outside_a_run_a_commit_keeps_git_s_own_clock():

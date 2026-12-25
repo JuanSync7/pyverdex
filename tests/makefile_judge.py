@@ -120,6 +120,9 @@ _SHELL_STARTUP_VARIABLES = ("BASH_ENV", "ENV")
 _MAKE_CONTROL_VARIABLES = frozenset(
     {"MAKE", "MAKEFILES", "MAKEFLAGS", "GNUMAKEFLAGS", "SHELL"}
 )
+# Unexported recursive assignments are inert until a reached recipe references
+# them. `override` changes precedence, so follow its body through aliases too.
+_LAZY_ASSIGNMENT = re.compile(r"^(?:override[ \t]+)?([\w.-]+)[ \t]*\??=[ \t]*(.*)$")
 
 
 def _require(condition: object, cause: str, source: object, fix: str) -> None:
@@ -193,7 +196,7 @@ def guard_makefile(text: str, source: str | Path) -> None:
             continue
         where = f"{source}:{number}: {line}"
         _guard_expansions(line, where, macros)
-        lazy = re.match(r"^([\w.-]+)[ \t]*\??=", line)
+        lazy = _LAZY_ASSIGNMENT.fullmatch(line)
         _guard_pytest_environment(
             line, where, check_references=not lazy, check_startup=not lazy
         )
@@ -421,7 +424,7 @@ def _guard_recipe_references(root: Path, rule: cs.MakeRule) -> None:
         elif macro:
             deferred.setdefault(macro, []).append(line)
         else:
-            data = re.match(r"^([\w.-]+)[ \t]*\??=[ \t]*(.*)$", line)
+            data = _LAZY_ASSIGNMENT.fullmatch(line)
             if data:
                 deferred.setdefault(data[1], []).append(data[2])
     pending, seen = list(rule.recipe), set()

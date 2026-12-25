@@ -3,20 +3,20 @@ schema: keel-doc/1
 title: "ADR-K-0031: a packaged copy of the child-environment helper, written and verified by keel, is how src/ code reaches the allowlist"
 kind: adr
 layer: n/a
-status: proposed
+status: accepted
 owner: TBD
 tags: [adr, gate, template, child-env]
 summary: "Code under src/ that starts a child process cannot import scripts/child_env.py once the project is installed, because scripts/ is not a package of the wheel. A project declares packaged_child_env.path; scripts/child_env_copy.py writes six files there, three of them byte for byte the live helpers, and verifies them with one function that check_X reuses. check_X accepts the import name derived from the path only while that verification is clean. The helpers learn to share no module name with their live originals. A real build of the wheel is left to the adopting project's non-editable install."
 id: docs-adr-0031-a-packaged-copy-of-the-child-environment-helper
 created: 2026-12-03
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
 
 # ADR-K-0031: a packaged copy of the child-environment helper, written and verified by keel, is how src/ code reaches the allowlist
 
-**Status:** proposed. It edits no other ADR: [ADR-K-0012](K-0012-child-process-environment-allowlist.md)
+**Status:** accepted 2026-12-08 by the maintainer. It edits no other ADR: [ADR-K-0012](K-0012-child-process-environment-allowlist.md)
 still decides what a child receives, and the declaration is read through the one
 loader of [ADR-K-0022](K-0022-one-config-loader.md). Its make targets carry the
 labels of [ADR-K-0011](K-0011-make-target-effect-labels.md).

@@ -100,6 +100,17 @@ def test_a_bare_name_is_the_file_here_never_a_path_search(tmp_path, monkeypatch)
     assert child_exec.start_argv("probe.sh") == ["/bin/sh", "./probe.sh"]
 
 
+@pytest.mark.parametrize("name", ["-e/probe.sh", "--help/probe.sh", "-probe.sh"])
+def test_a_relative_script_starting_with_dash_is_an_operand(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    script = tmp_path / name
+    script.parent.mkdir(parents=True, exist_ok=True)
+    script.write_text("#!/bin/sh\necho body\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    assert child_exec.start_argv(name) == ["/bin/sh", "./" + name]
+
+
 def test_no_program_is_usage(execed, capsys):
     assert child_exec.main([]) is ExitCode.USAGE
     assert execed == []

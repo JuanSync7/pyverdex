@@ -8,6 +8,7 @@ summary: Mirrors src/backend/shared/. Exercises the project-identity derivation 
 import pytest
 
 from backend.shared import IdentityUnreadable, display_title, project_identity
+from backend.util import JSON_MAX_DEPTH
 
 pytestmark = pytest.mark.unit
 
@@ -47,10 +48,32 @@ def test_display_title_does_not_reach_for_a_default():
 
 
 @pytest.mark.parametrize(
-    "text", ["[1]", '{"name": [1]}', "[" * 2000 + "0" + "]" * 2000]
+    "text",
+    [
+        "[1]",
+        '{"name": [1]}',
+        '{"name": "depth-refusal", "extra": '
+        + "[" * JSON_MAX_DEPTH
+        + "0"
+        + "]" * JSON_MAX_DEPTH
+        + "}",
+    ],
 )
 def test_identity_decode_refusal_names_manifest_and_repair(tmp_path, text):
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "project.json").write_text(text, encoding="utf-8")
     with pytest.raises(IdentityUnreadable, match=r"config/project.json.*repair"):
         project_identity(str(tmp_path))
+
+
+def test_identity_at_depth_limit_is_accepted(tmp_path):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(
+        '{"name": "depth-boundary", "extra": '
+        + "[" * (JSON_MAX_DEPTH - 1)
+        + "0"
+        + "]" * (JSON_MAX_DEPTH - 1)
+        + "}",
+        encoding="utf-8",
+    )
+    assert project_identity(str(tmp_path)) == ("depth-boundary", "Depth Boundary")

@@ -9,7 +9,7 @@ tags: [adr, agents, refactor, safety, gate, policy]
 summary: "scripts/apply_refactor.py refuses, before any write, an agent edit to a path config/project.json agents protects (agents.protected_paths, agents.protected_names, with agents.editable_names carving a name back out; a name may be a glob), judged case-folded on the path and on its realpath, and an edit to any file git does not track; the block must protect config/project.json itself, and which READMEs are rosters is config/project.json rosters.readmes, not a heading an edit could drop. Each agent run binds its edit to the chunk's own file with --allow. The gate is the caller's --gate, default verify, and a spec that names a gate is refused. It does not reach an interactive agent's direct edit, which needs hooks or permission rules."
 id: docs-adr-0026-agent-edits-cannot-reach-the-judge
 created: 2026-10-19
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -97,7 +97,7 @@ refused too.
 
 ## Consequences
 
-- `agents/doc_reviewer/` declines a finding in CONVENTIONS.md, an AGENT.md, an
+- `agents/doc_reviewer/` declines a finding in CONVENTIONS.md, an AGENTS.md, an
   ADR or a tool card: it is a protected file, so the edit is refused and the
   chunk is skipped. A `README.md` under a protected directory stays fixable.
 - A protected chunk still costs one model call: `agents/` cannot import

@@ -69,11 +69,11 @@ Return a `DocReviewReport`: `baseline_green`, `stale`, `unresolved`, `rosters`,
 - Default to **dry-run** (`execute=False`): gather, retrieve and gate the read-only
   baseline so the report is real, but propose nothing and write nothing.
 - Never mark a chunk done unless it satisfies the gate — the gate, not your
-  judgment, is the definition of done (root `AGENT.md`; CONVENTIONS §17).
+  judgment, is the definition of done (root `AGENTS.md`; CONVENTIONS §17).
 - Edit the cell, the line, the stamp — never the decision text of an accepted ADR
   (`docs/guides/doc-style.md §8`), never a `.jinja` twin's templated line, never
   prose you were not asked about.
-- Edit only the chunk's file. A protected file (an AGENT.md, a CLAUDE.md,
+- Edit only the chunk's file. A protected file (an AGENTS.md, a CLAUDE.md,
   CONVENTIONS.md, an ADR, a tool card or prompt, anything under
   config/project.json `agents.protected_paths`) is refused before any write, so
   decline such a chunk with `{"edits": []}`.

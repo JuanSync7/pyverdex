@@ -10,7 +10,7 @@ tags: [practices, style, readability, robustness, docstrings, comments, agents, 
 summary: The canonical statement of how Python is written in this project — readability and loud failure modes outrank speed; the machine-readable module header; comment and docstring discipline; and how a code agent works here. The provable floor is gated (check_O/E, ruff, mypy); this guide is the judgment above it.
 id: docs-guides-python-style
 created: 2026-08-18
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -191,6 +191,16 @@ Every rule here exists because one of those was found and measured:
   into the code that uses it makes every change to the user a change to the
   shared code. (Gated: `tests/integration/test_import_layers_gate.py`, and
   check_D for `from pkg import _sub`.)
+  A test imports the public names of the package it tests.
+  For example, `tests/unit/pkg/test_run.py` uses `from pkg import run`, with
+  `pkg/__init__.py` re-exporting `run` from `._sub` and listing it in `__all__`.
+  Export a name the tests need, or exercise the private helper through the
+  public function.
+  `check_D` gives tests no exception for private submodules:
+  `_private_submodule_findings` in `scripts/check_structure.py` excuses a
+  `from pkg import _sub` only inside that package's directory.
+  `tests/unit/scripts/test_check_d.py` proves the boundary and the public-module
+  private-function case that this submodule check does not judge.
 - **A configured value comes through the loader.** Read config/project.json,
   config/practices.json or a variable they declare through
   `scripts/config_loader.py` `read`, `resolve` or `env`, and declare a default
@@ -214,6 +224,23 @@ failure so the reader can rerun it by hand.
   function to a second responsibility. (Judgment, deliberately unmeasured — a
   length gate would reject correct code; the reviewer's question is "can I
   hold this whole function in my head?")
+- **Pattern matching is a last resort.** Read structured input with its
+  parser and use string operations for literal text. A regular expression
+  needs a stated reason. `tests/integration/test_pattern_allowlist_gate.py`
+  counts each outermost source reference to `re`, including flags,
+  annotations, callable handoffs, static aliases and project re-exports,
+  under `check_structure.CODE_ROOTS`; imports alone do not count.
+  `config/project.json` `pattern_allowlist.allowed` records each permitted
+  file's reason and exact `sites` count. An additional file or reference
+  fails with every site line and the parser/string-operation remedy.
+  Tiered finding identities exclude the current and recorded counts, so
+  changing a count preserves the grace for remaining baseline entries.
+  A reduced count requires lowering `sites`, or deleting the entry at zero;
+  the test's file and site ceilings bound the inventory. Generated projects
+  record only shipped exceptions. Their additional uses go through
+  `scripts/expiring_tier.py`; stale counts and malformed policy always fail.
+  Dynamic imports and runtime object mutation require review; ambiguous
+  static bindings are retained conservatively.
 - **stdlib first.** Every dependency is a thing the next machine must have.
   A one-off script that needs only `json`, `csv`, `pathlib`, and `argparse`
   should import exactly those.
@@ -253,7 +280,7 @@ failure so the reader can rerun it by hand.
 
 ## 5. How a code agent works here
 
-The process rules live in the root `AGENT.md`; these are the code-level habits
+The process rules live in the root `AGENTS.md`; these are the code-level habits
 that go with them, for any agent (or person) writing Python in this repo:
 
 1. **Read the neighborhood first.** Match the idioms of the file you are in —

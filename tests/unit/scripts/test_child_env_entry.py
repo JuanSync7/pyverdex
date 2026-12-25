@@ -46,7 +46,7 @@ def test_entry_boundary_preserves_success_and_unrelated_errors(capsys):
     def success(value):
         return value
 
-    assert success(ExitCode.SUCCESS) is ExitCode.SUCCESS
+    assert success(ExitCode.OK) is ExitCode.OK
     assert capsys.readouterr() == ("", "")
 
     @child_env_errors

@@ -48,7 +48,7 @@ def test_the_corpus_scope_is_the_gates_scope():
     One list, imported."""
     assert list(bc.CODE_ROOTS) == list(cs.CODE_ROOTS)
     # The walk, and the IGNORE_DIRS it skips, is the gate's own function.
-    assert bc.sorted_walk is cs.sorted_walk
+    assert bc.sorted_tree is cs.corpus_level.sorted_tree
 
 
 def test_every_module_on_disk_is_a_corpus_node(fresh_nodes):

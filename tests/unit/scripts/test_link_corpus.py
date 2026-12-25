@@ -44,7 +44,7 @@ def test_missing_target_created(tmp_path, monkeypatch, linked):
     parent = "alias" if linked else "real"
     monkeypatch.setattr(job, "ROOT", str(root))
     (target / "corpus.json").write_text('{"nodes": []}', encoding="utf-8")
-    assert job.main(["--corpus", parent + "/corpus.json"]) == ExitCode.SUCCESS
+    assert job.main(["--corpus", parent + "/corpus.json"]) == ExitCode.OK
     assert (target / "corpus.json").is_file()
 
 
@@ -52,7 +52,7 @@ def test_explicit_outside_root(escaped, monkeypatch):
     root, outside = escaped
     (outside / "corpus.json").write_text('{"nodes": []}', encoding="utf-8")
     monkeypatch.setattr(job, "ROOT", str(root))
-    assert job.main(["--corpus", str(outside / "corpus.json")]) == ExitCode.SUCCESS
+    assert job.main(["--corpus", str(outside / "corpus.json")]) == ExitCode.OK
 
 
 @pytest.mark.parametrize("interrupt", [False, True])
@@ -81,7 +81,21 @@ def test_readers_see_only_complete_replacements(tmp_path, monkeypatch, interrupt
             job.main(["--corpus", str(path)])
         assert path.read_bytes() == before
     else:
-        assert job.main(["--corpus", str(path)]) == ExitCode.SUCCESS
+        assert job.main(["--corpus", str(path)]) == ExitCode.OK
         assert json.loads(path.read_text("utf-8"))["nodes"][0]["links"][0]["to"] == "b"
     assert len(seen) == 1
     assert list(tmp_path.iterdir()) == [path]
+
+
+def test_a_corpus_that_is_a_link_to_a_file_of_the_project_is_refused_not_written_through(
+    tmp_path, monkeypatch
+):
+    root = tmp_path / "project"
+    root.mkdir()
+    kept = root / "kept.json"
+    kept.write_bytes(b'{"nodes": []}')
+    (root / "corpus.json").symlink_to("kept.json")
+    monkeypatch.setattr(job, "ROOT", str(root))
+    rc = job.main(["--corpus", "corpus.json"])
+    assert kept.read_bytes() == b'{"nodes": []}'
+    assert rc == ExitCode.USAGE

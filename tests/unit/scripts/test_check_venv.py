@@ -2,7 +2,7 @@
 title: Unit — check_venv (the venv holds what pyproject.toml declares)
 kind: tests
 layer: n/a
-summary: scripts/check_venv.py driven with a scratch pyproject.toml, an injected config object and an injected view of the installed distributions, so no case reads this checkout's config or venv. Every requirement of the core dependencies, of config/project.json `venv.extras` and of the extra each enabled transport names in `transports.extras` is judged, an extra that names its own project is followed, an extra a requirement asks of another distribution judges that extra's own requirements, and a requirement whose marker excludes this interpreter is not judged; an absent distribution, a version outside the specifier or an unparsable version is FAILURE naming the package, the interpreter and the exact pip command, whose extras are the fewest that reach every judged one; an extra the config names and pyproject.toml lacks is CONFIG, an unreadable pyproject.toml is USAGE, and nothing to judge is NOTHING_JUDGED. The pip command carries `--index-url <url>` when config/project.json `install_sources.python_index` sets one and no flag when it is null, quoted as one shell word, and an index holding an `@` in any spelling of a user part is CONFIG that never shows it; the hint for a missing TOML reader carries the same flag. Each transport directory's requirements.txt and the extra `transports.extras` names for it are held equal, and an enabled gRPC transport judges grpcio, grpcio-tools and protobuf.
+summary: scripts/check_venv.py driven with a scratch pyproject.toml, an injected config object and an injected view of the installed distributions, so no case reads this checkout's config or venv. Every requirement of the core dependencies, of config/project.json `venv.extras` and of the extra each enabled transport names in `transports.extras` is judged, an extra that names its own project is followed, an extra a requirement asks of another distribution judges that extra's own requirements, and a requirement whose marker excludes this interpreter is not judged; an absent distribution, a version outside the specifier or an unparsable version is FAILED naming the package, the interpreter and the exact pip command, whose extras are the fewest that reach every judged one; an extra the config names and pyproject.toml lacks is CONFIG, an unreadable pyproject.toml is USAGE, and nothing to judge is NOTHING_JUDGED. The pip command carries `--index-url <url>` when config/project.json `install_sources.python_index` sets one and no flag when it is null, quoted as one shell word, and an index holding an `@` in any spelling of a user part is CONFIG that never shows it; the hint for a missing TOML reader carries the same flag. Each transport directory's requirements.txt and the extra `transports.extras` names for it are held equal, and an enabled gRPC transport judges grpcio, grpcio-tools and protobuf.
 @covers scripts/check_venv.py
 """
 
@@ -85,7 +85,7 @@ def _run(tmp_path, config=None, installed=None, text=_PYPROJECT, requires=None):
 
 
 def test_a_venv_holding_every_declared_requirement_passes(tmp_path, capsys):
-    assert _run(tmp_path) is ExitCode.SUCCESS
+    assert _run(tmp_path) is ExitCode.OK
     out = capsys.readouterr().out
     # corelib, pytest, ruff, fastapi, uvicorn and uvloop: the marker-excluded
     # tomli and pywin32, and uvicorn's unconditional click, are not judged.
@@ -96,7 +96,7 @@ def test_a_venv_holding_every_declared_requirement_passes(tmp_path, capsys):
 def test_an_absent_core_dependency_fails_with_the_pip_command(tmp_path, capsys):
     installed = dict(_INSTALLED)
     del installed["corelib"]
-    assert _run(tmp_path, installed=installed) is ExitCode.FAILURE
+    assert _run(tmp_path, installed=installed) is ExitCode.FAILED
     err = capsys.readouterr().err
     assert "corelib" in err and "not installed" in err, err
     assert "pyproject.toml" in err and _PY in err, err
@@ -108,7 +108,7 @@ def test_a_configured_index_is_in_the_pip_command(tmp_path, capsys):
     installed = dict(_INSTALLED)
     del installed["corelib"]
     config = _config(index=index)
-    assert _run(tmp_path, config=config, installed=installed) is ExitCode.FAILURE
+    assert _run(tmp_path, config=config, installed=installed) is ExitCode.FAILED
     err = capsys.readouterr().err
     assert '%s -m pip install -e ".[dev]" --index-url %s' % (_PY, index) in err, err
 
@@ -116,7 +116,7 @@ def test_a_configured_index_is_in_the_pip_command(tmp_path, capsys):
 def test_a_null_index_leaves_the_pip_command_to_pips_own_config(tmp_path, capsys):
     installed = dict(_INSTALLED)
     del installed["corelib"]
-    assert _run(tmp_path, installed=installed) is ExitCode.FAILURE
+    assert _run(tmp_path, installed=installed) is ExitCode.FAILED
     err = capsys.readouterr().err
     assert "--index-url" not in err and "[using default]" not in err, err
 
@@ -167,7 +167,7 @@ def test_the_printed_command_quotes_the_index_as_one_shell_word(
     installed = dict(_INSTALLED)
     del installed["corelib"]
     assert _run(tmp_path, config=_config(index=index), installed=installed) is (
-        ExitCode.FAILURE
+        ExitCode.FAILED
     )
     err = capsys.readouterr().err
     line = next(ln for ln in err.splitlines() if "--index-url" in ln)
@@ -183,14 +183,14 @@ def test_the_printed_command_quotes_the_index_as_one_shell_word(
 
 def test_a_version_outside_the_specifier_fails_naming_both(tmp_path, capsys):
     installed = dict(_INSTALLED, ruff="0.15.0")
-    assert _run(tmp_path, installed=installed) is ExitCode.FAILURE
+    assert _run(tmp_path, installed=installed) is ExitCode.FAILED
     err = capsys.readouterr().err
     assert "ruff 0.15.0" in err and "==0.15.18" in err, err
 
 
 def test_an_unparsable_installed_version_fails_rather_than_passes(tmp_path, capsys):
     installed = dict(_INSTALLED, pytest="not-a-version")
-    assert _run(tmp_path, installed=installed) is ExitCode.FAILURE
+    assert _run(tmp_path, installed=installed) is ExitCode.FAILED
     err = capsys.readouterr().err
     assert "pytest" in err and "not-a-version" in err, err
 
@@ -201,7 +201,7 @@ def test_an_extra_that_names_its_own_project_is_followed(tmp_path, capsys):
     FastAPI, which is the silent skip this check exists to end."""
     installed = dict(_INSTALLED)
     del installed["fastapi"]
-    assert _run(tmp_path, installed=installed) is ExitCode.FAILURE
+    assert _run(tmp_path, installed=installed) is ExitCode.FAILED
     err = capsys.readouterr().err
     assert "fastapi" in err, err
     # dev already reaches transport, so the command names dev alone.
@@ -213,7 +213,7 @@ def test_an_extra_asked_of_a_dependency_judges_that_extras_requirements(
 ):
     installed = dict(_INSTALLED)
     del installed["uvloop"]
-    assert _run(tmp_path, installed=installed) is ExitCode.FAILURE
+    assert _run(tmp_path, installed=installed) is ExitCode.FAILED
     err = capsys.readouterr().err
     assert "uvloop" in err and "uvicorn[standard]" in err, err
 
@@ -226,7 +226,7 @@ def test_an_enabled_transports_extra_is_judged_and_named_in_the_command(
     installed = dict(_INSTALLED)
     del installed["lonely"]
     config = _config(transport_extras={"rest": "solo"})
-    assert _run(tmp_path, config=config, installed=installed) is ExitCode.FAILURE
+    assert _run(tmp_path, config=config, installed=installed) is ExitCode.FAILED
     err = capsys.readouterr().err
     assert "lonely" in err, err
     assert '-m pip install -e ".[dev,solo]"' in err, err
@@ -236,7 +236,7 @@ def test_a_disabled_transports_extra_is_not_judged(tmp_path):
     installed = dict(_INSTALLED)
     del installed["lonely"]
     config = _config(enabled=("mcp",), transport_extras={"rest": "solo"})
-    assert _run(tmp_path, config=config, installed=installed) is ExitCode.SUCCESS
+    assert _run(tmp_path, config=config, installed=installed) is ExitCode.OK
 
 
 def test_an_extra_pyproject_does_not_declare_is_a_config_refusal(tmp_path, capsys):
@@ -313,15 +313,13 @@ def test_an_enabled_grpc_transport_judges_its_packages(tmp_path, capsys):
     both = {"rest": "transport", "grpc": "grpc"}
     on = _config(extras=("transport",), enabled=("rest", "grpc"), transport_extras=both)
     result = _run(tmp_path, config=on, installed=rest_only, text=text)
-    assert result is ExitCode.FAILURE
+    assert result is ExitCode.FAILED
     err = capsys.readouterr().err
     assert "grpcio" in err and "protobuf" in err and "grpc]" in err, err
     off = _config(extras=("transport",), enabled=("rest",), transport_extras=both)
-    assert (
-        _run(tmp_path, config=off, installed=rest_only, text=text) is ExitCode.SUCCESS
-    )
+    assert _run(tmp_path, config=off, installed=rest_only, text=text) is ExitCode.OK
     full = rest_only | {"grpcio": "1.70", "grpcio-tools": "1.70", "protobuf": "5.29"}
-    assert _run(tmp_path, config=on, installed=full, text=text) is ExitCode.SUCCESS
+    assert _run(tmp_path, config=on, installed=full, text=text) is ExitCode.OK
 
 
 def test_this_checkouts_config_names_extras_its_pyproject_declares():
@@ -366,7 +364,7 @@ def test_a_keel_venv_without_copier_fails_naming_the_template_extra(capsys):
         root=str(_ROOT), loaded=loaded, version_of=version_of, executable=_PY
     )
     err = capsys.readouterr().err
-    assert code is ExitCode.FAILURE, err
+    assert code is ExitCode.FAILED, err
     assert hidden in err and "extra template" in err, err
     assert '%s -m pip install -e ".[dev,template]"' % _PY in err, err
 
@@ -382,7 +380,7 @@ def test_a_self_reference_is_matched_to_its_extra_whatever_the_case(tmp_path, ca
     installed = dict(_INSTALLED)
     del installed["fastapi"]
     text = _with_dev('"demo-proj[Transport]"')
-    assert _run(tmp_path, installed=installed, text=text) is ExitCode.FAILURE
+    assert _run(tmp_path, installed=installed, text=text) is ExitCode.FAILED
     assert "fastapi" in capsys.readouterr().err
 
 
@@ -410,7 +408,7 @@ def test_a_self_reference_whose_marker_excludes_this_interpreter_is_not_followed
     text = _with_dev(
         '"demo-proj[transport]",\n  "demo-proj[solo]; python_version < \'3\'"'
     )
-    assert _run(tmp_path, installed=installed, text=text) is ExitCode.SUCCESS
+    assert _run(tmp_path, installed=installed, text=text) is ExitCode.OK
 
 
 def test_an_extra_a_later_one_reaches_is_left_out_of_the_command():
@@ -447,8 +445,7 @@ def test_extras_that_reach_each_other_still_name_one_in_the_command(tmp_path, ca
     del installed["fastapi"]
     config = _config(transport_extras={"rest": "transport"})
     assert (
-        _run(tmp_path, config=config, installed=installed, text=text)
-        is ExitCode.FAILURE
+        _run(tmp_path, config=config, installed=installed, text=text) is ExitCode.FAILED
     )
     assert '-m pip install -e ".[dev]"' in capsys.readouterr().err
 
@@ -460,7 +457,7 @@ def test_a_missing_toml_reader_fails_with_the_pip_command(
     without it is the stale venv this check names, not a traceback."""
     monkeypatch.setitem(sys.modules, "tomllib", None)
     monkeypatch.setitem(sys.modules, "tomli", None)
-    assert _run(tmp_path) is ExitCode.FAILURE
+    assert _run(tmp_path) is ExitCode.FAILED
     err = capsys.readouterr().err
     assert "tomli" in err and '%s -m pip install -e ".[dev]"' % _PY in err, err
 
@@ -472,6 +469,36 @@ def test_a_missing_toml_reader_names_the_configured_index(
     monkeypatch.setitem(sys.modules, "tomllib", None)
     monkeypatch.setitem(sys.modules, "tomli", None)
     index = "https://pypi.mirror.example.invalid/a&b/"
-    assert _run(tmp_path, config=_config(index=index)) is ExitCode.FAILURE
+    assert _run(tmp_path, config=_config(index=index)) is ExitCode.FAILED
     err = capsys.readouterr().err
     assert "-m pip install -e \".[dev]\" --index-url '%s'" % index in err, err
+
+
+def test_distribution_extras_follow_two_levels_and_cycles():
+    project = {
+        "name": "demo",
+        "dependencies": ["first[one]"],
+        "optional-dependencies": {},
+    }
+    requires = {
+        "first": ['second[two]; extra == "one"'],
+        "second": ['missing; extra == "two"', 'first[one]; extra == "two"'],
+    }
+    judged, problems = check_venv.unmet(
+        project,
+        [],
+        {"first": "1", "second": "1"}.get,
+        lambda name: requires.get(name, []),
+    )
+    assert judged == 4
+    assert len(problems) == 1 and "missing is not installed" in problems[0]
+
+
+def test_unbounded_requirement_still_refuses_invalid_installed_version():
+    project = {"name": "demo", "dependencies": ["first"], "optional-dependencies": {}}
+    judged, problems = check_venv.unmet(
+        project, [], lambda name: "broken!", lambda name: []
+    )
+    assert judged == 1
+    assert len(problems) == 1 and "not a version" in problems[0]
+    assert "a version packaging can compare" in problems[0]

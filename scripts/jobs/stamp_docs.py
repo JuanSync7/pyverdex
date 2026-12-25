@@ -3,7 +3,7 @@
 title: stamp_docs — the writer that gives every governed document its format stamp
 kind: script
 layer: n/a
-summary: Inserts `schema: keel-doc/1` as the FIRST frontmatter key of every Markdown document check_A governs that has none, and changes no other byte (the document's own line ending is kept). The selection is scripts/corpus_level.py `is_governed`, the rule check_A itself asks, applied to the files scripts/corpus_level.py `walk_markdown` lists, which leaves out the declared `tests.cache_dir` and each accepted `structure.excluded_trees` entry the gate's walk leaves out (scripts/changed_cache.py `left_out_trees`); a link and the file it names are one document, stamped once through the file, and a governed document's `.md.jinja` twin is stamped with it, so the template and the page it renders say the same. The stamp is the first key, so the template's stamp and a project's own edit to `updated:` are two hunks that git can merge apart when the lines between them are unchanged (scripts/jobs/resolve_stamp_conflicts.py settles the case where they still meet). A document that already carries the stamp is left alone; one that carries `schema:` with another value, or a quoted `"schema":` or `'schema':` key (YAML reads it as the key and the line readers do not, so a bare key beside it would make two), or more than one top-level `schema:` key (the gate's reader keeps the last, a first-match reader the first, so neither speaks for the block), is named on stderr and not written (exit 1), while the rest are still stamped; one with no frontmatter, a block that never closes, or a leading byte order mark (check_A reads its file as plain UTF-8, so the mark keeps the first line from being `---` and the gate reports no block) is named and not written, since check_A owns that finding; one that holds a conflict hunk is named and left for the merge; a write that fails with an OSError is named and exits 1 with that document as it was (a temporary file that could not be removed is named too), and the other writes that succeed are still made, while a document refused at planning is named and not written. A copy the playbook lock records is never stamped, and a lock that cannot be read refuses the run (exit 2) before any write, as does a manifest it cannot use (exit 14, or 2 for a conflict hunk). A root with no governed document exits 1. `--check` lists what a run would stamp and writes nothing, exit 1 when any document needs it or is foreign. It imports nothing from check_structure, so a conflict in the checks never stops it. Run by copier's `after` migration on update, so a project's own governed documents gain the stamp the template ships with; the render ships stamped documents already, so it has no `_tasks` entry. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
+summary: Inserts `schema: keel-doc/1` as the FIRST frontmatter key of every Markdown document check_A governs that has none, and changes no other byte (the document's own line ending is kept). The selection is scripts/corpus_level.py `is_governed`, the rule check_A itself asks, applied to the files scripts/corpus_level.py `walk_markdown` lists, which leaves out the declared `tests.cache_dir` and each accepted `structure.excluded_trees` entry the gate's walk leaves out (scripts/changed_cache.py `left_out_trees`); a link and the file it names are one document, stamped once through the file, and a governed document's `.md.jinja` twin is stamped with it, so the template and the page it renders say the same. The stamp is the first key, so the template's stamp and a project's own edit to `updated:` are two hunks that git can merge apart when the lines between them are unchanged (scripts/jobs/resolve_stamp_conflicts.py settles the case where they still meet). A document that already carries the stamp is left alone; one that carries `schema:` with another value, or a quoted `"schema":` or `'schema':` key (YAML reads it as the key and the line readers do not, so a bare key beside it would make two), or more than one top-level `schema:` key (the gate's reader keeps the last, a first-match reader the first, so neither speaks for the block), is named on stderr and not written (exit 1), while the rest are still stamped; one with no frontmatter, a block that never closes, or a leading byte order mark (check_A reads its file as plain UTF-8, so the mark keeps the first line from being `---` and the gate names the mark) is named and not written, since check_A owns that finding; one that holds a conflict hunk is named and left for the merge; a write that fails with an OSError is named and exits 1 with that document as it was (a temporary file that could not be removed is named too), and the other writes that succeed are still made, while a document refused at planning is named and not written. A manifest it cannot use refuses the run before any write (exit 14, or 2 for a conflict hunk). A root with no governed document exits 1. `--check` lists what a run would stamp and writes nothing, exit 1 when any document needs it or is foreign. It imports nothing from check_structure, so a conflict in the checks never stops it. Run by copier's `after` migration on update, so a project's own governed documents gain the stamp the template ships with; the render ships stamped documents already, so it has no `_tasks` entry. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links are allowed; a rewrite refuses a missing target at publication entry. Checks judge paths at call time, not a link swapped before writing.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_idempotence.py
@@ -14,9 +14,8 @@ rerun_proof: test:tests/integration/test_idempotence.py
 # python3 here is 3.6.
 import argparse
 import os
-import shutil
+import stat
 import sys
-import tempfile
 
 _JOBS = os.path.dirname(os.path.abspath(__file__))
 _SCRIPTS = os.path.dirname(_JOBS)
@@ -48,10 +47,11 @@ if __name__ == "__main__":
         search_path=(_JOBS, _SCRIPTS),
     )
 
+import atomic_write  # noqa: E402
 import changed_cache  # noqa: E402
 import config_loader  # noqa: E402
 import corpus_level  # noqa: E402
-import playbook_lock  # noqa: E402
+import review_docs  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 from git_tree import PathEscape, confined_path  # noqa: E402
 
@@ -67,9 +67,7 @@ class NotStampable(Exception):
 
 
 class DuplicateStamp(Exception):
-    """The block has more than one top-level `schema:` key. The gate's reader
-    keeps the last and a first-match reader the first, so neither speaks for
-    the block; the message is how many it holds."""
+    """The block duplicates a schema or updated key; the message names its repair."""
 
 
 class QuotedStamp(Exception):
@@ -83,64 +81,19 @@ class ForeignStamp(Exception):
     The message is that value, so the report names what it found."""
 
 
-class TemporaryLeft(OSError):
-    """A write failed and so did the removal of its temporary file, which stays
-    beside the target. The message is the write's own error, then the leftover."""
-
-
-def _discard(tmp):
-    """None when *tmp* is gone, else the OSError that kept it. The removal is
-    tried directly: a stat answers "absent" when it is itself refused, and a
-    leftover would then go unnamed; only FileNotFoundError means gone."""
-    try:
-        os.unlink(tmp)
-    except FileNotFoundError:  # noqa: DROP001 -- an absent temporary leaves no leftover to name
-        return None
-    except OSError as exc:  # noqa: DROP001 -- returned to the writer, which reports it with the write's error
-        return exc
-    return None
-
-
-def _write_atomic(path, data):
-    """Replace *path* with *data* in one rename, keeping its mode, so a reader
-    or a crash never sees half a document; a temporary that cannot be removed
-    after a failure is named in the TemporaryLeft raised, after the write's own
-    error. The temporary is named `.<doc>.<x>.tmp`,
-    the shape scripts/jobs/restamp_docs.py and the open-trace test allow beside
-    the document; restated so this job does not import restamp_docs, which
-    reads the manifest."""
-    fd, tmp = tempfile.mkstemp(
-        dir=os.path.dirname(path),
-        prefix="." + os.path.basename(path) + ".",
-        suffix=".tmp",
-    )
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
-        shutil.copymode(path, tmp)
-        os.replace(tmp, path)
-    except BaseException as exc:
-        left = _discard(tmp)
-        if left is not None and isinstance(exc, OSError):
-            # The write's own error stays the cause, first in the message: the
-            # leftover is a second fault the reader must also act on.
-            raise TemporaryLeft(
-                "%s; its temporary file %s could not be removed (%s), delete it"
-                % (exc, os.path.basename(tmp), left)
-            ) from exc
-        raise
-
-
 def stamp_text(text, stamp):
     """*text* with `schema: *stamp*` as its first frontmatter key, or None when the
     block already carries exactly that stamp. Raises NotStampable for no block
     or an unclosed one, QuotedStamp for a quoted `"schema":` key, ForeignStamp for another `schema:` value, DuplicateStamp
     for more than one `schema:` key. Only the one line is added: the document's
-    line ending is kept. The text is judged exactly as check_A judges the file it reads (check_structure `parse_frontmatter` opens it as plain UTF-8 and asks `corpus_level.frontmatter_keys`), so a text that starts with a byte order mark has no block here either and raises NotStampable. A key is top-level when its line is not
+    line ending is kept. The writer refuses a leading byte-order mark with NotStampable; check_A selects that document by its unmarked keys and reports the mark. A key is top-level when its line is not
     indented, as check_A reads it."""
-    # The gate's own test of whether a block starts, on the text as the gate
-    # reads it, so the writer and the gate cannot disagree: a first line of
-    # `--- ` or `----` opens one for both and a leading BOM opens none for both.
+    fault = review_docs.updated_fault(text)
+    if fault:
+        if fault.startswith("duplicate"):
+            raise DuplicateStamp(fault)
+        raise NotStampable(fault)
+    # Only an exact delimiter authorizes a rewrite; check_A names a BOM separately.
     if not corpus_level.opens_frontmatter(text):
         raise NotStampable("no frontmatter block")
     lines = text.splitlines(keepends=True)
@@ -148,16 +101,20 @@ def stamp_text(text, stamp):
     first = lines[0]
     eol = first[len(first.splitlines()[0]) :]
     key = corpus_level.DOC_FORMAT_KEY
-    # The gate's own reading of where the block ends and what it holds (the
-    # first later line that is `---` once stripped), so the two agree.
     values = corpus_level.top_level_values(text, key)
     if values is None:
         raise NotStampable("the frontmatter block never closes")
+    if (
+        len(corpus_level.top_level_values(text, "updated") or ())
+        + len(corpus_level.quoted_top_level_keys(text, "updated"))
+        > 1
+    ):
+        raise DuplicateStamp("duplicate updated: key; keep one")
     quoted = corpus_level.quoted_top_level_keys(text, key)
     if quoted:
         raise QuotedStamp(len(quoted))
     if len(values) > 1:
-        raise DuplicateStamp(len(values))
+        raise DuplicateStamp("has %d `%s:` keys; keep one" % (len(values), key))
     if values:
         if values[0] == stamp:
             return None
@@ -170,7 +127,9 @@ def _write_one(rel, real, new):
     """True when *new* replaced *real*; a failed write is named on stderr and
     leaves the document as it was."""
     try:
-        _write_atomic(real, new.encode("utf-8"))
+        atomic_write.write_atomic(
+            real, new.encode("utf-8"), mode=stat.S_IMODE(os.stat(real).st_mode)
+        )
     except OSError as exc:  # noqa: DROP001 -- named on stderr here and failed by the caller
         print("stamp_docs: %s: cannot be written: %s" % (rel, exc), file=sys.stderr)
         return False
@@ -184,43 +143,35 @@ def _write_rows(rows):
     return done, len(done) != len(rows)
 
 
-def _recorded_copies(root):
-    """The paths the playbook lock records; a root with no manifest configures
-    no copies. A lock that cannot be read raises, so no write follows a guess."""
-    try:
-        return playbook_lock.recorded_paths(root)
-    except config_loader.ConfigAbsent:  # noqa: DROP001 -- a root with no manifest configures no playbook copies
-        return frozenset()
-
-
 def _selected(root):
-    """Root-relative paths of the governed documents and their twins, links
-    included, in walk order: check_A's rule over corpus_level's walk."""
+    """Governed documents, twins and malformed stamped documents in walk order.
+    Root-relative paths include links; malformed stamps are selected even when
+    check_A does not govern the file."""
     found = []
-    held = _recorded_copies(root)
     leave_out = changed_cache.left_out_trees(root).dirs
     for rel in sorted(corpus_level.walk_markdown(root, (".md", _TWIN_MD), leave_out)):
-        if rel in held:
-            continue
         full = os.path.join(root, rel)
+        fault = None
         try:
             with open(full, "rb") as fh:
-                fm = corpus_level.frontmatter_keys(fh.read().decode("utf-8"))
+                text = fh.read().decode("utf-8")
+                fm = corpus_level.frontmatter_keys(text.lstrip("\ufeff"))
+                fault = review_docs.updated_fault(text)
         except (OSError, ValueError):  # noqa: DROP001 -- an unreadable file is named by the read that follows, in the plan
             fm = None
         top = rel.split("/")[0] if "/" in rel else ""
-        if corpus_level.is_governed(top, os.path.basename(rel), fm):
+        if fault or corpus_level.is_governed(top, os.path.basename(rel), fm):
             found.append(rel)
     return found
 
 
-def _plan(root, check):
-    """(rows, notes, failed) where rows is [(root-relative name, confined real
+def _plan(root):
+    """(rows, notes, failed, seen) where rows is [(root-relative name, confined real
     path, new text)] for each file to write; notes are stderr lines; failed is
-    True when a document cannot be stamped as it stands. Raises PathEscape
+    True when a document cannot be stamped as it stands; seen is True when a
+    governed document was encountered. Raises PathEscape
     before anything is written."""
     stamp = corpus_level.doc_stamp()
-    held = playbook_lock.real_paths(root, _recorded_copies(root))
     notes, rows, seen = [], [], set()
     failed = False
     names = []
@@ -232,9 +183,7 @@ def _plan(root, check):
         full = os.path.join(root, rel)
         # A link is stamped through the file it names, once.
         real = confined_path(root, full)
-        # Checked on the real path: a link, or a plain name's template twin,
-        # can lead to a recorded copy that _selected never saw by name.
-        if real in held or real in seen:
+        if real in seen:
             continue
         seen.add(real)
         try:
@@ -250,7 +199,12 @@ def _plan(root, check):
         try:
             new = stamp_text(text, stamp)
         except NotStampable as exc:
-            notes.append("%s: not stamped, %s (check_A reports it)" % (rel, exc))
+            # check_A judges governed documents only; a malformed stamp is
+            # refused in any document, so that refusal does not name check_A.
+            malformed = review_docs.updated_fault(text) is not None
+            where = "" if malformed else " (check_A reports it)"
+            notes.append("%s: not stamped, %s%s" % (rel, exc, where))
+            failed = failed or malformed
             continue
         except QuotedStamp as exc:
             notes.append(
@@ -260,10 +214,7 @@ def _plan(root, check):
             failed = True
             continue
         except DuplicateStamp as exc:
-            notes.append(
-                "%s: has %s `%s:` keys, one allowed; left as it is"
-                % (rel, exc, corpus_level.DOC_FORMAT_KEY)
-            )
+            notes.append("%s: %s; left as it is" % (rel, exc))
             failed = True
             continue
         except ForeignStamp as exc:
@@ -313,15 +264,7 @@ def main(argv=None):
             % conflict_guard.next_run(args.finish_with, "run the job again"),
         )
     try:
-        rows, notes, failed, any_governed = _plan(root, args.check)
-    except playbook_lock.LockUnreadable as exc:
-        return report(
-            ExitCode.USAGE,
-            "stamp_docs: refused",
-            "the playbook lock cannot be trusted: %s" % exc,
-            "repair it with the playbook sync, or restore it from git, then %s"
-            % conflict_guard.next_run(args.finish_with, "run the job again"),
-        )
+        rows, notes, failed, any_governed = _plan(root)
     except config_loader.ConfigError as exc:
         refusal = config_loader.refusal_cause(exc)
         if refusal is None:
@@ -352,7 +295,7 @@ def main(argv=None):
             print(rel)
     if not any_governed:
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "stamp_docs: no governed document under the root",
             root,
             "run it at the project root, or pass --root%s"
@@ -372,11 +315,10 @@ def main(argv=None):
         if failed:
             what.append("a document could not be stamped")
             remedy.append(
-                "keep one `%s:` line in each unstampable one or make it readable"
-                % corpus_level.DOC_FORMAT_KEY
+                "repair each named frontmatter key or make the document readable"
             )
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "stamp_docs: %s" % " and ".join(what),
             "each is named above",
             "%s, then %s%s"
@@ -390,14 +332,14 @@ def main(argv=None):
         )
     if args.check and rows:
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "stamp_docs: a governed document has no format stamp",
             "%d listed above" % len(rows),
             conflict_guard.next_run(
                 args.finish_with, "run `python3 scripts/jobs/stamp_docs.py`"
             ),
         )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

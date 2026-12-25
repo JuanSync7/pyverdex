@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
 title: check_structure — the deterministic conventions gate
-summary: Stdlib-only, 3.6-safe enforcement of CONVENTIONS.md — labeling, taxonomy, package boundaries, tool/agent governance, manifest and ruleset parity, twin parity and promised pyproject settings in both twins, the machine-readable module contract, Makefile help parity, cross-reference resolution, check-catalogue parity, rosters, practice mechanisms, policy reachability, writer rerun declarations, make-target effect labels, child-process environments, ADR number spaces, and work naming (checks A-Z), then the project's own checks: each top-level module in the directory config/project.json structure.project_checks names (a key the template never ships), whose check(root) findings, returned or reported through err()/warn(), are reported as project:<stem> and whose every failure, a module name that is not a readable file included, is an error naming it (docs/adr/keel/K-0014-project-owned-structure-checks.md). A finding checks A-Z build from configured text never shows a value, member, key name or path segment that holds an `@`: each passes through config_loader.shown. Shared Markdown scanning follows CommonMark containers, fence boundaries and HTML blocks of types 1 to 7; inline comments are blanked outside fences. Exit 1 on judged errors; warnings never fail the build. The CLI refuses loader-refused project or practices files with exit 2 for a conflict hunk and 14 otherwise, and practices section or numeric Python floor faults with exit 14. ADR widths are bounded by file-name byte limits before allocation; policy pattern faults are one key-naming FAILURE finding without pattern or exception text. Sections fully match [0-9]{1,4} before conversion; source rerun_proof section faults stay one FAILURE finding. An absent manifest keeps its finding.
+summary: Stdlib-only, 3.6-safe enforcement of CONVENTIONS.md — labeling, taxonomy, package boundaries, tool/agent governance, manifest and ruleset parity, twin parity and promised pyproject settings in both twins, the machine-readable module contract, Makefile help parity, cross-reference resolution, leftover merge-conflict markers, check-catalogue parity, rosters, practice mechanisms, policy reachability, writer rerun declarations, make-target effect labels, child-process environments, ADR number spaces, and work naming (checks A-Z), then the project's own checks: each top-level module in the directory config/project.json structure.project_checks names (a key the template never ships), whose check(root) findings, returned or reported through err()/warn(), are reported as project:<stem> and whose every failure, a module name that is not a readable file included, is an error naming it (docs/adr/keel/K-0014-project-owned-structure-checks.md). A finding checks A-Z build from configured text never shows a value, member, key name or path segment that holds an `@`: each passes through config_loader.shown. Shared Markdown scanning follows CommonMark containers, fence boundaries and HTML blocks of types 1 to 7; inline comments are blanked outside fences. Exit 1 on judged errors; warnings never fail the build. The CLI refuses loader-refused project or practices files with exit 2 for a conflict hunk and 14 otherwise, and practices section faults with exit 14. ADR widths are bounded by file-name byte limits before allocation; policy pattern faults are one key-naming FAILED finding without pattern or exception text. Sections fully match [0-9]{1,4} before conversion; source rerun_proof section faults stay one FAILED finding. An absent manifest keeps its finding.
 
 check_structure.py - enforce the project conventions (see CONVENTIONS.md).
 
 Checks:
-  A. Frontmatter validity on README.md / AGENT.md / CLAUDE.md, docs/**,
+  A. Frontmatter validity on README.md / AGENTS.md / CLAUDE.md, docs/**,
      test-docs/** *.md, and agents/**/*.tool.md; a 'deprecated' or
      'superseded' document names its successor in superseded_by; every
      kind: doc Markdown source or twin carries form from FORMS, other kinds
@@ -18,13 +18,23 @@ Checks:
      reads through a link). structure.project_checks is absent, null or a
      declared name, and a declared project-checks dir holds at least one
      module
-  C. Each src/ directory containing *.py is a package: __init__.py with __all__
+  C. Each src/ directory containing *.py is a package: __init__.py whose
+     __all__ is one literal list or tuple of strings, each name listed once and
+     either bound in the file or the name of a sibling module or package,
+     judged from the syntax tree by standard_checks.judge_init
+     (the same function scripts/standard_checks.py runs on any repository).
+     Assign __all__ once at module level (plain or annotated, with a value).
+     Any other occurrence at any depth is an ERR; check_E refuses that
+     export declaration. An __init__.py under any other CODE_ROOTS directory
+     is judged by the same rule as a WARN; one that holds no statement but a
+     docstring is not judged there, and no __init__.py is required. A listed
+     name only a star import may supply is a WARN everywhere
   D. The __init__ boundary: no absolute import of another package's _private module,
      no `from pkg import _sub`, and no imported `pkg._sub` attribute chain of a
      private submodule from outside pkg. A .py file any check cannot parse is
      one ERR, unless this interpreter is
-     older than layers.backend.python's floor: then the run prints one WARN
-     counting the files `make check` judges instead
+     older than pyproject.toml's requires-python floor: then the run prints one WARN
+     counting the files and naming check_C among the checks not run for them
   E. Authored coverage (ERR): every __all__-exported symbol defined in-file
      has a docstring — the corpus's symbol summaries (WARN until ADR-K-0008)
   F. Tool specs governed (ERR) + accountability: config/project.json
@@ -38,19 +48,24 @@ Checks:
   H. Project facts in config/project.json agree with the tree (ERR), and an
      absent manifest, an escaping layers.frontend.root or an unsafe
      tests.cache_dir shape is an ERR; path shape is judged without git and
-     structural walks exclude the confined cache;
+     structural walks exclude the confined cache; a child-environment refusal
+     WARNs that cache/excluded-tree git state is unverified, leaving those
+     trees visible and still reporting shape errors;
      an undeclared leftover stack/transport dir
      WARNs (CONVENTIONS section 15).
      An optional 'runtimes' block is validated the same way (section 16)
-  I. Agent-rules symlink (ERR): every CLAUDE.md is a symlink to its sibling
-     AGENT.md, and every AGENT.md has that sibling (CONVENTIONS section 5)
+  I. Agent-rules import (ERR): every CLAUDE.md is a regular file holding exactly
+     @AGENTS.md and a newline, beside an AGENTS.md, and every AGENTS.md has that
+     CLAUDE.md (CONVENTIONS section 5)
   J. No third-party exception leaks across a library boundary (ERR): a raise of
      an exception TYPE imported from a foreign (non-local, non-stdlib) module
      (coding-practices; owned-exception-boundary in config/practices.json)
   K. Frozen-config gate (ERR): a class carrying the DECLARED marker
      (tokens.config_marker, "# practice: frozen-config") must be provably
      immutable (frozen dataclass / NamedTuple / attrs-frozen); else wrap or waive
-     with "# practice-ok". Keyed on the marker, never a *Config name suffix (§18)
+     with "# practice-ok". Imported proof names must be bound exactly once across
+     all scopes; a second binding is refused with its line. Keyed on the marker,
+     never a *Config name suffix (§18)
   L. Naked-tensor domain gate (WARN): only when the cuda profile is enabled
      (project.json practices.profiles), a function parameter annotated with a
      bare tensor base type (tokens.tensor_base_types) and no shape comment WARNs.
@@ -59,7 +74,8 @@ Checks:
      policy declared in config/practices.json rulesets — every ruff extend_select
      family is selected, every mypy flag is enforced, no 'deferred' family is
      selected, no ruff per-file-ignore or per-module mypy relaxation is
-     undeclared (config/practices.json rulesets; CONVENTIONS section 15)
+     undeclared (config/practices.json rulesets; CONVENTIONS section 15).
+     A child-environment refusal ERRs: tracked Ruff sources are unverified
   N. Template twin parity (ERR): every `*.jinja` twin is declared in
      config/project.json template.twins and matches its declared kind — a parity
      twin carries no stale non-templated line, a divergence twin still diverges,
@@ -85,7 +101,9 @@ Checks:
      is named in front of it (`docs/guides/python-style.md §3`). Links inside
      fenced or inline code are illustrations and are not checked.
      CHANGELOG.md has one title, configured release and category headings,
-     and no deeper headings; missing or headingless history is an error
+     and no deeper headings; missing or headingless history is an error.
+     No text file a commit could carry holds a line that opens or closes a
+     merge conflict (scripts/jobs/conflict_guard.py's grammar)
   R. Check catalogue parity (ERR): docs/guides/deterministic-checks.md and
      the triggers agree on one membership — every catalogued script exists,
      an error-tier row is reachable from `make check-all`, a report row is
@@ -101,7 +119,7 @@ Checks:
      `enforced_by` names a check letter, script, test, make target or guide
      section that exists (a closed grammar; ruff/mypy codes are accepted)
   U. Policy documents are reachable (ERR): a practice enforced BY a document
-     must sit within one hop of the root AGENT.md -- named there, or named in
+     must sit within one hop of the root AGENTS.md -- named there, or named in
      a document named there. A rule nobody reads is unenforceable in principle
   V. Writers declare their second run (ERR): a module that writes to the
      filesystem says `effect: writes` in its header and says what re-running
@@ -147,9 +165,15 @@ Checks:
      allowlist copies), `models.credential_env` and `models.allowed_hosts`
      are well-formed, as is `evidence.run_date` (scripts/run_date.py
      `policy`), whose variable `child_env.names` must list. Names resolve
-     with Python's scope rules; a spawn through an unresolvable receiver
-     (`self.runner(...)`, an alias of the module) or a parent value crossing a
-     function parameter is under-reported, never over-reported
+     with Python's scope rules. Two additive spawn-flow tier rules resolve
+     once-bound imported module/attribute receivers and literal getattr/importlib/
+     __import__ names, and report visible parent-environment values passed through
+     same-module undecorated function parameters to build_child_env(extra=...).
+     The direct rule still refuses parameters, *args over env and **kwargs.
+     Methods as forwarders, factories, computed names, decorated functions,
+     unresolved receivers and cross-module calls/values remain unseen.
+     Parameter values copied into locals are not followed; rebound parameters
+     and positional arguments from the first *arg onward are not linked.
   Y. ADR number spaces (ERR): config/project.json `adr` is well-formed once
      the tree holds a `kind: adr` document; a project-space ADR is
      NNNN-<slug>.md without the template prefix, a template-space ADR is
@@ -180,15 +204,20 @@ real `copier update` leaves.
 import argparse
 import ast
 import collections
+import fnmatch
+import gc
+import importlib.machinery
 import importlib.util
 import io
+import json
 import os
 import posixpath
 import re
 import shlex
 import sys
 import tokenize
-from typing import Any, Dict, List, Optional, Pattern, Tuple, cast
+import unicodedata
+from typing import Any, Dict, List, Optional, Pattern, Set, Tuple, cast
 from urllib.parse import unquote
 
 # The allowlist's owner is scripts/child_env.py, beside this file; reading its
@@ -198,6 +227,7 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 # Mypy cannot resolve the runtime scripts/ path used by hook sibling imports.
+import atomic_write  # noqa: E402
 import bounded_match  # type: ignore[import-not-found]  # noqa: E402
 import changed_cache  # noqa: E402
 import child_env  # noqa: E402
@@ -207,19 +237,69 @@ import config_loader  # noqa: E402
 import corpus_level  # noqa: E402
 import exit_codes  # noqa: E402
 import git_tree  # noqa: E402
-import markdown_html_data  # noqa: E402
+import markdown_reader  # noqa: E402
+import optional_import  # noqa: E402
 import run_date  # noqa: E402
 import shell_gate  # noqa: E402
+import standard_checks  # noqa: E402
 from corpus_level import (  # noqa: E402,F401 - re-exported for check_A's readers
+    IMPORT_STUB_NAME,
+    IMPORT_STUB_TEXT,
     UNREADABLE_README,
     UNREADABLE_VISIBILITY,
     frontmatter_keys,
     is_governed,
+    is_import_stub,
     read_readme,
     readme_chain,
     readmes_upward,
+    served_chain,
     split_frontmatter,
 )
+from document_kinds_data import DOCUMENT_KINDS  # noqa: E402
+from jobs import conflict_guard  # type: ignore[import-not-found]  # noqa: E402
+from markdown_reader import (  # noqa: E402,F401 - re-exported for its older importers
+    _ASCII_NUMBER,
+    _ATX_HEADING,
+    _ATX_HEADING_ANY,
+    _BACKTICK_RUN,
+    _BLOCK_INDENT,
+    _HTML_ANCHOR,
+    _ITEM_START,
+    _LINK_DEFINITION,
+    _LIST_MARKER,
+    _MD_LINK,
+    _NUMBERED_HEADING,
+    _ONE_LINE_BLOCK,
+    _QUOTE_MARK,
+    _SETEXT_UNDERLINE,
+    _TAB_STOP,
+    _THEMATIC_BREAK,
+    _URL_SCHEME,
+    HTML_BLOCK_TYPE_6_TAGS,
+    HTML_BLOCK_TYPE_7,
+    _after_quote_mark,
+    _anchors,
+    _block_start,
+    _continued,
+    _fence_scan,
+    _frontmatter_end,
+    _heading_slug,
+    _item_column,
+    _link_document,
+    _markdown_headings,
+    _numbered_sections,
+    _once,
+    _prose_lines,
+    _read_prose,
+    _reference_definition_lines,
+    _resolve_link,
+    blank_code_spans,
+    code_spans,
+    markdown_paragraphs,
+)
+from markdown_reader import INLINE_CODE as _INLINE_CODE  # noqa: E402,F401
+from markdown_reader import unfenced_lines as _unfenced_lines  # noqa: E402
 
 # Run as a script this module is `__main__`; a project check's `import
 # check_structure` must get THIS module (its live ROOT and helpers), not load a
@@ -247,7 +327,7 @@ PROJECT_READS = (
     "pyproject.toml",
 )
 PROJECT_PATHS_NOT_READ = (
-    ("AGENT.md", "looked up by name in the Markdown walk, never opened at the root"),
+    ("AGENTS.md", "looked up by name in the Markdown walk, never opened at the root"),
     ("CLAUDE.md", "a label-file basename every directory is checked for"),
     ("README.md", "a label-file basename every directory is checked for"),
     (
@@ -274,41 +354,8 @@ IGNORE_DIRS = {
     "htmlcov",
 }
 
-KINDS = {
-    "readme",
-    "rules",
-    "package",
-    "module",
-    "tests",
-    "test-doc",
-    "doc",
-    "spec",
-    "design",
-    "adr",
-    "config",
-    "script",
-    "agent",
-    "mcp",
-    "api",
-    "wiki",
-    "demo",
-    "model",
-    "eval",
-    "container",
-    "ops",
-    "tool",  # agents/tools/*.tool.md adapters
-}
 FORMS = {"guide", "reference", "index", "explanation", "runbook"}
 LAYERS = {"frontend", "backend", "shared", "app", "cross-cutting", "n/a"}
-STATUSES = {
-    "draft",
-    "stable",
-    "deprecated",
-    "template",  # general lifecycle
-    "proposed",
-    "accepted",
-    "superseded",  # ADR lifecycle
-}
 # The frontmatter `visibility` vocabulary, least restrictive first: the order
 # CONVENTIONS §1 lists it in, and the one build_corpus ranks a node's chain by.
 VISIBILITY_ORDER = ("public", "internal", "confidential", "restricted")
@@ -355,7 +402,6 @@ TAXONOMY = [
     "ops",
     "models",
     "runtimes",
-    "playbooks",
 ]
 REQUIRED_TOPLEVEL = ["src", "tests", "docs"]
 CODE_ROOTS = [
@@ -413,16 +459,75 @@ def rel(p: str) -> str:
     return os.path.relpath(p, ROOT)
 
 
+def _unlistable(error):
+    """os.walk's onerror: one error naming a directory that exists and cannot
+    be listed, once per run however many checks walk it, so the files under it
+    are not taken for none. A directory that is gone or is no directory (a root
+    a check names and the tree may not have) is not an error here."""
+    if isinstance(error, (FileNotFoundError, NotADirectoryError)):
+        return
+    where = getattr(error, "filename", None)
+    key = "unlistable:" + str(where)
+    if key in _READ_REPORTED:
+        return
+    _READ_REPORTED.add(key)
+    err(
+        "%s: cannot list this directory (%s), so no check judges the files under "
+        "it -- restore read access, or leave the directory out of the checkout"
+        % (
+            rel(where) if where else "a directory",
+            getattr(error, "strerror", None) or error,
+        )
+    )
+
+
+# What the run in progress has derived, by function and input, so the checks that
+# ask one question of one input share the answer. Measured on a small generated
+# project: 1769 parses of 403 files, one document's anchors computed 324 times
+# across its links, and 266 git processes for one list of left-out directories.
+# None outside run_checks, which opens it before the first check and drops it
+# after the last: a file changed between two runs, or between two direct calls
+# of a check, is read again.
+_RUN_MEMO: Optional[Dict[Tuple[Any, ...], Any]] = None
+
+
+def _tree_of(text, filename="<unknown>"):
+    """ast.parse of *text*, one tree per run for each text, whatever files hold
+    it. A text that does not parse raises on each call, naming *filename*. No
+    check changes a tree."""
+    if _RUN_MEMO is None:
+        return ast.parse(text, filename=filename)
+    slot = (_tree_of, text)
+    if slot not in _RUN_MEMO:
+        _RUN_MEMO[slot] = ast.parse(text, filename=filename)
+    return _RUN_MEMO[slot]
+
+
+def _nodes(tree):
+    """The nodes of a whole module *tree*, in ast.walk's order, listed once per
+    run: every check that reads Python walks all of them."""
+    if _RUN_MEMO is None:
+        return ast.walk(tree)
+    # The list opens with *tree*, which keeps its id from being reused.
+    slot = (_nodes, id(tree))
+    if slot not in _RUN_MEMO:
+        found = [tree]
+        for node in found:  # grows as it is read, which is ast.walk's queue
+            found.extend(ast.iter_child_nodes(node))
+        _RUN_MEMO[slot] = found
+    return _RUN_MEMO[slot]
+
+
 def walk(root):
     """os.walk of *root* that never enters an IGNORE_DIRS directory nor one of
     the directories the checkout leaves out (changed_cache.left_out_trees: the
     loop cache, and each structure.excluded_trees entry git ignores and does
-    not track). Asked once per walk, never once per directory."""
+    not track). Git is asked once per run, never once per directory."""
     left_out = _left_out_dirs(_checkout_of(root))
     if os.path.realpath(root) in left_out:
         return
     names = {os.path.basename(path) for path in left_out}
-    for dirpath, dirnames, filenames in os.walk(root):
+    for dirpath, dirnames, filenames in os.walk(root, onerror=_unlistable):
         dirnames[:] = [
             d
             for d in dirnames
@@ -450,7 +555,12 @@ def _checkout_of(root):
 def _left_out_dirs(checkout):
     """The absolute directories of *checkout* every walk leaves outside it, as
     changed_cache.left_out_trees names them; () for a manifest it cannot read
-    (run_checks on that tree reports it)."""
+    (run_checks on that tree reports it). Asked of git once per run."""
+    return _once(_ask_left_out_dirs, checkout)
+
+
+def _ask_left_out_dirs(checkout):
+    """_left_out_dirs' answer, from the manifest and git."""
     if checkout == ROOT:
         manifest = _read_json_config(os.path.join("config", "project.json"))
     else:
@@ -501,7 +611,8 @@ _REFUSED = object()
 # every reader states the SAME closed set: anything outside it is a bug in the
 # gate, and a gate must fail loudly on its own bugs rather than warn and skip.
 UNREADABLE = (OSError, ValueError)  # ValueError covers UnicodeDecodeError
-UNPARSEABLE = UNREADABLE + (SyntaxError,)  # ...plus ast.parse (NUL -> ValueError)
+# ...plus ast.parse: a NUL is a ValueError, the parser's depth limits the last two.
+UNPARSEABLE = UNREADABLE + (SyntaxError, RecursionError, MemoryError)
 
 
 def _read_text(path, report):
@@ -566,41 +677,11 @@ def _read_json_config(relpath):
 # interpreter is older than the project's floor, which run_checks prints once.
 _PARSE_REPORTED = set()
 _PARSE_DEFERRED = set()
-_FLOOR_OPERATORS = (">=", "~=", "==")
 
 
 def _declared_python_floor():
-    """(major, minor) from config/project.json layers.backend.python's lower
-    bound (`>=`, `~=`, `==` or a bare version), None when none is declared,
-    or _REFUSED when a config fault prevents deciding the floor."""
-    proj = _read_json_config(os.path.join("config", "project.json"))
-    if proj is _REFUSED:
-        return _REFUSED
-    layers = proj.get("layers") if isinstance(proj, dict) else None
-    backend = layers.get("backend") if isinstance(layers, dict) else None
-    spec = backend.get("python") if isinstance(backend, dict) else None
-    if not isinstance(spec, str):
-        return None
-    for clause in spec.split(","):
-        version = clause.strip()
-        for op in _FLOOR_OPERATORS:
-            if version.startswith(op):
-                version = version[len(op) :].strip()
-                break
-        parts = version.split(".")
-        if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
-            if _ASCII_NUMBER.fullmatch(parts[0]) and _ASCII_NUMBER.fullmatch(parts[1]):
-                return int(parts[0]), int(parts[1])
-            finding = (
-                "config/project.json: layers.backend.python '%s' has a "
-                "major or minor version that cannot be read as an integer "
-                "-- use one to four ASCII digits per part" % _shown(spec)
-            )
-            _CONFIG_REFUSALS["config/project.json"] = (False, [finding])
-            if finding not in errors:
-                err(finding)
-            return _REFUSED
-    return None
+    """The declared major/minor floor from pyproject.toml, or None."""
+    return optional_import.required_min(ROOT)
 
 
 def _parse_python(full):
@@ -614,31 +695,48 @@ def _parse_python(full):
     first, which refuses an interpreter below the floor, and judge the file.
     `make check` runs whatever `PY` is (host python3 with no .venv), so it can
     defer too.
-    With no floor to compare against the file is the error (fail closed). A
+    Absent or unreadable floors keep a syntax failure as an error. A
     file that cannot be decoded is an error under any interpreter.
     """
     try:
         # utf-8-sig: a BOM file is valid importable Python (ADR-K-0008 review).
         with open(full, encoding="utf-8-sig") as fh:
             text = fh.read()
-        return text, ast.parse(text, filename=full)
+        return text, _tree_of(text, full)
     except SyntaxError as e:
+        failure = e
+    except UNPARSEABLE as e:
+        failure = e
+    _python_parse_failure(full, failure)
+    return None
+
+
+def _python_parse_failure(full, failure):
+    """Report one parse or symbol-analysis refusal, deferring on an old interpreter."""
+    if (
+        isinstance(failure, OSError)
+        and os.path.islink(full)
+        and not os.path.exists(full)
+    ):
+        # The inventory owns this diagnosis; a parse error would count the
+        # same missing target again, whichever check reaches it first.
+        _existing_files(os.path.dirname(full), [os.path.basename(full)])
+        _PARSE_REPORTED.add(full)
+        return
+    if isinstance(failure, SyntaxError):
         floor = _declared_python_floor()
-        if floor is _REFUSED:
-            return None
         if floor is not None and sys.version_info[:2] < floor:
             _PARSE_DEFERRED.add(rel(full).replace(os.sep, "/"))
-            return None
-        failure = e
-    except UNREADABLE as e:
-        failure = e
+            return
     if full not in _PARSE_REPORTED:
         _PARSE_REPORTED.add(full)
+        line = getattr(failure, "lineno", None)
+        location = "%s:%d" % (rel(full), line) if line is not None else rel(full)
         err(
             "%s: cannot be parsed under Python %d.%d (%s), so no check that reads "
             "Python judges it -- fix it until `%s -m py_compile %s` accepts it"
             % (
-                rel(full),
+                location,
                 sys.version_info[0],
                 sys.version_info[1],
                 failure,
@@ -646,7 +744,6 @@ def _parse_python(full):
                 rel(full),
             )
         )
-    return None
 
 
 def _parse_deferral_note():
@@ -654,13 +751,11 @@ def _parse_deferral_note():
     if not _PARSE_DEFERRED:
         return None
     names = sorted(_PARSE_DEFERRED)
-    proj = _read_json_config(os.path.join("config", "project.json"))
-    if proj is _REFUSED:
-        return None
-    spec = proj["layers"]["backend"]["python"]
+    spec = ">=%d.%d" % _declared_python_floor()
     return (
         "%d Python file(s) were not judged: Python %d.%d cannot parse them, and "
-        "config/project.json layers.backend.python asks for %s -- `make check-all` "
+        "checks that read Python (including check_C) were not run for these files; "
+        "pyproject.toml project.requires-python asks for %s -- `make check-all` "
         "and `make verify` refuse this interpreter and judge them under one that "
         "meets it (%s)"
         % (
@@ -675,12 +770,12 @@ def _parse_deferral_note():
 
 def parse_frontmatter(path):
     try:
-        with open(path, encoding="utf-8") as fh:
+        with open(path, encoding="utf-8", newline="") as fh:
             text = fh.read()
     except UNREADABLE as e:
         err("%s: cannot read (%s)" % (rel(path), e))
         return {}
-    return frontmatter_keys(text)
+    return frontmatter_keys(text.lstrip("\ufeff"))
 
 
 def _check_doc_stamp(path, fm):
@@ -722,71 +817,106 @@ def _check_doc_stamp(path, fm):
         )
 
 
-def _check_one_stamp_key(path):
-    """Name a block that writes the stamp key more than once: the dict
-    parse_frontmatter returns keeps the last, so _check_doc_stamp alone judges
-    only one of them and which one depends on their order."""
+def _check_frontmatter_spelling(path):
+    """Name ambiguous top-level keys and a leading byte-order mark with their fixes."""
     try:
-        with open(path, encoding="utf-8") as fh:
-            values = corpus_level.top_level_values(
-                fh.read(), corpus_level.DOC_FORMAT_KEY
+        with open(path, encoding="utf-8", newline="") as fh:
+            text = fh.read()
+    except UNREADABLE:  # noqa: DROP001 -- parse_frontmatter reports unreadable files
+        return set()
+    if text.startswith("\ufeff"):
+        err("%s:1: leading byte-order mark; remove the mark" % rel(path))
+        text = text[1:]
+    keys = frontmatter_keys(text)
+    if keys is None:
+        return set()
+    quoted = corpus_level.quoted_top_level_keys(text)
+    for number, key, _value in corpus_level.frontmatter_key_lines(text):
+        if key in quoted:
+            err(
+                "%s:%d: key %s is written quoted; write it bare"
+                % (rel(path), number, key)
             )
-    except UNREADABLE:  # noqa: DROP001 -- parse_frontmatter reported the unreadable file
-        return
-    if values is not None and len(values) > 1:
+    for number, bare in corpus_level.duplicate_frontmatter_keys(
+        text, template=path.endswith(".jinja")
+    ):
         err(
-            "%s: more than one top-level '%s' key (%d); keep one"
-            % (rel(path), corpus_level.DOC_FORMAT_KEY, len(values))
+            "%s:%d: more than one top-level '%s' key; keep one"
+            % (rel(path), number, bare)
         )
+    return {key[1:-1] for key in quoted}
 
 
-def _check_quoted_stamp_key(path):
-    """True, and one error naming the spellings, when the block writes the stamp
-    key in quotes. A YAML reader reads `"schema":` as the key and this gate's
-    line reader does not, so the spelling is refused whole: the stamp is neither
-    reported missing nor judged from the one key the line reader sees."""
-    try:
-        with open(path, encoding="utf-8") as fh:
-            quoted = corpus_level.quoted_top_level_keys(
-                fh.read(), corpus_level.DOC_FORMAT_KEY
-            )
-    except UNREADABLE:  # noqa: DROP001 -- parse_frontmatter reported the unreadable file
-        return False
-    if quoted:
-        err(
-            "%s: the stamp key is written quoted (%s); write it bare, as '%s: %s'"
-            % (
-                rel(path),
-                ", ".join(quoted),
-                corpus_level.DOC_FORMAT_KEY,
-                corpus_level.doc_stamp(),
-            )
+def document_kind_registry(manifest: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """The shipped rows, each with the project's extra homes, plus its own kinds."""
+    added, homes = ("document_kinds", "extra"), ("document_kinds", "extra_homes")
+    values = config_loader.resolve(
+        manifest,
+        config_loader.rows(added, homes),
+        config_loader.CONFIG_FILE,
+        environ={},
+    )
+    faults = []
+    rebound = sorted(set(values[added]).intersection(DOCUMENT_KINDS))
+    if rebound:
+        faults.append(
+            "config/project.json: document_kinds.extra: kinds %s belong to keel; "
+            "add a new kind, or give one more folders in document_kinds.extra_homes"
+            % config_loader.listed(rebound)
         )
-    return bool(quoted)
+    unknown = sorted(set(values[homes]).difference(DOCUMENT_KINDS))
+    if unknown:
+        faults.append(
+            "config/project.json: document_kinds.extra_homes: kinds %s are not keel's; "
+            "name a project kind's folders in its document_kinds.extra row"
+            % config_loader.listed(unknown)
+        )
+    if faults:
+        raise config_loader.WrongValue(config_loader.CONFIG_FILE, faults)
+    kinds = dict(DOCUMENT_KINDS, **values[added])
+    for kind, folders in values[homes].items():
+        kinds[kind] = dict(kinds[kind], homes=kinds[kind]["homes"] + tuple(folders))
+    return kinds
 
 
-def check_frontmatter(path, seen_ids):
+def check_frontmatter(path, seen_ids, kinds=None):
+    if kinds is None:
+        try:
+            manifest = config_loader.read(ROOT)
+        except config_loader.ConfigAbsent:  # noqa: DROP001 -- a tree without the file has added no kinds, so the shipped rows are the whole answer
+            manifest = {}
+        kinds = document_kind_registry(manifest)
+
     fm = parse_frontmatter(path)
+    quoted_keys = _check_frontmatter_spelling(path)
     if fm is None:
         err("%s: missing or unterminated frontmatter block" % rel(path))
         return
-    quoted_stamp = _check_quoted_stamp_key(path)
     for k in REQUIRED_KEYS:
-        if k == corpus_level.DOC_FORMAT_KEY and quoted_stamp:
+        if k in quoted_keys:
             continue  # named above as the quoted spelling it is
         if not fm.get(k):
             err("%s: frontmatter missing required key '%s'" % (rel(path), k))
     _check_doc_stamp(path, fm)
-    _check_one_stamp_key(path)
-    if fm.get("kind") and fm["kind"] not in KINDS:
+    if fm.get("kind") and fm["kind"] not in kinds:
         err("%s: invalid kind '%s'" % (rel(path), fm["kind"]))
     _check_form(path, fm)
     if fm.get("layer") and fm["layer"] not in LAYERS:
         err("%s: invalid layer '%s'" % (rel(path), fm["layer"]))
-    if fm.get("status") and fm["status"] not in STATUSES:
+    if fm.get("status") and fm["status"] not in {
+        status for row in kinds.values() for status in row["statuses"]
+    }:
         err("%s: invalid status '%s'" % (rel(path), fm["status"]))
     if fm.get("visibility") and fm["visibility"] not in VISIBILITIES:
         err("%s: invalid visibility '%s'" % (rel(path), fm["visibility"]))
+    # Corpus: it ranks by these, and serves the text as written, so quotes or a
+    # trailing comment would reach the reader as part of the date.
+    for k in ("created", "updated"):
+        if fm.get(k) and not config_loader.is_iso_date(fm[k]):
+            err(
+                "%s: invalid %s '%s' -- write a calendar date as bare YYYY-MM-DD"
+                % (rel(path), k, fm[k])
+            )
     # Corpus: id must be unique across the corpus.
     fid = fm.get("id")
     if fid:
@@ -827,7 +957,7 @@ def _check_form(path: str, fm: Dict[str, str]) -> None:
     try:
         with open(path, encoding="utf-8") as fh:
             for number, line in enumerate(fh.read().splitlines()[1:], 2):
-                if line.strip() == "---":
+                if corpus_level.opens_frontmatter(line):
                     break
                 if (
                     line[:1] not in (" ", "\t")
@@ -853,43 +983,37 @@ def sorted_walk(root):
 
 
 def walked_paths(root):
-    """{real path: every path sorted_walk reaches it by, in walk order} for
-    every file under *root*: the paths served_chain ranks one real file by."""
-    walked = {}
-    for dirpath, _, filenames in sorted_walk(root):
-        for f in filenames:
-            full = os.path.join(dirpath, f)
-            walked.setdefault(os.path.realpath(full), []).append(full)
-    return walked
+    """{real path: every path the walk of *root* reaches it by, in walk order}
+    for every file under *root*: the paths served_chain ranks one real file by.
+    The walk is corpus_level.chain_walk with the directories the checkout
+    leaves out, the one a live reader of the chain makes with the set the
+    corpus records of it."""
+    return corpus_level.chain_walk(root, left_out_dirs(root))
+
+
+def left_out_dirs(root):
+    """The real paths of the directories the walk of *root* never enters
+    (changed_cache.left_out_trees of the checkout *root* belongs to), which
+    build_corpus records in the corpus it writes. () for a manifest it cannot
+    read, as walk."""
+    return _left_out_dirs(_checkout_of(root))
 
 
 def kept_markdown(walked):
     """{real path: the path build_corpus keeps} for every `.md` file in
     *walked*, walked_paths of the root: the first `.md` path to it in
-    sorted_walk. A doc reached by a link and by its target is one corpus
-    node, under this path, ranked by served_chain. Pure."""
+    sorted_walk, never the CLAUDE.md import file. A doc reached by a link and by
+    its target is one corpus node, under this path, ranked by served_chain. Pure."""
     kept = {}
     for real, paths in walked.items():
-        named = [p for p in paths if p.endswith(".md")]
+        named = [
+            p
+            for p in paths
+            if p.endswith(".md") and not is_import_stub(os.path.basename(p))
+        ]
         if named:
             kept[real] = named[0]
     return kept
-
-
-def served_chain(path, root, walked):
-    """The README.md paths a file at *path* is served by: readme_chain of
-    every path in *walked* (walked_paths of *root*) to the same real file,
-    and of *path* itself, in walk order, each once. Each readme_chain holds
-    the real file's own chain too, so the strictest level on this chain is
-    the strictest of every chain that reaches the file: no directory name,
-    and so no sort order, decides which chain is left out. build_corpus
-    ranks a node by it and check_A judges the file by it."""
-    chain = []
-    for reached in walked.get(os.path.realpath(path), []) + [path]:
-        for readme in readme_chain(reached, root):
-            if readme not in chain:
-                chain.append(readme)
-    return chain
 
 
 def _relative_chain(path):
@@ -940,12 +1064,21 @@ def _visibility_contradictions(stated, chain=None, unwalked=None):
 
 
 def check_A():
+    manifest = _read_json_config(os.path.join("config", "project.json"))
+    if manifest is _REFUSED:
+        return
+    kinds = document_kind_registry(manifest if isinstance(manifest, dict) else {})
     seen_ids = {}
-    seen_real = set()  # dedupe symlink + target (CLAUDE.md -> AGENT.md)
+    seen_real = set()  # dedupe a file reached by a link and by its target
     doc_count = 0
+    file_count = 0
     # A file is judged at the path build_corpus keeps for it, by served_chain:
     # the node and the chain the corpus serves.
-    walked = walked_paths(ROOT)
+    try:
+        walked = walked_paths(ROOT)
+    except corpus_level.ChainWalkRefused as exc:
+        err(str(exc))
+        walked = {}
     kept = kept_markdown(walked)
 
     def served(path):
@@ -954,6 +1087,7 @@ def check_A():
     judged = []  # the served path of every governed file, in walk order
     stated = {}  # the served path -> the visibility its frontmatter states
     for dirpath, _, filenames in sorted_walk(ROOT):
+        file_count += len(filenames)
         top = rel(dirpath).split(os.sep)[0]
         for f in filenames:
             if not f.endswith((".md", ".md.jinja")):
@@ -971,20 +1105,24 @@ def check_A():
             if f.endswith(".md.jinja"):
                 # A twin shares its source's id; judge its facet without
                 # adding a second corpus identity or visibility chain.
+                if fm is None:
+                    check_frontmatter(full, seen_ids, kinds)
+                    continue
                 _check_form(full, fm)
                 # The stamp is the one required key a twin states in plain
                 # text; the rest of its block may hold template expressions.
-                quoted_stamp = _check_quoted_stamp_key(full)
+                quoted_stamp = (
+                    corpus_level.DOC_FORMAT_KEY in _check_frontmatter_spelling(full)
+                )
                 if not fm.get(corpus_level.DOC_FORMAT_KEY) and not quoted_stamp:
                     err(
                         "%s: frontmatter missing required key '%s'"
                         % (rel(full), corpus_level.DOC_FORMAT_KEY)
                     )
                 _check_doc_stamp(full, fm)
-                _check_one_stamp_key(full)
             else:
                 judged.append(served(full))
-                check_frontmatter(full, seen_ids)
+                check_frontmatter(full, seen_ids, kinds)
                 if fm:
                     GOVERNED.append((rel(full), fm.get("kind"), fm.get("owner")))
                     if fm.get("visibility"):
@@ -992,7 +1130,7 @@ def check_A():
 
     # With no walked files there is no document population to judge; callers
     # such as audit_project report that empty scan separately.
-    if walked and os.path.isdir(os.path.join(ROOT, "docs")) and doc_count == 0:
+    if file_count and os.path.isdir(os.path.join(ROOT, "docs")) and doc_count == 0:
         err(
             "docs/:1: form check judged zero kind: doc documents; allowed form values: %s"
             % ", ".join(sorted(FORMS))
@@ -1159,10 +1297,15 @@ def check_B():
     declared = _declared_toplevel()
     _PROJECT_CHECKS = None
     for d in TAXONOMY:
-        if os.path.isdir(os.path.join(ROOT, d)):
+        if os.path.isdir(os.path.join(ROOT, d)) and not os.path.islink(
+            os.path.join(ROOT, d)
+        ):
             _require_labels(d)
     # Agent and shared-tool labels do not depend on manifest declarations.
-    for name in _subdirs("agents"):
+    agent_dirs = (
+        [] if os.path.islink(os.path.join(ROOT, "agents")) else _subdirs("agents")
+    )
+    for name in agent_dirs:
         if not name.startswith("."):
             _require_labels(
                 os.path.join("agents", name),
@@ -1184,7 +1327,7 @@ def check_B():
         full = os.path.join(ROOT, name)
         if name.startswith(".") or name in IGNORE_DIRS or not os.path.isdir(full):
             continue  # hidden (section 5), tool dirs, files and dangling links
-        if name in TAXONOMY or name in declared:
+        if name in declared or (name in TAXONOMY and not os.path.islink(full)):
             continue
         # An undeclared symlinked directory WARNs; it is never an ERROR and never
         # silent. walk() is os.walk with followlinks=False, so no check (A, C, D,
@@ -1201,11 +1344,16 @@ def check_B():
         # repository, and a real directory beside a link to it still errors.
         # The cost: a tracked link to an in-repo directory also only warns.
         if os.path.islink(full):
+            advice = (
+                "or replace it with a labelled directory (CONVENTIONS section 2)"
+                if name in TAXONOMY
+                else "or replace it with a labelled directory declared in "
+                "config/project.json structure.extra_toplevel (CONVENTIONS section 2)"
+            )
             warn(
-                "%s/: symlinked directory outside the taxonomy; no check reads "
-                "through a link, so its contents are ungated -- remove it, or "
-                "declare it in config/project.json structure.extra_toplevel "
-                "(CONVENTIONS section 2)" % name
+                "%s/: symlinked directory; no check reads "
+                "through a link, so its contents are ungated -- remove the link "
+                "%s" % (name, advice)
             )
             continue
         err(
@@ -1216,29 +1364,85 @@ def check_B():
         )
 
 
-def check_C():
-    srcroot = os.path.join(ROOT, "src")
-    if not os.path.isdir(srcroot):
+def _all_assignment(tree):
+    """(assignment, refused_line) for one direct top-level `__all__` assignment.
+    Any other occurrence at any depth refuses the module's export declaration.
+    Comments, string contents and attributes on other objects are not names."""
+    occurrences = []
+    for node in _nodes(tree):
+        names = [node.id] if isinstance(node, ast.Name) else _bound_names(node)
+        occurrences.extend(node for name in names if name == "__all__")
+    occurrences.sort(key=lambda node: (node.lineno, node.col_offset))
+    if not occurrences:
+        return None, None
+    if len(occurrences) != 1:
+        return None, occurrences[1].lineno
+    occurrence = occurrences[0]
+    for node in tree.body:
+        if (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and node.targets[0] is occurrence
+        ) or (
+            isinstance(node, ast.AnnAssign)
+            and node.value is not None
+            and node.target is occurrence
+        ):
+            return node, None
+    return None, occurrence.lineno
+
+
+def _is_name(node, name):
+    return isinstance(node, ast.Name) and node.id == name
+
+
+def _package_init_findings(init, report):
+    """Pass each package-boundary finding of the __init__.py at *init* to
+    *report* (err or warn). A file that does not parse is _parse_python's error."""
+    parsed = _parse_python(init)
+    if parsed is None:
+        return  # _parse_python has said why: an unreadable or unparseable file
+    text, tree = parsed
+    if report is not err and not tree.body[1 if ast.get_docstring(tree) else 0 :]:
+        return  # outside src/ an empty __init__.py is a marker with no API
+    _, refused_line = _all_assignment(tree)
+    if refused_line is not None:
+        report(
+            "%s:%d: check_C cannot judge exports: __all__ must occur exactly "
+            "once, as one plain top-level assignment -- write the whole list "
+            "as one assignment" % (rel(init), refused_line)
+        )
         return
-    for dirpath, _, filenames in walk(srcroot):
-        if not any(f.endswith(".py") for f in filenames):
+    try:
+        notes: List[Tuple[int, str]] = []
+        found = standard_checks.judge_init(text, os.path.dirname(init), notes)
+    except SyntaxError as e:
+        _python_parse_failure(init, e)
+        return
+    for line, message in found:
+        report("%s:%d: %s" % (rel(init), line, message))
+    for line, message in notes:
+        warn("%s:%d: %s" % (rel(init), line, message))
+
+
+def check_C():
+    """ERROR for a src/ directory of Python that is no package, or whose
+    __init__.py breaks the __all__ rule. The other code roots hold plain script
+    folders and test trees, so there a missing or empty __init__.py is lawful
+    and a broken rule is a WARN."""
+    for croot in CODE_ROOTS:
+        base = os.path.join(ROOT, croot)
+        if not os.path.isdir(base):
             continue
-        if "__init__.py" not in filenames:
-            err(
-                "%s/: has .py files but no __init__.py (package boundary)"
-                % rel(dirpath)
-            )
-            continue
-        init = os.path.join(dirpath, "__init__.py")
-        try:
-            with open(init, encoding="utf-8-sig") as fh:
-                if "__all__" not in fh.read():
-                    err(
-                        "%s: __init__.py defines no __all__ (public API surface)"
-                        % rel(init)
-                    )
-        except UNREADABLE as e:
-            err("%s: cannot read (%s)" % (rel(init), e))
+        report = err if croot == "src" else warn
+        for dirpath, _, filenames in walk(base):
+            if "__init__.py" in filenames:
+                _package_init_findings(os.path.join(dirpath, "__init__.py"), report)
+            elif croot == "src" and any(f.endswith(".py") for f in filenames):
+                err(
+                    "%s/: has .py files but no __init__.py (package boundary)"
+                    % rel(dirpath)
+                )
 
 
 def _private_segment(dotted):
@@ -1328,6 +1532,43 @@ def _private_attribute_finding(full, node, module):
     return None
 
 
+def _absolute_import_origins(tree):
+    """{name: every dotted origin an absolute import gives it} over the whole
+    file, whatever the scope: a superset of what _Module resolves a name to."""
+    out: Dict[str, Set[str]] = {}
+    for node in _nodes(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                head = a.name.split(".")[0]
+                out.setdefault(a.asname or head, set()).add(
+                    a.name if a.asname else head
+                )
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            for a in node.names:
+                out.setdefault(a.asname or a.name, set()).add(
+                    node.module + "." + a.name
+                )
+    return out
+
+
+def _may_reach_a_package(node, origins):
+    """False when no import of the file, in any scope, makes the value of the
+    attribute *node* a package under ROOT, so _private_attribute_finding has
+    nothing to find and the file's scopes need not be resolved. Most private
+    attributes are `self._x`."""
+    rest = []
+    value = node.value
+    while isinstance(value, ast.Attribute):
+        rest.append(value.attr)
+        value = value.value
+    if not isinstance(value, ast.Name):
+        return False
+    return any(
+        _absolute_package_dir(".".join([origin] + rest[::-1])) is not None
+        for origin in origins.get(value.id, ())
+    )
+
+
 def check_D():
     for croot in CODE_ROOTS:
         base = os.path.join(ROOT, croot)
@@ -1343,7 +1584,8 @@ def check_D():
                     continue
                 tree = parsed[1]
                 module = None
-                for node in ast.walk(tree):
+                origins = _absolute_import_origins(tree)
+                for node in _nodes(tree):
                     if isinstance(node, ast.ImportFrom):
                         for finding in _private_submodule_findings(full, node):
                             err(finding)
@@ -1363,6 +1605,8 @@ def check_D():
                                     % (rel(full), node.lineno, alias.name)
                                 )
                     elif isinstance(node, ast.Attribute) and _private_name(node.attr):
+                        if not _may_reach_a_package(node, origins):
+                            continue
                         if module is None:
                             module = _Module(tree)
                         finding = _private_attribute_finding(full, node, module)
@@ -1370,36 +1614,25 @@ def check_D():
                             err(finding)
 
 
+def _may_name_all(text):
+    """False only when no identifier of the source *text* is `__all__`, so the
+    walk that finds every occurrence can be skipped. Python reads an identifier
+    in its NFKC form, so the text is searched in it too."""
+    return "__all__" in unicodedata.normalize("NFKC", text)
+
+
 def _exported_names(tree):
-    """Return the string elements of a top-level __all__ literal, or []."""
+    """String elements of the sole top-level __all__ literal, or []."""
+    assignment, refused_line = _all_assignment(tree)
+    if assignment is None or refused_line is not None:
+        return []
+    if not isinstance(assignment.value, (ast.List, ast.Tuple)):
+        return []
     out = []
-    for node in tree.body:
-        # An annotated `__all__: list[str] = [...]` is an AnnAssign, not an
-        # Assign — matching only Assign made annotated exports invisible to
-        # this reader (and identically to its twin), found by a mutation check
-        # in the ADR-K-0008 pass. Both readers changed together; the parity is
-        # pinned by tests/unit/scripts/test_check_corpus.py::
-        # test_exported_names_parity_with_the_corpus_reader. Deliberately a
-        # top-level LITERAL reader: `__all__ +=` / .extend / conditional forms
-        # are invisible (zero occurrences in-tree; recorded as deferred in the
-        # hardening plan).
-        targets = []
-        if isinstance(node, ast.Assign):
-            targets = node.targets
-        elif isinstance(node, ast.AnnAssign) and node.value is not None:
-            targets = [node.target]
-        for t in targets:
-            if (
-                isinstance(t, ast.Name)
-                and t.id == "__all__"
-                and isinstance(node.value, (ast.List, ast.Tuple))
-            ):
-                for elt in node.value.elts:
-                    val = getattr(elt, "s", None)  # 3.6 ast.Str
-                    if val is None and isinstance(elt, ast.Constant):
-                        val = elt.value  # 3.8+ ast.Constant
-                    if isinstance(val, str):
-                        out.append(val)
+    for elt in assignment.value.elts:
+        val = _literal_str(elt)
+        if val is not None:
+            out.append(val)
     return out
 
 
@@ -1420,7 +1653,9 @@ def check_E():
                 parsed = _parse_python(full)
                 if parsed is None:
                     continue
-                tree = parsed[1]
+                text, tree = parsed
+                if not _may_name_all(text):
+                    continue
                 exported = _exported_names(tree)
                 if not exported:
                     continue
@@ -1460,12 +1695,19 @@ _TOOL_SECTIONS = (
 _NOT_BULLET = re.compile(r"^\s*[-*]\s+NOT\b")
 
 
-def _sections(text):
-    """[(heading text, [body lines])] for every `## ` heading outside fenced code."""
+def _sections(text, level=2):
+    """[(heading text, [body lines])] at *level*, outside fenced code.
+
+    The default retains the tool and roster readers' level-two sections.
+    """
     out = []
-    for line in _unfenced_lines(text):
-        if line.startswith("## "):
-            out.append((line[3:].strip(), []))
+    lines = _unfenced_lines(text)
+    headings = {
+        at: name for at, depth, name in _markdown_headings(lines) if depth == level
+    }
+    for at, line in enumerate(lines, 1):
+        if at in headings:
+            out.append((headings[at], []))
         elif out:
             out[-1][1].append(line)
     return out
@@ -1635,6 +1877,63 @@ def _tool_spec_schema_problem(schema):
     return ""
 
 
+_PYTHON_PROGRAM = re.compile(r"python(\d+(\.\d+)*)?")
+# Interpreter flags that take no value, so the word after one is still the script.
+_PYTHON_FLAGS = frozenset(
+    ("-B", "-E", "-I", "-O", "-OO", "-P", "-S", "-b", "-d", "-q", "-s", "-u", "-v")
+)
+
+
+def _module_name(script):
+    """The dotted module a `python -m` names for the script path *script*, or
+    None when it is not a .py file."""
+    if not script.endswith(".py"):
+        return None
+    parts = posixpath.normpath(script)[: -len(".py")].split("/")
+    if parts[-1] == "__main__":
+        parts.pop()
+    return ".".join(parts) if parts else None
+
+
+def _module_shape(script):
+    module = _module_name(script)
+    return "" if module is None else ", `python3 -m %s ...`" % _shown(module)
+
+
+def _command_runs(command, script):
+    """True when the tool_command string, split into words as a shell would,
+    runs *script* (a repo-relative path): the script is the program, or the first
+    word after a python interpreter and its value-less flags, or the module after
+    `-m`. A path that only appears as some other word's argument, in an `echo`
+    or a `-c` string, or a command that does not split, runs nothing."""
+    if not isinstance(command, str):
+        return False
+    try:
+        words = shlex.split(command)
+    except ValueError:  # noqa: DROP001 -- malformed shell quoting cannot prove the command runs the script
+        return False
+    if not words:
+        return False
+    wanted = posixpath.normpath(script)
+    if posixpath.normpath(words[0]) == wanted:
+        return True
+    if not _PYTHON_PROGRAM.fullmatch(posixpath.basename(words[0])):
+        return False
+    rest = words[1:]
+    while rest and rest[0] in _PYTHON_FLAGS:
+        rest = rest[1:]
+    if not rest:
+        return False
+    if rest[0] == "-m":
+        module = _module_name(script)
+        return (
+            len(rest) > 1
+            and module is not None
+            and rest[1] in (module, wanted[: -len(".py")].replace("/", "."))
+        )
+    return posixpath.normpath(rest[0]) == wanted
+
+
 def check_F():
     """ERROR on malformed tool specs, on a refused
     accountability.default_owner, and on a tool/agent doc whose `TBD` owner has
@@ -1669,7 +1968,7 @@ def check_F():
                 if policy is None:
                     continue  # the owner file's own error stands for every spec
                 required, kind, effects = policy
-                if fm.get("kind") != kind:
+                if fm.get("kind") and fm["kind"] != kind:
                     err("%s: tool spec must have kind '%s'" % (rel(full), kind))
                 for key in required:
                     if not fm.get(key):
@@ -1689,10 +1988,21 @@ def check_F():
                         % (rel(full), sorted(effects))
                     )
                 cmd = fm.get("tool_command") or ""
-                if cmd and inv and inv != "none" and inv not in cmd:
+                if cmd and inv and inv != "none" and not _command_runs(cmd, inv):
                     err(
-                        "%s: tool_command does not invoke public_api '%s'"
-                        % (rel(full), inv)
+                        "%s: tool_command %s does not invoke public_api '%s' -- "
+                        "accepted shapes: `python3 %s ...`%s, or `%s ...` as the "
+                        "program (python, python3 and python3.N are the "
+                        "interpreters; the script is the first argument that is not "
+                        "an interpreter flag)"
+                        % (
+                            rel(full),
+                            _quoted(cmd),
+                            _shown(inv),
+                            _shown(inv),
+                            _module_shape(inv),
+                            _shown(inv),
+                        )
                     )
                 text = _read_text(full, err)
                 if text is not None:
@@ -1911,8 +2221,17 @@ def _requires_python():
     text = _read_text(os.path.join(ROOT, "pyproject.toml"), err)
     if text is None:
         return None
-    m = re.search(r'requires-python\s*=\s*(["\'])([^"\']+)\1', text)
-    return m.group(2).strip() if m else None
+    reader = _toml_reader()
+    if reader is None:
+        err("pyproject.toml: cannot read requires-python without tomllib or tomli")
+        return None
+    try:
+        data = reader.loads(text)
+    except ValueError as exc:
+        err("pyproject.toml: cannot read requires-python: " + _shown(str(exc)))
+        return None
+    value = _toml_path(data, ("project", "requires-python"))
+    return value.strip() if isinstance(value, str) else None
 
 
 def _subdirs(relpath):
@@ -2013,7 +2332,12 @@ def check_H():
     Frontend confinement judges the path when this check runs; a link swapped
     later is not caught.
     A declared tests.cache_dir must be checkout-relative and confined, with no
-    empty, . or .. parts; structural walks exclude that cache without git.
+    empty, . or .. parts. Through left_out_trees, the cache and declared
+    structure.excluded_trees entries are excluded only when git tracks nothing
+    at or under them and ignores them. Only confirmed repository absence
+    exempts the cache from refusal; it gets no walk exemption beyond IGNORE_DIRS.
+    A child-environment refusal warns that git state is unverified, retaining
+    shape errors and leaving every unverified tree visible to walkers.
     The changed-tests runner checks git's tracked and ignored state before writing.
     Stdlib JSON, so it runs under the old pre-commit interpreter (no tomllib).
     See CONVENTIONS section 15.
@@ -2030,8 +2354,8 @@ def check_H():
         return
     layers = _expect(manifest.get("layers"), dict, "layers", {})
 
-    # A render has no repository yet; git write authorization belongs to the
-    # changed-tests runner, while the gate judges only the declared path shape.
+    # Shape failures must be reported here because left_out_trees keeps invalid
+    # paths visible without reporting them; its git refusals are reported below.
     if isinstance(manifest.get("tests"), dict) and "cache_dir" in manifest["tests"]:
         try:
             changed_cache.cache_shape(ROOT, manifest)
@@ -2040,10 +2364,27 @@ def check_H():
                 "config/project.json: tests.cache_dir refused (%s) -- choose a confined checkout-relative directory"
                 % _shown(str(exc))
             )
+
     # What every walk leaves out is one function's answer; a refused entry is
     # left out of nothing, so the tree it names is judged until the entry is
     # fixed or removed.
-    for entry, why in changed_cache.left_out_trees(ROOT, manifest).refused:
+    def unverified(why):
+        # The gate judges the tree; the doer refuses the caller's environment.
+        warn(
+            "check_H: tests.cache_dir and structure.excluded_trees git state "
+            "unverified -- %s; correct the child environment or its allowlist, "
+            "then rerun; unverified trees remain visible to walkers" % why
+        )
+
+    left = changed_cache.left_out_trees(ROOT, manifest, on_unverified=unverified)
+    for entry, why in left.refused:
+        if entry == changed_cache.CACHE_NAME:
+            err(
+                "config/project.json: tests.cache_dir refused (%s) -- name a "
+                "checkout-relative directory git ignores and tracks nothing under"
+                % _shown(why)
+            )
+            continue
         err(
             "config/project.json: structure.excluded_trees entry %s refused (%s) -- "
             "name a checkout-relative directory git ignores and tracks nothing "
@@ -2245,33 +2586,50 @@ def _profile_flag_findings(profiles, defined):
 
 
 def check_I():
-    """ERROR when CLAUDE.md is not a symlink to its sibling AGENT.md.
+    """ERROR when CLAUDE.md is anything but the one-line import of AGENTS.md.
 
-    CONVENTIONS section 5: AGENT.md is the canonical, vendor-neutral agent-rules
-    file; CLAUDE.md is a symlink to it so every agent tool reads one source. A
-    regular-file CLAUDE.md is a copy that drifts silently -- require the link.
-    Also flag an AGENT.md with no CLAUDE.md sibling (rules an agent can't find).
+    CONVENTIONS section 5: AGENTS.md is the canonical, vendor-neutral agent-rules
+    file; CLAUDE.md is a regular file holding exactly IMPORT_STUB_TEXT, the one
+    line that makes the agent tool reading it import the sibling AGENTS.md. A
+    symlink fails (a checkout that cannot hold links would lose it) and so does
+    any other content (a copy of the rules drifts silently). A CLAUDE.md with no
+    sibling AGENTS.md imports nothing, and an AGENTS.md with no CLAUDE.md is
+    rules that tool cannot find.
     """
+    want = "the one line '@AGENTS.md' and one newline"
     for dirpath, _, filenames in walk(ROOT):
-        has_agent = "AGENT.md" in filenames
-        if "CLAUDE.md" in filenames:
-            claude = os.path.join(dirpath, "CLAUDE.md")
-            if not os.path.islink(claude):
+        has_agent = "AGENTS.md" in filenames
+        if IMPORT_STUB_NAME in filenames:
+            claude = os.path.join(dirpath, IMPORT_STUB_NAME)
+            if os.path.islink(claude):
                 err(
-                    "%s: must be a symlink to the sibling AGENT.md, not a "
-                    "regular file (CONVENTIONS section 5)" % rel(claude)
+                    "%s: is a symlink; replace it with a regular file holding "
+                    "exactly %s (CONVENTIONS section 5)" % (rel(claude), want)
                 )
-            elif os.readlink(claude) != "AGENT.md":
+            else:
+                try:
+                    with open(claude, "rb") as fh:
+                        held = fh.read()
+                except OSError as exc:
+                    err("%s: cannot be read (%s)" % (rel(claude), exc.strerror))
+                else:
+                    if held != IMPORT_STUB_TEXT.encode("utf-8"):
+                        err(
+                            "%s: must hold exactly %s, the bytes %r, with "
+                            "nothing before or after and the trailing newline "
+                            "included (CONVENTIONS section 5)"
+                            % (rel(claude), want, IMPORT_STUB_TEXT)
+                        )
+            if not has_agent:
                 err(
-                    "%s: symlink target '%s' must be exactly 'AGENT.md' "
-                    "(a relative sibling link)" % (rel(claude), os.readlink(claude))
+                    "%s: has no sibling AGENTS.md for it to import; add the "
+                    "rules file or delete CLAUDE.md (CONVENTIONS section 5)"
+                    % rel(claude)
                 )
-            elif not os.path.isfile(os.path.join(dirpath, "AGENT.md")):
-                err("%s: symlink target AGENT.md does not exist" % rel(claude))
         elif has_agent:
             err(
-                "%s/AGENT.md: has no sibling CLAUDE.md symlink "
-                "(CONVENTIONS section 5)" % rel(dirpath)
+                "%s/AGENTS.md: has no sibling CLAUDE.md; add a regular file "
+                "holding exactly %s (CONVENTIONS section 5)" % (rel(dirpath), want)
             )
 
 
@@ -2322,6 +2680,8 @@ def _practice_ok_lines(text):
     """Line numbers carrying a `# practice-ok` suppression pragma (tokenize, so a
     `#` inside a string literal is never mistaken for a comment)."""
     out = set()
+    if "practice-ok" not in text:
+        return out
     try:
         for tok in tokenize.generate_tokens(io.StringIO(text).readline):
             if tok.type == tokenize.COMMENT and _PRACTICE_OK_RE.match(
@@ -2359,24 +2719,20 @@ def _stdlib_exc_modules():
     if isinstance(tokens, dict):
         mods = tokens.get("stdlib_exception_modules")
         if isinstance(mods, list) and mods:
+            bad = [i for i, m in enumerate(mods) if not isinstance(m, str)]
+            if bad:
+                # A refusal, reported once: set() of an unhashable member raises, and
+                # a member that is no module name would be judged as one.
+                if "stdlib_exception_modules" not in _READ_REPORTED:
+                    _READ_REPORTED.add("stdlib_exception_modules")
+                    err(
+                        "config/practices.json: tokens.stdlib_exception_modules "
+                        "member %d is a %s, not a string -- write each member as "
+                        "a module name" % (bad[0], type(mods[bad[0]]).__name__)
+                    )
+                return None
             return set(mods)
     return set(_STDLIB_EXC_FALLBACK)
-
-
-def _import_top_map(tree):
-    """bound name -> top-level module segment, for ABSOLUTE imports only
-    (relative imports are local, so their bound names are omitted by design)."""
-    out = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            top = node.module.split(".")[0]
-            for a in node.names:
-                out[a.asname or a.name] = top
-        elif isinstance(node, ast.Import):
-            for a in node.names:
-                top = a.name.split(".")[0]
-                out[a.asname or top] = top
-    return out
 
 
 def _raised_root_name(exc):
@@ -2398,16 +2754,21 @@ def _foreign_exception_raises(tree, local_tops, stdlib_mods, pragma):
     stdlib module). Builtins (never imported), bare re-raises, raised local
     variables, and pragma-suppressed lines are all excluded — so the rule keys
     on 'foreign import', not on a name suffix (CONVENTIONS §18)."""
-    imports = _import_top_map(tree)
+    module = _Module(tree)
     out = []
-    for node in ast.walk(tree):
+    for node in _nodes(tree):
         if not isinstance(node, ast.Raise):
             continue
         name = _raised_root_name(node.exc)
-        if name is None or name not in imports:
+        target = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
+        if name is None:
             continue
-        top = imports[name]
-        if top in local_tops or top in stdlib_mods:
+        _, origins = module.source_bindings(target)
+        if not any(
+            not candidate.startswith(".")
+            and candidate.split(".")[0] not in local_tops | stdlib_mods
+            for candidate in origins
+        ):
             continue
         line = getattr(node, "lineno", 0)
         if line in pragma:
@@ -2534,6 +2895,8 @@ def _exact_marker_lines(text, marker):
     a substring — so `# NOTE: not practice: frozen-config` never marks a class).
     The column lets the caller reject a marker indented inside an earlier body."""
     out = {}
+    if marker not in text:
+        return out
     try:
         for tok in tokenize.generate_tokens(io.StringIO(text).readline):
             if (
@@ -2548,26 +2911,82 @@ def _exact_marker_lines(text, marker):
 
 def _class_is_marked(node, marker_cols, lines):
     """True when a marker sits on this class's own header lines (decorators or the
-    `class` line, any column), or on the line DIRECTLY above it at the SAME indent
-    as the `class` keyword. The same-indent rule is what stops a marker written as
+    complete `class` header through its closing colon, any column), or on the
+    line DIRECTLY above it at the SAME indent as the `class` keyword.
+    The same-indent rule is what stops a marker written as
     an indented note inside an earlier class body from bleeding onto the class
     below it (its column would be deeper than this class's col_offset)."""
     kw = _class_kw_line(node, lines)
     decs = [getattr(d, "lineno", kw) for d in getattr(node, "decorator_list", [])]
     top = min([kw] + decs)  # first physical line of the header
+    end = _header_end_line(kw, lines)
     for ln in marker_cols:
-        if top <= ln <= kw:
+        if top <= ln <= end:
             return True
     above = top - 1
     return marker_cols.get(above) == getattr(node, "col_offset", 0)
 
 
-def _binding_map(tree):
+def _header_end_line(kw: int, lines: List[str]) -> int:
+    """The closing colon's line in a class or function header starting at kw."""
+    depth = 0
+    for tok in tokenize.generate_tokens(
+        io.StringIO("\n".join(lines[kw - 1 :])).readline
+    ):
+        if tok.type != tokenize.OP:
+            continue
+        if tok.string == ":" and depth == 0:
+            return kw + tok.start[0] - 1
+        if tok.string in ("(", "[", "{"):
+            depth += 1
+        elif tok.string in (")", "]", "}"):
+            depth -= 1
+    return kw
+
+
+def _bound_names(node):
+    """Names bound or invalidated by one AST node, including string fields."""
+    if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+        return [node.id]
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return [node.name]
+    if isinstance(node, ast.Import):
+        return [a.asname or a.name.split(".")[0] for a in node.names]
+    if isinstance(node, ast.ImportFrom):
+        return [a.asname or a.name for a in node.names]
+    if isinstance(node, ast.arg):
+        return [node.arg]
+    if isinstance(node, ast.ExceptHandler) and isinstance(node.name, str):
+        return [node.name]
+    if isinstance(node, (ast.Global, ast.Nonlocal)):
+        return node.names
+    # Match captures are string fields rather than Store names; class names
+    # keep this gate importable on the oldest supported hook interpreter.
+    if node.__class__.__name__ in ("MatchAs", "MatchStar"):
+        return [node.name] if node.name else []
+    if node.__class__.__name__ == "MatchMapping":
+        return [node.rest] if node.rest else []
+    return []
+
+
+def _binding_lines(tree):
+    """Every binding's line, by name, in source order across all scopes."""
+    out = {}
+    for node in _nodes(tree):
+        for name in _bound_names(node):
+            out.setdefault(name, []).append(node.lineno)
+    return {name: sorted(lines) for name, lines in out.items()}
+
+
+def _binding_map(tree, binding_lines=None):
     """bound-name -> (module_top, original_attr) for absolute imports, so an alias
     like `from dataclasses import dataclass as dc` resolves to ('dataclasses',
-    'dataclass'). Relative imports are local and intentionally omitted."""
+    'dataclass'). Relative imports and names bound more than once anywhere in
+    the module are intentionally omitted."""
+    if binding_lines is None:
+        binding_lines = _binding_lines(tree)
     out = {}
-    for node in ast.walk(tree):
+    for node in _nodes(tree):
         if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             top = node.module.split(".")[0]
             for a in node.names:
@@ -2576,26 +2995,35 @@ def _binding_map(tree):
             for a in node.names:
                 top = a.name.split(".")[0]
                 out[a.asname or top] = (top, a.name.split(".")[-1])
-    return out
+    return {
+        name: origin for name, origin in out.items() if len(binding_lines[name]) == 1
+    }
 
 
-def _dotted_tail(node):
-    """Last attribute/name segment of a decorator or base expression
-    (attrs.frozen -> 'frozen', a bare Name -> its id)."""
-    tgt = node.func if isinstance(node, ast.Call) else node
-    if isinstance(tgt, ast.Attribute):
-        return tgt.attr
-    if isinstance(tgt, ast.Name):
-        return tgt.id
-    return None
-
-
-def _resolves_to(name, binding, want_module, want_attrs):
-    b = binding.get(name)
-    if b is None:
-        return False
-    top, orig = b
-    return top == want_module and orig in want_attrs
+def _from_origin(expr, binding, modules, names):
+    """True when *expr* (a decorator or base-class expression, its call
+    stripped by the caller) names one of *names* of one of *modules* through the
+    file's own imports: a bare name its `from` import binds to that module, or an
+    attribute of a name an `import` binds to that module. A name the file only
+    defines, or imports from anywhere else, is not proof of what it claims to be.
+    _binding_map refuses every name bound more than once in the file."""
+    if isinstance(expr, ast.Name):
+        bound = binding.get(expr.id)
+        # top == orig is the module itself (`import attrs`), never a name in it.
+        return (
+            bound is not None
+            and bound[0] in modules
+            and bound[0] != bound[1]
+            and bound[1] in names
+        )
+    if (
+        isinstance(expr, ast.Attribute)
+        and expr.attr in names
+        and isinstance(expr.value, ast.Name)
+    ):
+        bound = binding.get(expr.value.id)
+        return bound is not None and bound[0] in modules and bound[0] == bound[1]
+    return False
 
 
 def _kw_true(node):
@@ -2606,48 +3034,48 @@ def _kw_true(node):
     return False
 
 
+def _frozen_keyword(call):
+    return any(kw.arg == "frozen" and _kw_true(kw.value) for kw in call.keywords)
+
+
 def _is_frozen_dataclass(node, binding):
-    for dec in getattr(node, "decorator_list", []):
-        base = dec.func if isinstance(dec, ast.Call) else dec
-        tail = _dotted_tail(dec)
-        is_dc = False
-        if isinstance(base, ast.Name):
-            is_dc = (tail == "dataclass") or _resolves_to(
-                base.id, binding, "dataclasses", ("dataclass",)
-            )
-        elif isinstance(base, ast.Attribute):
-            is_dc = tail == "dataclass"
-        if is_dc and isinstance(dec, ast.Call):
-            for kw in dec.keywords:
-                if kw.arg == "frozen" and _kw_true(kw.value):
-                    return True
-    return False
+    return any(
+        isinstance(dec, ast.Call)
+        and _from_origin(dec.func, binding, ("dataclasses",), ("dataclass",))
+        and _frozen_keyword(dec)
+        for dec in getattr(node, "decorator_list", [])
+    )
 
 
 def _is_namedtuple(node, binding):
-    for b in getattr(node, "bases", []):
-        tail = _dotted_tail(b)
-        if isinstance(b, ast.Name):
-            if tail == "NamedTuple" or _resolves_to(
-                b.id, binding, "typing", ("NamedTuple",)
-            ):
-                return True
-        elif isinstance(b, ast.Attribute) and tail == "NamedTuple":
-            return True
-    return False
+    return any(
+        _from_origin(base, binding, ("typing",), ("NamedTuple",))
+        for base in getattr(node, "bases", [])
+    )
+
+
+_ATTRS_MODULES = ("attr", "attrs")
 
 
 def _is_attrs_frozen(node, binding):
-    """@attr.frozen / @attrs.frozen / @frozen (always immutable), or
-    @attr.s(frozen=True) / @define(frozen=True) (immutable only with frozen=True)."""
+    """@attr.frozen / @attrs.frozen / @frozen (unless frozen is overridden), or
+    @attr.s(frozen=True) / @define(frozen=True) (immutable only with frozen=True),
+    each resolved through the file's imports from attr or attrs."""
     for dec in getattr(node, "decorator_list", []):
-        tail = _dotted_tail(dec)
-        if tail == "frozen":
+        base = dec.func if isinstance(dec, ast.Call) else dec
+        if _from_origin(base, binding, _ATTRS_MODULES, ("frozen",)):
+            # kw.arg is None for `**options`, which can hold frozen=False.
+            if not isinstance(dec, ast.Call) or not any(
+                kw.arg in (None, "frozen") for kw in dec.keywords
+            ):
+                return True
+            return _frozen_keyword(dec)
+        if (
+            isinstance(dec, ast.Call)
+            and _from_origin(base, binding, _ATTRS_MODULES, ("s", "attrs", "define"))
+            and _frozen_keyword(dec)
+        ):
             return True
-        if tail in ("s", "attrs", "define") and isinstance(dec, ast.Call):
-            for kw in dec.keywords:
-                if kw.arg == "frozen" and _kw_true(kw.value):
-                    return True
     return False
 
 
@@ -2663,27 +3091,41 @@ def _span_pragma(lo, hi, pragma):
     return any(lo <= ln <= hi for ln in pragma)
 
 
-def _frozen_config_violations(tree, text, marker, pragma):
+def _frozen_config_violations(tree, text, marker, pragma, reasons=None):
     """(class_kw_line, class_name) for every class DECLARED frozen-config by the
-    exact marker that is not provably immutable and not waived. Pure: no I/O."""
+    exact marker that is not provably immutable and not waived. No I/O.
+    Optional reasons maps class lines to binding-refusal details."""
     marker_cols = _exact_marker_lines(text, marker)
     if not marker_cols:
         return []
     lines = text.split("\n")
-    binding = _binding_map(tree)
+    binding_lines = _binding_lines(tree)
+    binding = _binding_map(tree, binding_lines)
     out = []
-    for node in ast.walk(tree):
+    for node in _nodes(tree):
         if not isinstance(node, ast.ClassDef):
             continue
         if not _class_is_marked(node, marker_cols, lines):
             continue
         kw = _class_kw_line(node, lines)
-        decs = [getattr(d, "lineno", kw) for d in getattr(node, "decorator_list", [])]
-        if _span_pragma(min([kw] + decs), kw, pragma):
+        if _span_pragma(kw, _header_end_line(kw, lines), pragma):
             continue
         if _is_immutable_config(node, binding):
             continue
         out.append((kw, node.name))
+        if reasons is not None:
+            used = set()
+            for expr in list(node.decorator_list) + list(node.bases):
+                base = expr.func if isinstance(expr, ast.Call) else expr
+                if isinstance(base, ast.Attribute):
+                    base = base.value
+                if isinstance(base, ast.Name):
+                    used.add(base.id)
+            reasons[kw] = "; ".join(
+                "name '%s' is rebound at line %d" % (name, binding_lines[name][1])
+                for name in sorted(used)
+                if len(binding_lines.get(name, [])) > 1
+            )
     return out
 
 
@@ -2713,12 +3155,16 @@ def check_K():
                     continue
                 text, tree = parsed
                 pragma = _practice_ok_lines(text)
-                for line, name in _frozen_config_violations(tree, text, marker, pragma):
+                reasons = {}
+                for line, name in _frozen_config_violations(
+                    tree, text, marker, pragma, reasons
+                ):
+                    reason = "; " + reasons[line] if reasons[line] else ""
                     err(
                         "%s:%d: class '%s' declares `# %s` but is not provably "
                         "immutable - use a frozen dataclass / NamedTuple / attrs "
-                        "frozen, or add `# practice-ok: <reason>`"
-                        % (rel(full), line, name, _shown(marker))
+                        "frozen, or add `# practice-ok: <reason>`%s"
+                        % (rel(full), line, name, _shown(marker), reason)
                     )
 
 
@@ -2730,8 +3176,6 @@ def check_K():
 _SHAPE_COMMENT_RE = re.compile(
     r"[\(\[]\s*[\w.*]+(?:\s*,\s*(?:[\w.*]+|\.\.\.))+\s*[\)\]]"
 )
-
-_STR_T = getattr(ast, "Str", ())
 
 
 def _shape_comment_lines(text):
@@ -2756,9 +3200,7 @@ def _func_header_span(fn):
     lo = min([start] + decs)
     body = getattr(fn, "body", [])
     hi = (getattr(body[0], "lineno", start) - 1) if body else start
-    if hi < start:
-        hi = start
-    return (lo, hi)
+    return lo, max(start, hi)
 
 
 def _annotation_base_name(ann, base_types):
@@ -2767,15 +3209,8 @@ def _annotation_base_name(ann, base_types):
     never a suffix/substring match."""
     if isinstance(ann, ast.Name) and ann.id in base_types:
         return ann.id
-    if _STR_T and isinstance(ann, _STR_T):  # 3.6 string annotation: x: "Tensor"
-        v = getattr(ann, "s", None)
-        if isinstance(v, str) and v in base_types:
-            return v
-    if ann.__class__.__name__ == "Constant":  # 3.8+ string annotation
-        v = getattr(ann, "value", None)
-        if isinstance(v, str) and v in base_types:
-            return v
-    return None
+    v = _literal_str(ann)  # a string annotation: x: "Tensor"
+    return v if v is not None and v in base_types else None
 
 
 def _naked_tensor_params(tree, text, base_types):
@@ -2792,9 +3227,17 @@ def _naked_tensor_params(tree, text, base_types):
         if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         lo, hi = _func_header_span(fn)
-        lo -= 1  # also honour a leading comment line
+        # An inline body shares the closing colon's line, including on 3.6.
+        hi = max(hi, _header_end_line(fn.lineno, text.split("\n")))
+        lo -= 1  # Shape documentation may lead the first decorator.
+        # A waiver attached to a decorator describes that decorator's contract.
+        decorator_lines = set()
+        for dec in fn.decorator_list:
+            decorator_lines.update(
+                range(dec.lineno, getattr(dec, "end_lineno", dec.lineno) + 1)
+            )
         waived = any(lo <= ln <= hi for ln in shape_lines) or any(
-            lo <= ln <= hi for ln in pragma
+            lo <= ln <= hi and ln not in decorator_lines for ln in pragma
         )
         if waived:
             continue
@@ -2865,8 +3308,11 @@ def check_L():
 # Prove pyproject.toml cannot silently LOOSEN the policy declared as DATA in
 # practices.json rulesets: every declared ruff extend_select family must be
 # selected, every declared mypy flag must be enforced (= true), and no 'deferred'
-# family may be silently selected. Stdlib only, no tomllib (runs on 3.6), so it
-# ships a small quote/comment/multi-line-aware TOML scanner rather than parsing.
+# family may be silently selected. Stdlib only and 3.6-safe, so it ships a small
+# quote/comment/multi-line-aware TOML scanner for the selects and flags, which it
+# anchors to lines for the `# practice-ok` waiver; every spelling of a ruff ignore
+# (per-file-ignores in any form, extend-, legacy keys, ignore) is read from the
+# PARSED file where tomllib or tomli exists, and an error where neither does.
 
 _FLAG_RE = re.compile(r"^(true|false)\b")
 
@@ -2898,9 +3344,17 @@ def _toml_scan(text):
             c = line[j]
             three = line[j : j + 3]
             if st in (_TRI_D, _TRI3):
+                if st == _TRI_D and c == "\\":
+                    j += 2
+                    continue
                 if three == st:
-                    st = None
+                    # TOML permits one or two literal quotes before the closing
+                    # delimiter; consuming only three would open a new string.
+                    quote = st[0]
                     j += 3
+                    while j < n and line[j] == quote:
+                        j += 1
+                    st = None
                     continue
                 j += 1
                 continue
@@ -2953,17 +3407,38 @@ def _toml_practice_ok_lines(text):
     return out
 
 
+def _canonical_key(key):
+    """A TOML key's component tuple, decoded by the real TOML parser."""
+    reader = _toml_reader()
+    if reader is None:
+        return ()
+    try:
+        node = reader.loads(key + " = 0")
+    except ValueError:  # noqa: DROP001 -- an invalid scanner key grants no waiver; _toml_targets takes policy paths from the parsed document
+        return ()
+    parts = []
+    while isinstance(node, dict):
+        part, node = next(iter(node.items()))
+        parts.append(part)
+    return tuple(parts)
+
+
 def _toml_targets(text):
-    """{fully-qualified dotted key: [(start_lineno, rhs_text, span_lines)]}. The
-    current table header is prepended to each key, so `[tool.ruff.lint]` + bare
-    `extend-select` and root `tool.ruff.lint.extend-select` normalise to the same
-    key. A bracketed array value that spans lines is accumulated whole (comments
-    stripped), so a multi-line `extend-select = [ ... ]` is one rhs_text. Array
-    depth is counted OUTSIDE strings (via bdelta), so a '[' inside a string value
-    cannot runaway-swallow the rest of the file."""
+    """Parsed component tuples mapped to [(line, JSON value, waiver spans)].
+
+    Paths and values come only from the real parser. The existing source scanner
+    locates waiver spans; it cannot add a key or change a parsed value.
+    """
+    reader = _toml_reader()
+    if reader is None:
+        return {}
+    try:
+        data = reader.loads(text)
+    except ValueError:  # noqa: DROP001 -- no targets can be extracted from invalid TOML; _ruff_ignore_parity reports the parse failure for check_M
+        return {}
     comment_col, instr, bdelta = _toml_scan(text)
     lines = text.split("\n")
-    cur_table = ""
+    cur_table = ()
     assigns = {}
     n = len(lines)
     i = 0
@@ -2981,7 +3456,7 @@ def _toml_targets(text):
             i += 1
             continue
         if s.startswith("[") and s.endswith("]") and "=" not in s:
-            cur_table = (
+            cur_table = _canonical_key(
                 s[1:-1].strip().strip("[]").strip()
             )  # [[x]] array-of-tables -> x
             i += 1
@@ -2990,8 +3465,8 @@ def _toml_targets(text):
             i += 1
             continue
         key, rhs = s.split("=", 1)
-        key, rhs = key.strip(), rhs.strip()
-        full = (cur_table + "." + key) if cur_table else key
+        key, rhs = _canonical_key(key), rhs.strip()
+        full = cur_table + key
         span = {ln}
         depth = bdelta.get(ln, 0)
         j = i
@@ -3009,7 +3484,34 @@ def _toml_targets(text):
             depth += bdelta.get(ln2, 0)
         assigns.setdefault(full, []).append((ln, rhs, span))
         i = j + 1
-    return assigns
+    out = {}
+
+    def collect(node, path):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                collect(value, path + (key,))
+        elif (
+            isinstance(node, list)
+            and node
+            and all(isinstance(item, dict) for item in node)
+        ):
+            for item in node:
+                collect(item, path)
+        else:
+            # The scanner locates waivers only. Paths and values come from the
+            # parsed document, so a misleading source span cannot invent policy.
+            entries = assigns.get(path, [])
+            for length in range(len(path) - 1, 0, -1):
+                if entries:
+                    break
+                entries = assigns.get(path[:length], [])
+            span = _span_lines(entries)
+            out.setdefault(path, []).append(
+                (min(span) if span else 0, json.dumps(node, default=str), span)
+            )
+
+    collect(data, ())
+    return out
 
 
 def _rhs_has_family(rhs_text, fam):
@@ -3018,33 +3520,54 @@ def _rhs_has_family(rhs_text, fam):
     return ('"%s"' % fam) in rhs_text or ("'%s'" % fam) in rhs_text
 
 
-def _deferred_active(rhs_text, fam):
-    """True if a DEFERRED family is effectively selected. ruff selects a rule via
-    ANY prefix of its code (`RUF` or `RUF0` selects `RUF022`) and `ALL` selects
-    everything, so check the family, each of its category-or-longer prefixes, and
-    `ALL` — not just the exact token (else `extend-select = ["RUF"]` would smuggle
-    a deferred `RUF022` past the gate)."""
-    if _rhs_has_family(rhs_text, "ALL"):
+def _ruff_selector_covers(selector, code):
+    """Whether a Ruff selector contains another selector's entire rule family."""
+    if selector == "ALL":
         return True
-    cat = ""
-    for ch in fam:
-        if ch.isalpha():
-            cat += ch
+    left = re.fullmatch(r"([A-Z]+)([0-9]*)", selector)
+    right = re.fullmatch(r"([A-Z]+)([0-9]*)", code)
+    if not left or not right:
+        return False
+    if selector == "PL" and right.group(1) in ("PLC", "PLE", "PLR", "PLW"):
+        return True
+    return left.group(1) == right.group(1) and right.group(2).startswith(left.group(2))
+
+
+def _deferred_active(rhs_text, fam, ignored=()):
+    """Whether any deferred rules remain selected after global ignores.
+
+    The narrower selector wins; ignore wins a tie. Comparing linter prefixes
+    separately keeps S distinct from SIM, and PL explicitly groups its linters.
+    """
+    for code in _quoted_tokens(rhs_text):
+        if _ruff_selector_covers(code, fam):
+            overlap = fam
+        elif _ruff_selector_covers(fam, code):
+            overlap = code
         else:
-            break
-    for k in range(len(cat), len(fam) + 1):
-        if _rhs_has_family(rhs_text, fam[:k]):
+            continue
+        if not any(
+            _ruff_selector_covers(ignore, overlap)
+            and _ruff_selector_covers(code, ignore)
+            for ignore in ignored
+        ):
             return True
     return False
 
 
 def _flag_state(entries):
-    """'on' | 'off' | 'absent' for a mypy flag, last-writer-wins (so `flag = true`
-    then `flag = false` reads as off — a real loosening)."""
+    """'on' | 'off' | 'absent' for mypy's accepted boolean representations."""
     if not entries:
         return "absent"
-    rhs = entries[-1][1].strip()
-    m = _FLAG_RE.match(rhs)
+    try:
+        rhs = str(json.loads(entries[-1][1])).lower()
+    except ValueError:  # noqa: DROP001 -- a value that is not parsed JSON cannot enforce a mypy flag; its caller reports absent enforcement
+        return "absent"
+    if rhs in ("1", "yes", "on"):
+        rhs = "true"
+    elif rhs in ("0", "no", "off"):
+        rhs = "false"
+    m = _FLAG_RE.fullmatch(rhs)
     if not m:
         return "absent"
     return "on" if m.group(1) == "true" else "off"
@@ -3074,30 +3597,25 @@ def _quoted_tokens(rhs_text):
     return out
 
 
-def _toml_unquote(key):
-    """`"src/app/**"` -> `src/app/**`; a bare key is returned unchanged."""
-    k = key.strip()
-    if len(k) >= 2 and k[0] == k[-1] and k[0] in ('"', "'"):
-        return k[1:-1]
-    return k
-
-
 def _toml_table_blocks(text, name):
-    """One dict per `[[name]]` array-of-tables block: {key: (lineno, rhs, span)}.
+    """Parsed array-of-tables blocks: {key: (lineno, JSON value, waiver span)}.
 
-    _toml_targets deliberately flattens these — it prepends the table header, so
-    every `[[tool.mypy.overrides]]` block collapses onto the single dotted key
-    `tool.mypy.overrides.<flag>` and the blocks alias onto one another (the last
-    one wins). That is exactly why per-module mypy relaxations were invisible to
-    check_M. Here the block boundaries are kept, so each is judged on its own.
-
-    Single-line values only, which is all a per-module override block uses; a
-    bracketed value is captured whole via the same bdelta accounting as
-    _toml_targets so a multi-line `module = [...]` list still reads correctly.
+    The scanner locates each block's waivers only. Parsed values preserve block
+    boundaries even for quoted headers, dotted keys and inline arrays of tables.
     """
+    reader = _toml_reader()
+    if reader is None:
+        return []
+    try:
+        data = reader.loads(text)
+    except ValueError:  # noqa: DROP001 -- _ruff_ignore_parity reports invalid TOML; no override values can be judged
+        return []
+    path = tuple(name.split("."))
+    parsed = _toml_path(data, path)
+    if not isinstance(parsed, list):
+        return []
     comment_col, instr, bdelta = _toml_scan(text)
     lines = text.split("\n")
-    header = "[[" + name + "]]"
     blocks = []
     cur = None
     n = len(lines)
@@ -3117,7 +3635,13 @@ def _toml_table_blocks(text, name):
             continue
         if s.startswith("["):
             # Any table header closes the current block; only ours opens one.
-            cur = {} if s == header else None
+            cur = (
+                {}
+                if s.startswith("[[")
+                and s.endswith("]]")
+                and _canonical_key(s[2:-2].strip()) == path
+                else None
+            )
             if cur is not None:
                 blocks.append(cur)
             i += 1
@@ -3141,9 +3665,98 @@ def _toml_table_blocks(text, name):
             rhs += " " + raw2.strip()
             span.add(ln2)
             depth += bdelta.get(ln2, 0)
-        cur[_toml_unquote(key)] = (ln, rhs.strip(), span)
+        cur[_canonical_key(key)] = (ln, rhs.strip(), span)
         i = j + 1
-    return blocks
+    assigns = _toml_targets(text) if not blocks else {}
+    if not blocks and len(parsed) > 1:
+        spans = set()
+        for key, entries in assigns.items():
+            if key[: len(path)] == path:
+                spans |= _span_lines(entries)
+        if _line_waived(spans, _toml_practice_ok_lines(text)):
+            raise ValueError(
+                "pyproject.toml: a waiver on an inline %s array with more than "
+                "one element is ambiguous -- write [[%s]] tables with "
+                "separate # practice-ok waivers" % (name, name)
+            )
+    out = []
+    for index, block in enumerate(parsed):
+        if not isinstance(block, dict):
+            continue
+        source = blocks[index] if index < len(blocks) else {}
+        found = {}
+        for key, value in block.items():
+            span = source.get((key,), (0, "", set()))[2]
+            if not blocks:
+                span = _waiver_lines(assigns, path + (key,))
+            try:
+                rhs = json.dumps(value)
+            except TypeError as exc:
+                raise ValueError(
+                    "pyproject.toml: %s.%s has an unsupported TOML value "
+                    "(date or time) -- use the option's expected boolean, "
+                    "string or list" % (name, _shown(key))
+                ) from exc
+            found[key] = (min(span) if span else 0, rhs, span)
+        out.append(found)
+    return out
+
+
+def _declaration_errors(ruff, mypy):
+    """errs for a rulesets declaration of the wrong type: a list of names where
+    a list of names is read, a map of code lists where one is. The checks below
+    skip a value of the wrong type rather than crash on it, so this is where it
+    is said out loud."""
+    errs = []
+
+    def wrong(where, wanted, value):
+        errs.append(
+            "config/practices.json: %s must be %s, found %s -- fix the "
+            "declaration; check_M cannot judge a policy it cannot read"
+            % (
+                where,
+                wanted,
+                "a string, %s" % _quoted(value)
+                if isinstance(value, str)
+                else "a " + type(value).__name__,
+            )
+        )
+
+    for key in ("extend_select",):
+        value = ruff.get(key)
+        if value is not None and not _is_name_list(value):
+            wrong("rulesets.ruff." + key, "a list of strings", value)
+    deferred = ruff.get("deferred")
+    if isinstance(deferred, (dict, list)):
+        for selector in deferred:
+            if isinstance(selector, str) and selector.startswith("_"):
+                continue
+            if not isinstance(selector, str) or not re.fullmatch(
+                r"[A-Z]+[0-9]*", selector
+            ):
+                errs.append(
+                    "config/practices.json: rulesets.ruff.deferred selector %s "
+                    "must be a linter prefix followed by optional digits or ALL"
+                    % _quoted(selector)
+                )
+    value = ruff.get("per_file_ignores")
+    if value is not None:
+        if not isinstance(value, dict):
+            wrong("rulesets.ruff.per_file_ignores", "a map of pattern to codes", value)
+        else:
+            for pattern, codes in sorted(_declared_map(value).items()):
+                if not _is_name_list(codes):
+                    wrong(
+                        "rulesets.ruff.per_file_ignores." + _shown(pattern),
+                        "a list of strings",
+                        codes,
+                    )
+    value = mypy.get("flags")
+    if value is not None and not _is_name_list(value):
+        wrong("rulesets.mypy.flags", "a list of strings", value)
+    if "overrides" in mypy and not isinstance(mypy["overrides"], dict):
+        wrong("rulesets.mypy.overrides", "a map of module to flags", mypy["overrides"])
+    return errs
 
 
 def _ruleset_parity_findings(practices, text):
@@ -3155,6 +3768,7 @@ def _ruleset_parity_findings(practices, text):
         return errs, warns_
     ruff = rules.get("ruff") if isinstance(rules.get("ruff"), dict) else {}
     mypy = rules.get("mypy") if isinstance(rules.get("mypy"), dict) else {}
+    errs.extend(_declaration_errors(ruff, mypy))
     extend = ruff.get("extend_select")
     deferred = ruff.get("deferred")
     flags = mypy.get("flags")
@@ -3166,9 +3780,11 @@ def _ruleset_parity_findings(practices, text):
 
     assigns = _toml_targets(text)
     pragma = _toml_practice_ok_lines(text)
+    if _toml_reader() is None:
+        return _ruff_ignore_parity(ruff, text, assigns, pragma)
     file_waived = bool(pragma)
 
-    es = assigns.get("tool.ruff.lint.extend-select", [])
+    es = assigns.get(("tool", "ruff", "lint", "extend-select"), [])
     es_text = " ".join(r for (_, r, _) in es)
     es_lines = _span_lines(es)
 
@@ -3199,19 +3815,39 @@ def _ruleset_parity_findings(practices, text):
                         "practices.json is not in extend-select (silent "
                         "loosening)" % _shown(fam)
                     )
-    for fam in dkeys:
-        if es and _deferred_active(es_text, fam) and not _line_waived(es_lines, pragma):
-            errs.append(  # noqa: PERF401 — check_M's body; see above
-                "pyproject.toml: ruff family '%s' is DEFERRED in "
-                "practices.json but selected in extend-select "
-                "(directly or via a parent prefix / ALL)" % _shown(fam)
-            )
+    ignored = [
+        code
+        for key in ("ignore", "extend-ignore")
+        for _, rhs, _ in assigns.get(
+            ("tool", "ruff", "lint", key),
+            assigns.get(("tool", "ruff", key), []),
+        )
+        for code in _quoted_tokens(rhs)
+    ]
+    for path in (
+        ("tool", "ruff", "lint", "select"),
+        ("tool", "ruff", "lint", "extend-select"),
+        ("tool", "ruff", "select"),
+        ("tool", "ruff", "extend-select"),
+    ):
+        entries = assigns.get(path, [])
+        selected = " ".join(rhs for _, rhs, _ in entries)
+        for fam in dkeys:
+            if _deferred_active(selected, fam, ignored) and not _line_waived(
+                _span_lines(entries), pragma
+            ):
+                errs.append(  # noqa: PERF401 -- each policy guard remains explicit for review
+                    "pyproject.toml: ruff family '%s' is DEFERRED in "
+                    "practices.json but selected in %s "
+                    "(directly or via an overlapping prefix / ALL)"
+                    % (_shown(fam), ".".join(path))
+                )
 
     if isinstance(flags, list):
         for flag in flags:
             if not isinstance(flag, str):
                 continue
-            entries = assigns.get("tool.mypy." + flag, [])
+            entries = assigns.get(("tool", "mypy", flag), [])
             state = _flag_state(entries)
             if state == "off" and not _line_waived(_span_lines(entries), pragma):
                 errs.append(
@@ -3224,13 +3860,23 @@ def _ruleset_parity_findings(practices, text):
                     "practices.json is not enforced (absent). Add "
                     "`%s = true` or `# practice-ok`." % (_shown(flag), _shown(flag))
                 )
+        for path, entries in assigns.items():
+            if len(path) != 3 or path[:2] != ("tool", "mypy") or path[2] in flags:
+                continue
+            if _mypy_setting_relaxes(path[2], entries, flags) and not (
+                _line_waived(_span_lines(entries), pragma)
+            ):
+                errs.append(
+                    "pyproject.toml: global mypy setting '%s' relaxes declared "
+                    "policy -- a silent loosening; remove it or `# practice-ok`"
+                    % _shown(path[2])
+                )
 
-    errs.extend(_per_file_ignore_findings(ruff, assigns, pragma))
+    ignore_errs, ignore_warns = _ruff_ignore_parity(ruff, text, assigns, pragma)
+    errs.extend(ignore_errs)
+    warns_.extend(ignore_warns)
     errs.extend(_mypy_override_findings(mypy, flags, text, pragma))
     return errs, warns_
-
-
-_PFI_PREFIX = "tool.ruff.lint.per-file-ignores."
 
 
 def _declared_map(value):
@@ -3240,45 +3886,177 @@ def _declared_map(value):
     return {k: v for k, v in value.items() if not str(k).startswith("_")}
 
 
-def _per_file_ignore_findings(ruff, assigns, pragma):
-    """Every ruff per-file-ignore must be declared in practices.json.
+def _carve_out_findings(pattern, codes, declared, where):
+    """errs for one per-file-ignore pattern and the codes it ignores, against
+    the declared map: the pattern must be declared, and so must each code."""
+    if pattern not in declared:
+        return [
+            "pyproject.toml: per-file-ignore '%s' (%s) is not declared in "
+            "config/practices.json rulesets.ruff.per_file_ignores — an "
+            "undeclared carve-out silences the gate. Declare it or "
+            "`# practice-ok`." % (_shown(pattern), where)
+        ]
+    allowed = set(declared[pattern] if _is_name_list(declared[pattern]) else [])
+    extra = sorted(c for c in codes if c not in allowed)
+    if extra:
+        return [
+            "pyproject.toml: per-file-ignore '%s' (%s) ignores %s, which "
+            "config/practices.json does not declare for it (declared: "
+            "%s)" % (_shown(pattern), where, extra, _listed(sorted(allowed)))
+        ]
+    return []
 
-    This closes the widest hole check_M had: `per_file_ignores` was declared as
-    data and read by NOTHING (`grep -rn per_file_ignores scripts/` was empty), so
-    a single `"**/*.py" = ["B904", "BLE001"]` line switched a family off across
-    the whole corpus and the parity gate reported success. A carve-out is policy,
-    so it lives in the same declaration as the rest of the policy; pyproject may
-    only mirror it. Widening an EXISTING pattern's code list is the same
-    loosening as inventing a pattern, so both are errors.
-    """
-    declared = _declared_map(ruff.get("per_file_ignores"))
-    if declared is None:
-        return []  # not declared at all -> nothing claimed, nothing proven
+
+def _toml_reader():
+    """The module that parses TOML on this interpreter -- tomllib from 3.11, the
+    tomli distribution before -- or None, which is the 3.6 pre-commit interpreter
+    this script also runs on. Returned by function so a test can take it away."""
+    try:
+        import tomllib
+    except ImportError:
+        try:
+            import tomli as tomllib
+        except ImportError:  # noqa: DROP001 -- None tells _ruff_ignore_parity to refuse judging policy without a TOML reader
+            return None
+    return tomllib
+
+
+# Every place ruff accepts a per-file ignore (a table of pattern -> codes), as the
+# path inside the parsed `tool.ruff` table, and every place it accepts a list of
+# codes switched off everywhere. The unprefixed spellings are ruff's legacy
+# top-level keys, which it still reads.
+_RUFF_PFI_KEYS = (
+    ("lint", "per-file-ignores"),
+    ("lint", "extend-per-file-ignores"),
+    ("per-file-ignores",),
+    ("extend-per-file-ignores",),
+)
+_RUFF_IGNORE_KEYS = (
+    ("lint", "ignore"),
+    ("lint", "extend-ignore"),
+    ("ignore",),
+    ("extend-ignore",),
+)
+
+
+def _toml_path(ruff_table, path):
+    """The value at `path` under a parsed `tool.ruff` table, or None."""
+    node = ruff_table
+    for key in path:
+        if not isinstance(node, dict) or key not in node:
+            return None
+        node = node[key]
+    return node
+
+
+def _waiver_lines(assigns, dotted, pattern=None):
+    """The lines a `# practice-ok` must sit on to waive what `dotted` holds: the
+    key itself (an inline table, an ignore list) or, for one `pattern`, the line
+    of its own key under the table or dotted form."""
+    lines = set()
+    for key, entries in assigns.items():
+        if key == dotted or (pattern is not None and key == dotted + (pattern,)):
+            lines |= _span_lines(entries)
+    return lines
+
+
+def _ruff_ignore_findings(ruff, data, assigns, pragma):
+    """errs for every way ruff accepts an ignore, read from the PARSED file (`data`
+    is tomllib's result), so a spelling is covered by being a key in the tree,
+    not by the shape of the line that wrote it: a per-file-ignores table, inline
+    table or dotted key, its `extend-` twin, the legacy top-level keys, and
+    `ignore` / `extend-ignore` at either level.
+
+    A per-file ignore is held to rulesets.ruff.per_file_ignores (when declared at
+    all). An ignore list has no declaration to match, and a code in it that
+    reaches a declared extend_select family -- the code is under the family, the
+    family under the code, or `ALL` -- switches that family off, so it is an error
+    unless waived on its line."""
+    tool = data.get("tool")
+    table = tool.get("ruff") if isinstance(tool, dict) else None
+    if not isinstance(table, dict):
+        return []
     out = []
-    for full, entries in sorted(assigns.items()):
-        if not full.startswith(_PFI_PREFIX):
+    if "extend" in table:
+        out.append(
+            "pyproject.toml: [tool.ruff] extend pulls in another configuration "
+            "file, which check_M does not read -- the policy is judged in "
+            "pyproject.toml only; write its settings into pyproject.toml and "
+            "drop the key"
+        )
+    # No declaration allows no carve-out: each per-file ignore present is judged
+    # against an empty map, so it is an error, not a thing nobody claimed.
+    declared = _declared_map(ruff.get("per_file_ignores")) or {}
+    for path in _RUFF_PFI_KEYS:
+        value = _toml_path(table, path)
+        if not isinstance(value, dict):
             continue
-        pattern = _toml_unquote(full[len(_PFI_PREFIX) :])
-        for _, rhs, span in entries:
-            if _line_waived(span, pragma):
+        dotted = ("tool", "ruff") + path
+        for pattern in sorted(value):
+            if _line_waived(_waiver_lines(assigns, dotted, pattern), pragma):
                 continue
-            if pattern not in declared:
-                out.append(
-                    "pyproject.toml: per-file-ignore '%s' is not declared in "
-                    "config/practices.json rulesets.ruff.per_file_ignores — an "
-                    "undeclared carve-out silences the gate. Declare it or "
-                    "`# practice-ok`." % pattern
+            codes = value[pattern] if isinstance(value[pattern], list) else []
+            out.extend(
+                _carve_out_findings(
+                    pattern,
+                    [c for c in codes if isinstance(c, str)],
+                    declared,
+                    ".".join(dotted),
                 )
+            )
+    selected = ruff.get("extend_select")
+    families = (
+        [f for f in selected if isinstance(f, str)]
+        if isinstance(selected, list)
+        else []
+    )
+    for path in _RUFF_IGNORE_KEYS:
+        value = _toml_path(table, path)
+        if not isinstance(value, list):
+            continue
+        dotted = ("tool", "ruff") + path
+        if _line_waived(_waiver_lines(assigns, dotted), pragma):
+            continue
+        for code in value:
+            if not isinstance(code, str):
                 continue
-            allowed = set(declared[pattern] or [])
-            extra = sorted(c for c in _quoted_tokens(rhs) if c not in allowed)
-            if extra:
+            hit = [
+                f
+                for f in families
+                if _ruff_selector_covers(code, f) or _ruff_selector_covers(f, code)
+            ]
+            if hit:
                 out.append(
-                    "pyproject.toml: per-file-ignore '%s' ignores %s, which "
-                    "config/practices.json does not declare for it (declared: "
-                    "%s)" % (_shown(pattern), extra, _listed(sorted(allowed)))
+                    "pyproject.toml: ruff ignore '%s' in %s switches off declared "
+                    "family '%s' (config/practices.json rulesets.ruff.extend_select) "
+                    "and has no declaration to match -- remove it, or "
+                    "`# practice-ok` on its line"
+                    % (_shown(code), ".".join(dotted), _shown(hit[0]))
                 )
     return out
+
+
+def _ruff_ignore_parity(ruff, text, assigns, pragma):
+    """(errs, warns) for ruff's ignores in pyproject `text`: from the parsed file
+    when this interpreter has a TOML reader; without one, one error names the
+    remedy, so unknown never reads as clean and never as a warning. A file that does not parse is an error: ruff would
+    refuse it too, and this check cannot judge what it cannot read."""
+    reader = _toml_reader()
+    if reader is None:
+        return [
+            "pyproject.toml: cannot verify ignores without a TOML reader: run "
+            "under Python >= 3.11 or install tomli; all policy key paths, including "
+            "rulesets.ruff.per_file_ignores parity, require the parsed file"
+        ], []
+    try:
+        data = reader.loads(text)
+    except ValueError as exc:
+        return [
+            "pyproject.toml: does not parse as TOML (%s), so check_M cannot "
+            "judge its ruff ignores -- fix the syntax ruff itself would refuse"
+            % _shown(str(exc))
+        ], []
+    return _ruff_ignore_findings(ruff, data, assigns, pragma), []
 
 
 # `ignore_errors` is not one of the declared `flags` but is stronger than any of
@@ -3290,7 +4068,7 @@ _OVERRIDE_KILL_SWITCH = "ignore_errors"
 # loosening by another name: mypy's --strict is exactly this set, and a block that
 # switches these off has un-stricted the module without ever writing
 # `strict = false`. Named here because it is a fixed property of mypy, in the same
-# spirit as KINDS/LAYERS above — a vocabulary, not a policy. Source: mypy's
+# spirit as the document-kind registry and LAYERS above — a vocabulary, not a policy. Source: mypy's
 # `--strict` flag list.
 _MYPY_STRICT_COMPONENTS = (
     "disallow_untyped_defs",
@@ -3305,7 +4083,79 @@ _MYPY_STRICT_COMPONENTS = (
     "warn_unused_ignores",
     "warn_return_any",
     "strict_equality",
+    "extra_checks",
 )
+
+
+# These options weaken checks outside the --strict component list too.
+# ignore_missing_imports stays outside this table: both shipped pyprojects use
+# it for runtime-only imports that the existing policy accepts.
+_MYPY_STRICT_RELAXATIONS = {
+    "strict_optional": ("off",),
+    "implicit_optional": ("on",),
+    "warn_no_return": ("off",),
+    "strict_bytes": ("off",),
+    "allow_untyped_globals": ("on",),
+    "allow_redefinition": ("on",),
+    "allow_empty_bodies": ("on",),
+    "local_partial_types": ("off",),
+    "follow_imports": ("skip", "silent"),
+    "disable_error_code": ("nonempty",),
+}
+
+
+def _mypy_normalize_setting(
+    key: str, state: str, flags: Optional[List[str]]
+) -> Tuple[str, str]:
+    """Return the policy option and state after mypy's option-name resolution."""
+    options = set(_MYPY_STRICT_COMPONENTS) | set(_MYPY_STRICT_RELAXATIONS)
+    options.update(f for f in (flags or []) if isinstance(f, str))
+    options.update(
+        (_OVERRIDE_KILL_SWITCH, "implicit_reexport", "allow_redefinition_old")
+    )
+    # Mypy's native attribute is positive; its strict flag is an inversion.
+    options.discard("no_implicit_reexport")
+    # strict is a parser switch, and non-boolean options cannot be inverted.
+    options.difference_update(("strict", "follow_imports", "disable_error_code"))
+    option = "allow_redefinition" if key == "allow_redefinition_new" else key
+    inverse = None
+    if option not in options:
+        # parse_section tries one inversion only, after looking up native names.
+        if key.startswith("no_") and option[3:] in options:
+            inverse = option[3:]
+        elif key.startswith("allow") and "dis" + option in options:
+            inverse = "dis" + option
+        elif key.startswith("disallow") and option[3:] in options:
+            inverse = option[3:]
+    if inverse is not None:
+        option = inverse
+        state = {"on": "off", "off": "on"}.get(state, state)
+    # Both redefinition modes relax policy, although mypy stores them separately.
+    if option == "allow_redefinition_old":
+        option = "allow_redefinition"
+    return option, state
+
+
+def _mypy_setting_relaxes(key, entries, flags):
+    """Whether a normalized setting undoes a flag or weakens strictness."""
+    key, state = _mypy_normalize_setting(key, _flag_state(entries), flags)
+    if key == _OVERRIDE_KILL_SWITCH:
+        return state == "on"
+    enforced = {f for f in (flags or []) if isinstance(f, str)}
+    if "strict" in enforced:
+        enforced.update(_MYPY_STRICT_COMPONENTS)
+        if key in _MYPY_STRICT_RELAXATIONS:
+            value = json.loads(entries[-1][1]) if entries else None
+            if key == "disable_error_code":
+                state = "nonempty" if value else "absent"
+            elif key == "follow_imports":
+                state = value
+            return state in _MYPY_STRICT_RELAXATIONS[key]
+    for flag in enforced:
+        option, required = _mypy_normalize_setting(flag, "on", flags)
+        if key == option:
+            return state in ("on", "off") and state != required
+    return False
 
 
 def _mypy_override_findings(mypy, flags, text, pragma):
@@ -3319,26 +4169,23 @@ def _mypy_override_findings(mypy, flags, text, pragma):
     which is the point: legitimate means *declared*, per module, in
     config/practices.json rulesets.mypy.overrides.
     """
-    declared = _declared_map(mypy.get("overrides"))
-    if declared is None:
-        return []
-    relaxable = {f for f in (flags or []) if isinstance(f, str)}
-    relaxable.add(_OVERRIDE_KILL_SWITCH)
-    if "strict" in relaxable:
-        relaxable.update(_MYPY_STRICT_COMPONENTS)
+    declared = _declared_map(mypy.get("overrides")) or {}
     out = []
-    for block in _toml_table_blocks(text, "tool.mypy.overrides"):
-        modules = _quoted_tokens(block.get("module", (0, "", set()))[1]) or [
-            "<unscoped>"
-        ]
+    try:
+        blocks = _toml_table_blocks(text, "tool.mypy.overrides")
+    except ValueError as exc:
+        return [str(exc)]
+    for block in blocks:
+        modules = json.loads(block["module"][1]) if "module" in block else []
+        if isinstance(modules, str):
+            modules = [modules]
+        if not _is_name_list(modules) or not modules:
+            modules = ["<unscoped>"]
         for key in sorted(block):
-            if key == "module" or key not in relaxable:
+            if key == "module":
                 continue
             (ln, rhs, span) = block[key]
-            state = _flag_state([(ln, rhs, span)])
-            loosens = (
-                (state == "on") if key == _OVERRIDE_KILL_SWITCH else (state == "off")
-            )
+            loosens = _mypy_setting_relaxes(key, [(ln, rhs, span)], flags)
             if not loosens or _line_waived(span, pragma):
                 continue
             out.extend(
@@ -3346,7 +4193,7 @@ def _mypy_override_findings(mypy, flags, text, pragma):
                 "which config/practices.json rulesets.mypy.overrides does not "
                 "declare for it — a per-module loosening the gate cannot see. "
                 "Declare it (with its removal condition) or `# practice-ok`."
-                % (mod, _shown(key))
+                % (_shown(mod), _shown(key))
                 for mod in modules
                 if key not in set(declared.get(mod) or [])
             )
@@ -3452,6 +4299,8 @@ def _twin_parity_findings(files, declared, *, unreadable=()):
             % (_shown(twin), _shown(plain), ln.strip())
             for ln in stale[:5]
         )
+        if len(stale) > 5:
+            out.append("%s: and %d more stale lines" % (_shown(twin), len(stale) - 5))
     for plain in sorted(declared):
         if (
             str(plain).startswith("_")
@@ -3507,7 +4356,8 @@ def check_N():
         for setting in sorted(set(required) - set(present)):
             err(
                 "%s: missing setting %s promised by config/project.json "
-                "template.required_settings; restore it" % (path, _shown(setting))
+                "template.required_settings; restore it"
+                % (path, _shown(".".join(setting)))
             )
 
 
@@ -3543,7 +4393,138 @@ def _required_settings():
             "dotted TOML setting names with no blank parts; correct the declaration"
         )
         return None
-    return required
+    return [tuple(setting.split(".")) for setting in required]
+
+
+# The two names ruff reads a configuration from besides pyproject.toml.
+_RUFF_CONFIG_FILES = ("ruff.toml", ".ruff.toml")
+# Measured with the installed Ruff on stdin: prefixes are lowercase, whitespace
+# may precede the colon, and only `noqa` is case-insensitive. Python also calls
+# the separators U+001C to U+001F whitespace and Ruff does not, so `\s` would
+# read a directive where Ruff reads none and stop before the real one.
+_RUFF_SPACE = r"[^\S\x1c-\x1f]"
+_RUFF_FILE_DIRECTIVE = re.compile(
+    r"#_*(?:ruff|flake8)_*:_*(?i:noqa)".replace("_", _RUFF_SPACE)
+)
+_RUFF_FILE_NOQA = re.compile(
+    _RUFF_FILE_DIRECTIVE.pattern
+    + r"_*:_*([A-Z]+[0-9]+(?:_*,_*[A-Z]+[0-9]+)*)_*(?:#.*)?".replace("_", _RUFF_SPACE)
+)
+_RUFF_SUFFIX_START = re.compile(r"[:#]|" + _RUFF_SPACE)
+
+
+def _ruff_source_files():
+    """Tracked Python and pyproject paths, or walked paths before git init."""
+    try:
+        paths = [
+            path
+            for path in _once(git_tree.candidate_files, ROOT)
+            if path.endswith(".py") or posixpath.basename(path) == "pyproject.toml"
+        ]
+        return sorted(git_tree.tracked(ROOT, paths))
+    except child_env.ChildEnvError as exc:
+        # Environment refusal cannot establish a verdict on tracked sources.
+        err(
+            "check_M: tracked Ruff sources unverified -- %s; correct the child "
+            "environment or its allowlist, then rerun" % exc
+        )
+        return []
+    except git_tree.NoGitError:
+        return sorted(
+            rel(os.path.join(directory, name)).replace(os.sep, "/")
+            for directory, _dirs, names in sorted_walk(ROOT)
+            for name in names
+            if name.endswith(".py") or name == "pyproject.toml"
+        )
+    except git_tree.GitFailedError as exc:
+        err(
+            "check_M: cannot judge tracked Ruff sources: %s -- restore git access" % exc
+        )
+        return []
+
+
+def _parses(text):
+    """Whether ast.parse accepts *text*, and so whether it tokenizes."""
+    try:
+        _tree_of(text)
+    except UNPARSEABLE:  # noqa: DROP001 -- the answer is the refusal; check_D reports the file
+        return False
+    return True
+
+
+def _ruff_source_findings(practices):
+    """Refuse alternate Ruff policy and undeclared file-level suppressions."""
+    ruff = practices["rulesets"].get("ruff", {})
+    declared = (
+        _declared_map(ruff.get("per_file_ignores")) if isinstance(ruff, dict) else None
+    )
+    for path in _ruff_source_files():
+        if path == "pyproject.toml":
+            continue
+        text = _read_text(os.path.join(ROOT, path), err)
+        if text is None:
+            continue
+        if path.endswith("pyproject.toml"):
+            reader = _toml_reader()
+            if reader is None:
+                err("%s: cannot judge nested Ruff policy without a TOML reader" % path)
+                continue
+            try:
+                data = reader.loads(text)
+            except ValueError:
+                err(
+                    "%s: cannot judge nested Ruff policy: invalid TOML -- fix the syntax"
+                    % path
+                )
+                continue
+            if isinstance(_toml_path(data, ("tool", "ruff")), dict):
+                err(
+                    "%s: Ruff policy is judged in root pyproject.toml only -- "
+                    "move [tool.ruff] there and delete the nested table" % path
+                )
+            continue
+        # Ruff and Python skip a byte-order mark, so a comment after one counts.
+        text = text.lstrip("\ufeff")
+        allowed = {
+            code
+            for pattern, codes in (declared or {}).items()
+            if fnmatch.fnmatchcase(path, pattern) and _is_name_list(codes)
+            for code in codes
+        }
+        if not _RUFF_FILE_DIRECTIVE.search(text) and _parses(text):
+            continue
+        try:
+            for token in tokenize.generate_tokens(io.StringIO(text).readline):
+                if (
+                    token.type == tokenize.COMMENT
+                    and not token.line[: token.start[1]].strip()
+                ):
+                    directive = _RUFF_FILE_DIRECTIVE.search(token.string)
+                    if directive is None:
+                        continue
+                    # Ruff's first candidate decides, even when its suffix is invalid.
+                    suffix = token.string[directive.end() :]
+                    if suffix and _RUFF_SUFFIX_START.match(suffix) is None:
+                        continue
+                    suppression = _RUFF_FILE_NOQA.fullmatch(
+                        token.string[directive.start() :]
+                    )
+                    if suppression is not None and all(
+                        code.strip() in allowed
+                        for code in suppression.group(1).split(",")
+                    ):
+                        continue
+                    err(
+                        "%s:%d: file-level ruff: noqa requires a comma-separated "
+                        "code list with every code declared for this path in "
+                        "config/practices.json rulesets.ruff.per_file_ignores; "
+                        "correct or remove the comment" % (path, token.start[0])
+                    )
+        except (tokenize.TokenError, IndentationError):
+            err(
+                "%s: cannot judge file-level Ruff comments -- fix Python tokenization"
+                % path
+            )
 
 
 def check_M():
@@ -3554,7 +4535,18 @@ def check_M():
     are declared: copier never prunes it, so a declared policy with no file to
     hold it is one nobody enforces. A pyproject that is present but unreadable
     ERRs too, because that is this gate going dark on a file that is right
-    there. Waivable with `# practice-ok`."""
+    there. Every spelling of a ruff ignore -- per-file-ignores as a table, inline
+    table or dotted key, the extend- twin, the legacy top-level keys, and
+    ignore / extend-ignore over a declared family -- is read from the parsed
+    file; a file that does not parse is an error, and so is an interpreter with
+    no TOML reader. A per-file ignore with no per_file_ignores declaration is an
+    error, a declaration of the wrong type is an error, and so is any
+    ruff.toml or .ruff.toml in the tree, a tracked nested pyproject with a
+    tool.ruff table, a tracked file-level suppression without an explicit list
+    of codes all declared for that path, and an
+    `extend` key in [tool.ruff]:
+    ruff would read a configuration this check does not judge. Waivable with
+    `# practice-ok`, except those last two."""
     practices = _load_practices()
     if practices is None:
         return
@@ -3569,6 +4561,17 @@ def check_M():
             "project)"
         )
         return
+    for dirpath, _dirs, names in sorted_walk(ROOT):
+        for name in names:
+            if name in _RUFF_CONFIG_FILES:
+                err(
+                    "%s: ruff reads this file and not pyproject.toml for the "
+                    "files under it, so the policy check_M judges would not be "
+                    "the policy ruff applies; the policy is judged in "
+                    "pyproject.toml only -- delete it and keep ruff's settings "
+                    "in pyproject.toml" % rel(os.path.join(dirpath, name))
+                )
+    _ruff_source_findings(practices)
     text = _read_text(path, err)  # present but unreadable -> parity unprovable
     if text is None:
         return
@@ -3693,7 +4696,7 @@ def _module_header_findings(files, policy):
     errs = []
     for relpath in sorted(files):
         try:
-            tree = ast.parse(files[relpath], filename=relpath)
+            tree = _tree_of(files[relpath], relpath)
         except UNPARSEABLE:  # noqa: DROP001 -- check_D's _parse_python reports a parse failure over the same roots
             continue
         doc = ast.get_docstring(tree)
@@ -3875,15 +4878,9 @@ def check_O():
 # selecting grep in the pipeline, an include it cannot resolve — each is a
 # WARN that says 'unverified', never a pass.
 
-# A target line as the ANNOTATION convention defines it: a name, a colon that
-# is not part of `:=`, anything, then `## `. Deliberately wider than any help
-# recipe's pattern — the gap between the two IS the finding. Excludes what no
-# help output could list by name: a `$(VAR)`-named target and the dotted
-# special targets (`.PHONY`, `.SUFFIXES`, ...). One line naming two targets
-# (`a b: ## x`) is outside both patterns and so outside this check.
-_ANNOTATED_TARGET = re.compile(r"^(?!\.[A-Z_]+\s*:)([^\s:#=$]+)\s*:(?!=)[^#\n]*##\s")
+# make_target_rules gives every explicit name on a rule its own annotation
+# verdict; the recipe's grep pattern independently decides whether it is listed.
 _INCLUDE_LINE = re.compile(r"^\s*(-?include|sinclude)\s+(.+?)\s*$", re.MULTILINE)
-_HELP_TARGET = re.compile(r"^help\s*:(?!=)", re.MULTILINE)
 # One grep in a pipeline: the command, its flags, its quoted pattern, and the
 # operands up to the next pipe.
 _GREP_CALL = re.compile(
@@ -3891,11 +4888,12 @@ _GREP_CALL = re.compile(
     r"""(?:'(?P<sq>[^']*)'|"(?P<dq>[^"]*)")(?P<rest>[^|]*)"""
 )
 _MAKE_VAR = re.compile(r"\$[({]([A-Za-z_][A-Za-z0-9_]*)[)}]")
+_MAKE_VAR_OR_DOLLAR = re.compile(r"\$\$|" + _MAKE_VAR.pattern)
 _MAKE_ASSIGN = re.compile(
-    r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*[:?+]?=\s*(.*?)\s*$", re.MULTILINE
+    r"^ *(?:(?:export|override) +)*([A-Za-z_][A-Za-z0-9_]*)\s*(:::=|::=|[:?+!]?=)\s*(.*?)\s*$",
+    re.MULTILINE,
 )
 _MAKE_CONDITIONAL = re.compile(r"^(ifeq|ifneq|ifdef|ifndef|else|endif)\b")
-_UNFOLD = re.compile(r"\\\n[ \t]*")
 _MAKEFILE_LIST = "$(MAKEFILE_LIST)"
 # POSIX bracket classes grep -E accepts and Python's re does not — translated so
 # the widening a user is most likely to write does not turn the check dark.
@@ -3916,42 +4914,98 @@ def _recipe_command(line):
     cmd = line.lstrip("\t ").lstrip("@-+").lstrip()
     if cmd.startswith("#"):
         return ""
-    quote = None
+    quote, escaped, word_start = None, False, True
     for i, ch in enumerate(cmd):
-        if quote:
+        if escaped:
+            escaped = False
+            word_start = False
+        elif ch == "\\" and quote != "'":
+            escaped = True
+        elif quote:
             if ch == quote:
                 quote = None
         elif ch in "'\"":
             quote = ch
-        elif ch == "#" and i > 0 and cmd[i - 1] in " \t":
+            word_start = False
+        elif ch == "#" and word_start:
             return cmd[:i].rstrip()
+        else:
+            word_start = ch.isspace()
     return cmd
 
 
 def _help_recipe(text):
     """The `help` target's recipe as one string (continuations unfolded, blank
     and comment lines skipped as make skips them), or None without a `help:`."""
-    m = _HELP_TARGET.search(text)
-    if not m:
-        return None
-    recipe = []
-    for line in _UNFOLD.sub(" ", text[m.end() :]).split("\n")[1:]:
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        if not line.startswith("\t"):
-            break
-        recipe.append(line.strip())
-    return " ".join(recipe)
+    for rule in make_target_rules(text):
+        if rule.target == "help":
+            return " ".join(rule.recipe)
+    return None
 
 
-def _expand_make_vars(pattern, makefiles):
-    """`$(NAME)` / `${NAME}` replaced from a plain `NAME = value` assignment in
-    any of the makefiles (one level, no functions). Unknown names stay put."""
-    assigned = {}
+def _expand_make_vars(pattern, makefiles, preserve=()):
+    """Expand plain make variables with recursive and immediate assignment
+    semantics. Unknown, conditional, computed and cyclic references stay unresolved.
+    Names in preserve stay references so guard inspection sees the call itself.
+    """
+    assigned, immediate, uncertain, overridden = {}, set(), set(), set()
+
+    def expand(value, seen=()):
+        def replace(match):
+            name = match.group(1)
+            if (
+                name is None  # a paired dollar: make prints it, expands nothing
+                or name in preserve
+                or name not in assigned
+                or name in seen
+                or name in uncertain
+            ):
+                return match.group(0)
+            if name in immediate:
+                return assigned[name]
+            return expand(assigned[name], seen + (name,))
+
+        return _MAKE_VAR_OR_DOLLAR.sub(replace, value)
+
     for _, text in makefiles:
-        for name, value in _MAKE_ASSIGN.findall(text):
-            assigned.setdefault(name, value)
-    return _MAKE_VAR.sub(lambda m: assigned.get(m.group(1), m.group(0)), pattern)
+        depth = 0
+        for _lineno, line in _logical_lines(text, skip_defines=True):
+            if line.startswith("\t"):
+                continue
+            if _CONDITIONAL_OPEN.match(line):
+                depth += 1
+            elif _CONDITIONAL_CLOSE.match(line):
+                depth = max(0, depth - 1)
+            match = _MAKE_ASSIGN.fullmatch(line)
+            if not match:
+                continue
+            name, op, value = match.groups()
+            override = "override" in line[: match.start(1)].split()
+            if name in overridden and not override:
+                continue
+            if depth:
+                uncertain.add(name)
+                continue
+            if override:
+                overridden.add(name)
+            if op in ("!=", ":::="):
+                uncertain.add(name)
+                continue
+            value = _strip_make_comment(value)
+            if op == "?=" and name in assigned:
+                continue
+            if op == "+=":
+                if name in immediate:
+                    value = expand(value)
+                if name in assigned:
+                    value = assigned[name] + " " + value
+            elif op in (":=", "::="):
+                value = expand(value)
+                immediate.add(name)
+            else:
+                immediate.discard(name)
+            assigned[name] = value
+    return expand(pattern)
 
 
 def _compile_grep(pattern, flags, where):
@@ -4012,7 +5066,7 @@ def _help_parity_findings(makefiles):
     greps = [
         (
             m.group("cmd"),
-            m.group("flags").replace("-", ""),
+            re.sub(r"[-\s]", "", m.group("flags")),
             m.group("sq") if m.group("sq") is not None else m.group("dq"),
             m.group("rest"),
         )
@@ -4032,6 +5086,33 @@ def _help_parity_findings(makefiles):
             + "the help recipe's grep -F matches fixed strings, which this check does not model"
         )
         return errs, warns
+    for index, (_cmd, grep_flags, _raw, _rest) in enumerate(greps):
+        allowed = "hHEPi" if index == 0 else "hHvEPi"
+        if any(flag not in allowed for flag in grep_flags):
+            warns.append(
+                unverified + "the help recipe uses grep flags this check does not "
+                "model -- use only -h, -H, -E, -P and -i, plus -v on exclusion greps"
+            )
+            return errs, warns
+    # grep reads an option after its pattern as well, and a grep whose options
+    # or pattern _GREP_CALL cannot read is missing from the list.
+    calls = [
+        words[1:]
+        for words in _recipe_commands(recipe)[0]
+        if os.path.basename(words[0]) in ("grep", "egrep", "fgrep")
+    ]
+    trailing = False
+    for args in calls:
+        while args and args[0].startswith("-"):
+            args = args[1:]
+        trailing |= any(a.startswith("-") and a != "--" for a in args[1:])
+    if trailing or len(calls) != len(greps):
+        warns.append(
+            unverified + "the help recipe runs grep in a form this check reads only "
+            "in part -- give each grep its flags first, as short options, then one "
+            "quoted pattern"
+        )
+        return errs, warns
     if cmd != "egrep" and "E" not in flags and "P" not in flags:
         warns.append(
             unverified + "the help recipe's grep uses basic-regex semantics (no -E), "
@@ -4047,7 +5128,7 @@ def _help_parity_findings(makefiles):
         )
         return errs, warns
     pattern = _expand_make_vars(raw, makefiles)
-    if _MAKE_VAR.search(pattern):
+    if _MAKE_VAR.search(pattern.replace("$$", "")):
         warns.append(
             unverified + "the help recipe grep pattern holds a make variable this "
             "check cannot expand; correct the pattern to use a plain assignment"
@@ -4075,10 +5156,12 @@ def _help_parity_findings(makefiles):
         return errs, warns
     targets = []
     for relpath, text in makefiles:
-        for lineno, line in enumerate(text.split("\n"), 1):
-            m = _ANNOTATED_TARGET.match(line)
-            if m:
-                targets.append((relpath, lineno, line, m.group(1)))
+        lines = dict(_logical_lines(text))
+        targets.extend(
+            (relpath, rule.lineno, lines[rule.lineno], rule.target)
+            for rule in make_target_rules(text)
+            if rule.help is not None
+        )
     try:
         matches = _grep_matches(listed, [t[2] for t in targets], help_in)
         missed = [t for i, t in enumerate(targets) if not matches[i]]
@@ -4107,13 +5190,19 @@ def _help_parity_findings(makefiles):
     return errs, warns
 
 
+def _include_sites(text):
+    """[(lineno, directive, name)] for every include line, one entry per named
+    file."""
+    return [
+        (text.count("\n", 0, m.start(1)) + 1, m.group(1), name)
+        for m in _INCLUDE_LINE.finditer(text)
+        for name in m.group(2).split()
+    ]
+
+
 def _includes(text):
     """[(directive, name)] for every include line, one entry per named file."""
-    return [
-        (directive, name)
-        for directive, names in _INCLUDE_LINE.findall(text)
-        for name in names.split()
-    ]
+    return [(directive, name) for _, directive, name in _include_sites(text)]
 
 
 def check_P():
@@ -4122,10 +5211,11 @@ def check_P():
     `include`/`-include`/`sinclude` line names (walk_makefiles: what
     `$(MAKEFILE_LIST)` holds), so an annotation in an included makefile is held
     to the same promise. An include named through a variable or a wildcard is
-    not expanded here and is a WARN; an absent optional include is make's own
-    'if present' and silent. Silent when there is no Makefile or no `help`
-    target. check_W walks the same makefiles and leaves their reporting here."""
-    makefiles = walk_makefiles(ROOT, warn, err)
+    not expanded here, so the makefile it names goes unread: an ERROR naming the
+    line; an absent optional include is make's own 'if present' and silent.
+    Silent when there is no Makefile or no `help` target. check_W walks the
+    same makefiles and reports an unexpandable include in its own words too."""
+    makefiles = walk_makefiles(ROOT, warn, err, err)
     errs, warns_ = _help_parity_findings(makefiles)
     for m in errs:
         err(m)
@@ -4149,656 +5239,12 @@ def check_P():
 #     instead. A `§N` inside code IS read (a quoted help string cites the same
 #     section a sentence does); a link inside code is not.
 
-_INLINE_CODE = re.compile(r"(`+)(.+?)\1")
-_MD_LINK = re.compile(
-    r"!?\[[^\]]*\]\(\s*(?:<([^>]*)>|([^)\s]+))(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)"
-)
-_URL_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
-_ATX_HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*$")
-# CommonMark's full ATX form: up to three spaces of indent and an empty
-# heading. Only _markdown_headings reads it; check_Z and traceability.py
-# count depth from column 0 through _ATX_HEADING, so widening that one
-# would give an indented heading depth 0 there.
-_ATX_HEADING_ANY = re.compile(r"^ {0,3}#{1,6}(?:[ \t]+(.*?))?[ \t]*$")
-_SETEXT_UNDERLINE = re.compile(r"^ {0,3}(=+|-+)\s*$")
-_HTML_ANCHOR = re.compile(r"""<a\s+(?:id|name)=["']([^"']+)["']""")
-_NUMBERED_HEADING = re.compile(r"^#{1,6}\s+(\d+)\.")
 _SECTION_CITE = re.compile(r"(?:`?([A-Za-z0-9_./-]+\.md)`?,?\s+)?§\s*(\d+)")
-# Four digits bound integer conversion; int also accepts underscores and
-# non-ASCII digits, neither of which belongs to section or Python floor numbers.
-_ASCII_NUMBER = re.compile(r"[0-9]{1,4}")
 _CONVENTIONS_DOC = "CONVENTIONS.md"
 # Where a `§N` may appear: prose, and the code/config whose docstrings and help
 # strings cite the conventions (check_structure's own header does).
 _CITING_SUFFIXES = (".md", ".py", ".toml", ".yml", ".yaml", ".jinja", ".example")
 _CITING_NAMES = ("Makefile",)
-
-
-def _frontmatter_end(lines):
-    """Index of the first body line: past a leading `---` block, else 0."""
-    if lines and lines[0].strip() == "---":
-        for i in range(1, len(lines)):
-            if lines[i].strip() == "---":
-                return i + 1
-    return 0
-
-
-# CommonMark 6.6 permits > inside quoted values; a whole tag ends type 7's start.
-# Type-1 open names are excluded even when self-closing; closing names qualify.
-HTML_BLOCK_TYPE_7 = re.compile(
-    r"^ {0,3}(?:"
-    r"<(?!(?:script|pre|style|textarea)(?:[ \t\f\r/>]))[a-z][a-z0-9-]*"
-    r"(?:[ \t\f\r]+[a-z_:][a-z0-9_.:-]*"
-    r"(?:[ \t\f\r]*=[ \t\f\r]*(?:[^ \t\f\r\"'=<>`]+|\"[^\"]*\"|'[^']*'))?)*"
-    r"[ \t\f\r]*/?>|</[a-z][a-z0-9-]*[ \t\f\r]*>)[ \t]*$",
-    re.IGNORECASE | re.ASCII,
-)
-HTML_BLOCK_TYPE_6_TAGS = markdown_html_data.HTML_BLOCK_TYPE_6_TAGS
-
-
-def _fence_scan(text):
-    """Return (lines, 1-based EOF opener or 0), blanking fences, HTML 1-7 and inline comments within one cmark-gfm paragraph. Does not model inline code spans hiding a comment opener."""
-
-    def leading(line):
-        """The number of leading spaces in a tab-expanded line."""
-        return len(line) - len(line.lstrip(" "))
-
-    def quote_prefix(line):
-        """The width of a blockquote prefix, or zero."""
-        indent = leading(line)
-        if indent <= 3 and line[indent : indent + 1] == ">":
-            end = indent + 1
-            return end + (line[end : end + 1] == " ")
-        return 0
-
-    def list_prefix(line):
-        """(content column, first number) for an item, or (0, None)."""
-        indent = leading(line)
-        if indent > 3 or not line[indent:]:
-            return 0, None
-        end, first = indent + 1, None
-        if line[indent] not in "-+*":
-            end = indent
-            while end < len(line) and "0" <= line[end] <= "9":
-                end += 1
-            # CommonMark limits ordered markers to nine digits; treating a
-            # longer number as a marker would give prose a false content column.
-            if not 1 <= end - indent <= 9 or line[end : end + 1] not in (".", ")"):
-                return 0, None
-            first = int(line[indent:end])
-            end += 1
-        if line[end:] and line[end] != " ":
-            return 0, None
-        padding = leading(line[end:])
-        if not line[end:].strip(" ") or padding > 4:
-            padding = 1
-        return end + padding, first
-
-    def thematic(line):
-        """Whether a line is a thematic break."""
-        body = line.replace(" ", "")
-        return len(body) >= 3 and body[0] in "-*_" and body == body[0] * len(body)
-
-    def heading(line):
-        """Whether a line starts an ATX heading."""
-        end = 0
-        while end < len(line) and line[end] == "#":
-            end += 1
-        return 1 <= end <= 6 and (end == len(line) or line[end] == " ")
-
-    def fence_run(line):
-        """A fence run and its suffix, or an empty run."""
-        indent = leading(line)
-        body = line[indent:]
-        if indent > 3 or not body or body[0] not in "`~":
-            return "", ""
-        end = 0
-        while end < len(body) and body[end] == body[0]:
-            end += 1
-        return (body[:end], body[end:]) if end >= 3 else ("", "")
-
-    def html_end(line, *, interrupt=False):
-        """HTML terminators, ("",) for blank-ended types 6/7, or ()."""
-        if leading(line) > 3:
-            return ()
-        body = line.lstrip(" ")
-        tags = ("script", "pre", "style", "textarea")
-        lower = body.lower()
-        for tag in tags:
-            start = "<" + tag
-            if lower.startswith(start) and (
-                len(body) == len(start) or body[len(start)] in " >"
-            ):
-                return tuple("</" + name + ">" for name in tags)
-        if body.startswith("<!--"):
-            return ("-->",)
-        if body.startswith("<?"):
-            return ("?>",)
-        if body.startswith("<![CDATA["):
-            return ("]]>",)
-        if body.startswith("<!") and (
-            "A" <= body[2:3] <= "Z" or "a" <= body[2:3] <= "z"
-        ):
-            return (">",)
-        tag_match = re.match(r"</?([A-Za-z][A-Za-z0-9-]*)(?=[ \t\f\r>]|/>|$)", body)
-        if tag_match and tag_match.group(1).lower() in HTML_BLOCK_TYPE_6_TAGS:
-            return ("",)
-        if not interrupt and HTML_BLOCK_TYPE_7.fullmatch(line):
-            return ("",)
-        return ()
-
-    def interrupts(line):
-        """Whether a line can interrupt a paragraph in a missing container."""
-        # Indented text continues a paragraph, even when its text resembles a
-        # block start; otherwise a lazy line would wrongly end its container.
-        if leading(line) > 3:
-            return False
-        body = line.lstrip(" ")
-        run, suffix = fence_run(line)
-        column, _first = list_prefix(line)
-        # CommonMark's empty-item and start-at-one limits apply only when the
-        # paragraph is the last open container. A missing item or quote ends
-        # before a new list starts, whatever its first number or content.
-        return bool(
-            (run and (run[0] != "`" or "`" not in suffix))
-            or heading(body)
-            or thematic(body)
-            or quote_prefix(line)
-            or html_end(line, interrupt=True)
-            or column
-        )
-
-    # Columns are relative to the parent: dropping a quote or item must also
-    # drop its descendants, even when their absolute indentation still fits.
-    containers = []
-    boundaries = [0]
-    out, fence, opened, paragraph = [], "", 0, False
-    html: Tuple[str, ...] = ()
-    for number, raw in enumerate(text.split("\n"), 1):
-        line = raw.expandtabs(4).rstrip("\r")
-        matched = 0
-        for index, (kind, column, empty) in enumerate(containers):
-            if empty and not line.strip(" "):
-                break
-            width = quote_prefix(line) if kind == "quote" else column
-            if kind == "item" and not line.strip(" "):
-                width = min(leading(line), column)
-            # An item's full content column is required: accepting partial
-            # indentation would attach an outside block to the wrong item.
-            elif not width or (kind == "item" and leading(line) < column):
-                break
-            containers[index] = (kind, column, False)
-            line = line[width:]
-            matched += 1
-        if matched < len(containers):
-            # Only paragraph text can omit a container's prefix. In particular,
-            # fence content and HTML never borrow paragraph laziness.
-            if paragraph and line.strip(" ") and not interrupts(line):
-                out.append(raw)
-                continue
-            boundaries.append(len(out))
-            containers = containers[:matched]
-            fence, opened, html, paragraph = "", 0, (), False
-
-        if fence:
-            boundaries.append(len(out))
-            run, suffix = fence_run(line)
-            if (
-                run
-                and run[0] == fence[0]
-                and len(run) >= len(fence)
-                and not suffix.strip(" ")
-            ):
-                fence, opened = "", 0
-            out.append("")
-            continue
-        # A blank belongs to the following block, unlike a marker end line.
-        if html == ("",) and not line.strip(" "):
-            html = ()
-        if html:
-            boundaries.append(len(out))
-            # Type-1 end tags are case-insensitive HTML, unlike the literal
-            # terminators of types 2 to 5; each still hides its entire end line.
-            if html != ("",) and any(
-                end in line.lower() if end.startswith("</") else end in line
-                for end in html
-            ):
-                html = ()
-            out.append("")
-            continue
-
-        while True:
-            width = quote_prefix(line)
-            if width:
-                containers.append(("quote", width, False))
-            else:
-                width, first = list_prefix(line)
-                # Thematic breaks win over item markers; otherwise spaced
-                # dashes would create containers and change later indentation.
-                if thematic(line.lstrip(" ")) or (
-                    paragraph
-                    and (first not in (None, 1) or not line[width:].strip(" "))
-                ):
-                    width = 0
-                if not width:
-                    break
-                containers.append(("item", width, not line[width:].strip(" ")))
-            boundaries.append(len(out))
-            line = line[width:]
-            paragraph = False
-
-        html = html_end(line, interrupt=paragraph)
-        if html:
-            boundaries.append(len(out))
-            # HTML blocks can end on their start line, so a complete comment
-            # must hide that line's trailing text without consuming later prose.
-            if html != ("",) and any(
-                end in line.lower() if end.startswith("</") else end in line
-                for end in html
-            ):
-                html = ()
-            out.append("")
-            paragraph = False
-            continue
-        run, suffix = fence_run(line)
-        if run and (run[0] != "`" or "`" not in suffix):
-            boundaries.append(len(out))
-            fence, opened, paragraph = run, number, False
-            out.append("")
-            continue
-        body = line.lstrip(" ")
-        continues = bool(body) and not (
-            (leading(line) <= 3 and (heading(body) or thematic(body)))
-            or (not paragraph and leading(line) >= 4)
-            # Setext underlines end a paragraph, including the one- and
-            # two-dash forms that cannot be thematic breaks or list items.
-            or (paragraph and leading(line) <= 3 and re.fullmatch(r"(?:=+|-+) *", body))
-        )
-        if not paragraph or not continues:
-            boundaries.append(len(out))
-        paragraph = continues
-        out.append(raw)
-    # Block precedence keeps comment markers in code from consuming prose.
-    # An inline comment must close within its paragraph: block and container
-    # boundaries end that scope, while lazy continuation lines stay inside it.
-    boundaries.append(len(out))
-    prose = []
-    for index, start in enumerate(boundaries[:-1]):
-        end = boundaries[index + 1]
-        if start == end:
-            continue
-        paragraph_text = re.sub(
-            r"<!--.*?-->",
-            lambda match: "\n" * match.group().count("\n"),
-            "\n".join(out[start:end]),
-            flags=re.DOTALL,
-        )
-        prose.extend(paragraph_text.split("\n"))
-    return prose, opened
-
-
-def _unfenced_lines(text):
-    """The document's lines with container-aware fences, HTML blocks of types
-    1 to 7 and closed inline comments blanked, numbering kept (_fence_scan)."""
-    return _fence_scan(text)[0]
-
-
-def _prose_lines(text):
-    """_unfenced_lines with inline code spans blanked too — what a renderer
-    would treat as prose, so a link written inside backticks is not a link."""
-    lines = _unfenced_lines(text)
-    out = []
-    at = 0
-    # A span may wrap onto the next line, so spans are read on the paragraph
-    # (code_spans), then cut out of each of its lines; numbering is kept.
-    for _rel, _first, paragraph, _starts in markdown_paragraphs(
-        [("", i, line) for i, line in enumerate(lines, 1)]
-    ):
-        count = paragraph.count("\n") + 1
-        joined = "\n".join(lines[at : at + count])
-        gone = set()
-        for start, end, _width in code_spans(joined):
-            gone.update(range(start, end))
-        kept = "".join(c for i, c in enumerate(joined) if i not in gone or c == "\n")
-        out.extend(kept.split("\n"))
-        at += count
-    return out
-
-
-# A list marker with its text, read at the start of a line's text: a heading,
-# a table row or a break is judged by the patterns below, and the marker only
-# when a space or the end of the line follows it. _item_column and
-# _LIST_MARKER read the same marker.
-_ITEM_START = re.compile(r"(?:[-*+]|(\d{1,9})[.)])(?: |$)")
-# A heading or a table row is one line, and the line after it starts a new
-# paragraph; a list item keeps its continuation lines.
-_ONE_LINE_BLOCK = re.compile(r"(?:#{1,6}(?:\s|$)|\|)")
-# A setext underline (_SETEXT_UNDERLINE, shared with the anchor check) closes
-# the text lines above it as a heading; a thematic break is a block of its own
-# either way.
-_THEMATIC_BREAK = re.compile(r"(?:(?:\*\s*){3,}|(?:_\s*){3,}|(?:-\s*){3,})$")
-# A `>` later in a line is text, not a quote mark: the helpers below read it
-# only at the start of a line's text, 0 to 3 columns past the content column
-# of the container the line sits in.
-_QUOTE_MARK = re.compile(r"> ?")
-_LIST_MARKER = re.compile(r"([-*+]|\d{1,9}[.)])( *)")
-_BACKTICK_RUN = re.compile(r"`+")
-# A block starts 0 to 3 columns past its container's content column; 4 or
-# more is an indented continuation, or indented code where no paragraph with
-# text is open (CommonMark).
-_BLOCK_INDENT = 3
-# markdown_paragraphs expands each line's tabs to this stop from the line's
-# own start, so the column helpers below read spaces only.
-_TAB_STOP = 4
-
-
-def _block_start(line, column):
-    """`(text, indent, inside)` of *line*: its text without the indent, the
-    indent in columns, and whether it is 0 to 3 columns past *column*, the
-    content column of its innermost container, so the text may open a block."""
-    text = line.lstrip(" ")
-    indent = len(line) - len(text)
-    return text, indent, indent - column <= _BLOCK_INDENT
-
-
-def _after_quote_mark(text):
-    """*text* (a line without its indent, starting `>`) without the mark and
-    the one space that may follow it."""
-    mark = _QUOTE_MARK.match(text)
-    assert mark is not None
-    return text[mark.end() :]
-
-
-def _continued(line, stack):
-    """`(matched, rest, column)` for *line* against *stack*, the open
-    containers `(is_quote, content column)` outermost first: how many it
-    continues, from the outside in and stopping at the first it does not; the
-    line without the quote marks it continued; and the content column of the
-    innermost list item it continued in that quote (0 if none). A blank line
-    continues a list item but not a quote, and a line needs a quote's mark
-    0 to 3 columns past the item column it sits in."""
-    column = 0
-    for index, (is_quote, content) in enumerate(stack):
-        text, indent, inside = _block_start(line, column)
-        if is_quote:
-            if not inside or not text.startswith(">"):
-                return index, line, column
-            line, column = _after_quote_mark(text), 0
-        elif text and indent < content:
-            return index, line, column
-        else:
-            column = content
-    return len(stack), line, column
-
-
-def _item_column(line, indent):
-    """The content column of the list item *line* opens: where its text starts
-    after the marker, or one past the marker when five or more spaces (or
-    none) follow it, as in CommonMark."""
-    text = line.lstrip(" ")
-    marker = _LIST_MARKER.match(text)
-    assert marker is not None
-    after = indent + len(marker.group(1))
-    gap = len(marker.group(2))
-    if gap > 4 or not text[marker.end() :].strip():
-        return after + 1
-    return after + gap
-
-
-def markdown_paragraphs(prose):
-    """Prose lines `(relpath, line number, text)` joined into paragraphs:
-    `(relpath, first line, text, line start offsets)`. A code span and a
-    sentence may wrap, so the scans read a paragraph, not a line. A paragraph
-    is a run of plain text lines, as in CommonMark: a blank line (a fence
-    blanks to one), a heading, a table row, a setext underline or a thematic
-    break ends it, so the next line starts a new one; a setext underline ends
-    the paragraph it closes inside the containers that paragraph sits in (a
-    line outside them is lazy text, never an underline); a list item starts
-    one and keeps its continuation lines; a list item holding a heading, a
-    table row or a break is closed after it. The open list items and quotes
-    are a stack, each with its content column, and every marker on a line
-    opens one:
-    the rest of the line is judged again against the new content column, so
-    `- - o` opens two items and `- # H` an item holding a heading. A marker
-    takes the columns up to that column and the rest keeps its own: five or
-    more spaces after it leave indented code, and a line is text only if its
-    own content after the markers is not empty, so an empty item holds none.
-    As in CommonMark, an item interrupts a paragraph with text only if it is not
-    empty and, if ordered, starts at 1 (`10.` is text of the paragraph), and
-    only where the paragraph is the open tip of the containers the line
-    continued. A line continues the containers it
-    sits in from the outside in and closes the rest, unless it is a lazy
-    continuation: plain text under a paragraph that holds text, which keeps
-    every container open (a blank line, even a quoted one, ends that
-    paragraph). A line opens a block only 0 to 3 columns past the content
-    column of its innermost container, so a break, item or heading nested 4
-    or more columns in is judged against its own item, not column 0. A line 4
-    or more columns past it, where no paragraph with text is open, is indented
-    code: a paragraph of its own, so a span in it pairs with nothing outside
-    it, though the scans still read its text; it ends at the first line under
-    4 columns past its container (a blank line does not end it). A tab counts to the next multiple of 4 columns of its
-    line, and the paragraph text holds it expanded. A quote mark is dropped
-    from the start of each line; a quote that opens on a line, as a quote
-    under a plain line or a deeper quote, starts a paragraph."""
-    out = []
-    current = None  # [relpath, first, lines, offsets, kind, last line has text]
-    size = 0
-    stack = []  # open containers: (is_quote, content column)
-    for relpath, number, line in prose:
-        line = line.expandtabs(_TAB_STOP)
-        if current is None or current[0] != relpath:
-            stack = []
-        matched, line, column = _continued(line, stack)
-        full = matched == len(stack)
-        adjacent = (
-            current is not None
-            and current[0] == relpath
-            and current[1] + len(current[2]) == number
-        )
-        # Whether a paragraph with text is the open tip of the containers this
-        # line continued: only then may a marker interrupt it (CommonMark).
-        tip = adjacent and current[4] in ("text", "item") and current[5] and full
-        # Every marker on the line opens a container, and what follows it is
-        # judged again against the new content column: the innermost one holds
-        # the heading, the break or the text.
-        fresh = []
-        rest = line
-        quotes_only = True  # the stored line drops quote marks, not item markers
-        text, indent, inside = _block_start(rest, column)
-        while inside:
-            if text.startswith(">"):
-                fresh.append((True, 0))
-                rest, column = _after_quote_mark(text), 0
-                if quotes_only:
-                    line = rest
-            elif _ONE_LINE_BLOCK.match(text) or _THEMATIC_BREAK.fullmatch(text):
-                break
-            else:
-                item = _ITEM_START.match(text)
-                if item is None:
-                    break
-                marker = _LIST_MARKER.match(text)
-                assert marker is not None
-                empty = not text[marker.end() :].strip()
-                starts_one = item.group(1) is None or int(item.group(1)) == 1
-                if tip and not fresh and (empty or not starts_one):
-                    break
-                column = _item_column(rest, indent)
-                fresh.append((False, column))
-                quotes_only = False
-                # The marker takes the columns up to the content column and
-                # the rest of the line keeps its own: five or more spaces after
-                # the marker leave the line's text indented code (CommonMark).
-                rest = " " * column + text[column - indent :]
-            text, indent, inside = _block_start(rest, column)
-        blank = not text
-        breaks = inside and _THEMATIC_BREAK.fullmatch(text) is not None
-        one_line = inside and _ONE_LINE_BLOCK.match(text) is not None
-        para = adjacent and current[4] in ("text", "item") and not fresh
-        holds = para and current[5]
-        plain = not (blank or one_line or breaks)
-        underline = (
-            holds
-            and current[4] in ("text", "item")
-            and full
-            and inside
-            and _SETEXT_UNDERLINE.fullmatch(text) is not None
-        )
-        in_code = (
-            adjacent
-            and current[4] == "code"
-            and not fresh
-            and full
-            and (blank or not inside)
-        )
-        # Plain text under a paragraph with text is its continuation, lazy
-        # when a container it sits in is not continued. A blank line leaves
-        # a blank-headed paragraph that the next line may continue, but the
-        # text of 4 or more columns past it is indented code.
-        continues = (
-            underline or in_code or (para and plain and (holds or (inside and full)))
-        )
-        if not continues:
-            if current is not None:
-                out.append((current[0], current[1], "\n".join(current[2]), current[3]))
-            if not blank and not inside:
-                kind = "code"
-            elif one_line or breaks:
-                kind = "closed"
-            elif fresh and not fresh[-1][0]:
-                kind = "item"
-            else:
-                kind = "text"
-            current, size = [relpath, number, [], [], kind, False], 0
-        assert current is not None
-        if not continues or full:
-            stack = stack[:matched] + fresh
-        current[3].append(size)
-        current[2].append(line)
-        current[5] = not blank
-        if underline:
-            current[4] = "closed"
-        size += len(line) + 1
-    if current is not None:
-        out.append((current[0], current[1], "\n".join(current[2]), current[3]))
-    return out
-
-
-def code_spans(text):
-    """The code spans of *text* as `(start, end, width)`, *end* past the
-    closing run. A span opens at a backtick run and closes at the next run of
-    exactly the same length, and may hold line breaks (CommonMark); an opener
-    with no such closer is literal backticks. A backslash escapes the first
-    backtick of an opener only: inside a span it is literal, so `C:\\` is a
-    closed span (CommonMark: backslash escapes do not work in code spans)."""
-    runs = [(run.start(), run.end()) for run in _BACKTICK_RUN.finditer(text)]
-    spans = []
-    index = 0
-    while index < len(runs):
-        start, end = runs[index]
-        slashes = len(text[:start]) - len(text[:start].rstrip("\\"))
-        if slashes % 2:
-            start += 1
-        if start == end:
-            index += 1
-            continue
-        runs[index] = (start, end)
-        width = end - start
-        close = None
-        for j in range(index + 1, len(runs)):
-            if runs[j][1] - runs[j][0] == width:
-                close = j
-                break
-        if close is None:
-            index += 1
-            continue
-        spans.append((start, runs[close][1], width))
-        index = close + 1
-    return spans
-
-
-def blank_code_spans(text):
-    """*text* with every code span replaced by spaces, line breaks kept, so
-    offsets are unchanged (`code_spans` says what a span is)."""
-    blanked = list(text)
-    for start, end, _width in code_spans(text):
-        for at in range(start, end):
-            if blanked[at] != "\n":
-                blanked[at] = " "
-    return "".join(blanked)
-
-
-def _heading_slug(heading):
-    """GitHub's anchor for a heading: the heading as RENDERED (code spans kept
-    verbatim, link markup reduced to its text, emphasis markers dropped),
-    lowercased, everything but word characters, spaces and hyphens removed,
-    spaces to hyphens. Leading `#`s and optional closing `#`s are markup."""
-    t = re.sub(r"^#{1,6}\s*", "", heading.strip())
-    t = re.sub(r"\s*#+\s*$", "", t)
-    spans = []
-
-    def keep(m):
-        spans.append(m.group(2))
-        return "\x00%d\x00" % (len(spans) - 1)
-
-    t = _INLINE_CODE.sub(keep, t)
-    t = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", t)
-    t = t.replace("*", "")
-    t = re.sub(r"(?<!\w)_+(\S(?:.*?\S)?)_+(?!\w)", r"\1", t)
-    t = re.sub(r"\x00(\d+)\x00", lambda m: spans[int(m.group(1))], t)
-    t = re.sub(r"[^\w\- ]", "", t.lower())
-    return t.replace(" ", "-")
-
-
-def _markdown_headings(lines):
-    """Yield (line, depth, text) from the shared scanner's visible Markdown lines."""
-    start = _frontmatter_end(lines)
-    body = lines[start:]
-    for i, line in enumerate(body):
-        m = _ATX_HEADING_ANY.fullmatch(line)
-        if m:
-            heading = re.sub(r"(?:^|[ \t]+)#+[ \t]*$", "", m.group(1) or "")
-            marker = line.lstrip(" ")
-            yield start + i + 1, len(marker) - len(marker.lstrip("#")), heading
-        elif (
-            line.strip()
-            and not line.lstrip().startswith(("|", "#", "-", "=", ">", "*", "+"))
-            and i + 1 < len(body)
-            and _SETEXT_UNDERLINE.fullmatch(body[i + 1])
-        ):
-            depth = 1 if body[i + 1].lstrip().startswith("=") else 2
-            yield start + i + 1, depth, line.strip()
-
-
-def _anchors(text):
-    """Every anchor a renderer would emit for `text`: ATX and setext headings
-    (repeats numbered -1, -2) plus explicit `<a id=...>` / `<a name=...>`."""
-    counts, anchors = {}, set()
-    lines = _unfenced_lines(text)
-    for _line, _depth, heading in _markdown_headings(lines):
-        slug = _heading_slug(heading)
-        n = counts.get(slug, 0)
-        counts[slug] = n + 1
-        anchors.add(slug if n == 0 else "%s-%d" % (slug, n))
-    for line in lines[_frontmatter_end(lines) :]:
-        anchors.update(_HTML_ANCHOR.findall(line))
-    return anchors
-
-
-def _numbered_sections(text, relpath="<document>"):
-    """(section numbers, findings) for numbered headings outside fenced code."""
-    found, findings = set(), []
-    for lineno, line in enumerate(_unfenced_lines(text), 1):
-        m = _NUMBERED_HEADING.match(line)
-        if m:
-            if _ASCII_NUMBER.fullmatch(m.group(1)):
-                found.add(int(m.group(1)))
-            else:
-                findings.append(
-                    "%s:%d: numbered section must match [0-9]{1,4} -- use one to four ASCII digits"
-                    % (relpath, lineno)
-                )
-    return found, findings
 
 
 def _sections_in_file(path):
@@ -4814,21 +5260,32 @@ def _sections_in_file(path):
     return sections
 
 
-def _resolve_link(base, path):
-    """`path` as written in a doc under directory `base` -> a root-relative path
-    ('' is the root), or None when it climbs above the repository."""
-    joined = path.lstrip("/") if path.startswith("/") else posixpath.join(base, path)
-    resolved = posixpath.normpath(joined)
-    if resolved == ".." or resolved.startswith("../"):
-        return None
-    return "" if resolved == "." else resolved
-
-
-def _link_findings(relpath, text, files, tree):
+def _link_findings(relpath, text, files, tree, anchors_of=None):
     errs = []
     base = posixpath.dirname(relpath)
-    for lineno, line in enumerate(_prose_lines(text), 1):
-        for m in _MD_LINK.finditer(line):
+    if anchors_of is None:
+        cache = {}
+
+        def anchors_of(doc):
+            if doc not in cache:
+                cache[doc] = _anchors(files[doc])
+            return cache[doc]
+
+    for _path, first, paragraph, _starts in markdown_paragraphs(
+        [(relpath, i, line) for i, line in enumerate(_prose_lines(text), 1)]
+    ):
+        parsed = list(_MD_LINK.finditer(paragraph))
+        for candidate in re.finditer(r"!?\[[^\]]*\]\(", paragraph):
+            if any(m.start() <= candidate.start() < m.end() for m in parsed):
+                continue
+            lineno = first + paragraph.count("\n", 0, candidate.start())
+            errs.append(
+                "%s:%d: cannot parse link target -- use a balanced destination "
+                "with non-nested parenthesis pairs or an angle-bracket destination"
+                % (relpath, lineno)
+            )
+        for m in parsed:
+            lineno = first + paragraph.count("\n", 0, m.start())
             target = m.group(1) if m.group(1) is not None else m.group(2)
             if _URL_SCHEME.match(target):
                 continue
@@ -4849,9 +5306,10 @@ def _link_findings(relpath, text, files, tree):
                         % (relpath, lineno, target, doc)
                     )
                     continue
+                doc = _link_document(doc, files)
             if fragment and doc.endswith(".md") and doc in files:
-                anchors = _anchors(files[doc])
-                if fragment not in anchors:
+                anchors = anchors_of(doc)
+                if unquote(fragment) not in anchors:
                     shown = sorted(anchors)
                     listed = ", ".join(shown[:8]) + (", ..." if len(shown) > 8 else "")
                     errs.append(
@@ -4934,6 +5392,12 @@ def _crossref_findings(files, tree, scan=None):
     generation tests' business); citations from every citing suffix."""
     errs = []
     cache = {}
+    anchor_cache = {}
+
+    def anchors_of(doc):
+        if doc not in anchor_cache:
+            anchor_cache[doc] = _anchors(files[doc])
+        return anchor_cache[doc]
 
     def sections_of(doc):
         if doc not in cache:
@@ -4949,7 +5413,7 @@ def _crossref_findings(files, tree, scan=None):
         text = files[relpath]
         name = posixpath.basename(relpath)
         if name.endswith(".md"):
-            errs.extend(_link_findings(relpath, text, files, tree))
+            errs.extend(_link_findings(relpath, text, files, tree, anchors_of))
         if name in _CITING_NAMES or name.endswith(_CITING_SUFFIXES):
             errs.extend(_citation_findings(relpath, text, files, tree, sections_of))
     return errs
@@ -5000,10 +5464,105 @@ def _changelog_heading_findings(files, manifest):
     return findings
 
 
+def _existing_files(dirpath, filenames):
+    """The names in *filenames* (a walk's listing of *dirpath*) that exist as
+    files. A name that does not, a symlink to nothing, is reported once as an
+    error, however many checks walk it, and is left out, so no inventory
+    counts a target that resolves to nothing."""
+    kept = []
+    for name in filenames:
+        full = os.path.join(dirpath, name)
+        if os.path.exists(full):
+            kept.append(name)
+            continue
+        key = "dangling:" + full
+        if key not in _READ_REPORTED:
+            _READ_REPORTED.add(key)
+            err(
+                "%s: is a dangling symlink, its target does not exist -- repoint "
+                "it or remove it" % rel(full)
+            )
+    return kept
+
+
+def _file_inventory():
+    """Every file under ROOT, root-relative and '/'-separated, that exists."""
+    tree = set()
+    for dirpath, _, filenames in walk(ROOT):
+        reldir = rel(dirpath).replace(os.sep, "/")
+        for f in _existing_files(dirpath, filenames):
+            tree.add(f if reldir == "." else reldir + "/" + f)
+    return tree
+
+
+_OUTER_MARKERS = tuple(
+    mark.encode("ascii") for mark in (conflict_guard.OPEN, conflict_guard.CLOSE)
+)
+
+
+def _committable_files():
+    """The root-relative path of every file a commit could carry, or of every
+    file the walks see where git cannot be asked: before `git init`, and under
+    a manifest whose child-environment policy is refused, which is an error of
+    its own. None when git failed, which is reported."""
+    try:
+        return _once(git_tree.candidate_files, ROOT)
+    except (child_env.ChildEnvError, git_tree.NoGitError):
+        return sorted(_file_inventory())
+    except git_tree.GitFailedError as exc:
+        err(
+            "check_Q: cannot list the files to read for merge-conflict markers: "
+            "%s -- restore git access" % exc
+        )
+    return None
+
+
+def _conflict_marker_findings():
+    """One error string for each text file that holds a line opening or closing
+    a merge conflict. The files are git's list, not the walks': an update leaves
+    a hunk in a hidden or excluded directory as readily as in any other. A link
+    is skipped, its target being judged under its own name, and so is a file
+    with a NUL near its start, which is git's own rule for a binary one. A
+    config file the loader refused over its hunk is already one finding, and so
+    is a file an earlier check reported unreadable."""
+    found = []
+    named = {path for path, (conflict, _) in _CONFIG_REFUSALS.items() if conflict}
+    for path in _committable_files() or ():
+        if path in named:
+            continue
+        full = os.path.join(ROOT, path)
+        if os.path.islink(full) or not os.path.isfile(full):
+            continue
+        try:
+            with open(full, "rb") as fh:
+                raw = fh.read()
+        except OSError as exc:
+            if full in _READ_REPORTED:
+                continue
+            _READ_REPORTED.add(full)
+            found.append(
+                "%s: cannot be read for merge-conflict markers (%s) -- restore "
+                "read access" % (config_loader.shown(path, bare=True), exc.strerror)
+            )
+            continue
+        if not any(mark in raw for mark in _OUTER_MARKERS) or b"\0" in raw[:8000]:
+            continue
+        lines = conflict_guard.outer_marker_lines(raw.decode("utf-8", "replace"))
+        if lines:
+            found.append(
+                "%s:%d: holds %d merge-conflict marker line(s), left by an "
+                "unresolved merge or `copier update` -- keep the wanted side, "
+                "delete the markers, and run it again"
+                % (config_loader.shown(path, bare=True), lines[0], len(lines))
+            )
+    return found
+
+
 def check_Q():
-    """ERROR on dead references or a changelog outside its configured heading grammar.
+    """ERROR on dead references, a changelog outside its configured heading grammar,
+    or a leftover merge-conflict marker.
     Walks every citing file, registers its text under every name it has
-    (CLAUDE.md and the AGENT.md it links to both resolve), reads references
+    (a name that is a link and the file it links to both resolve), reads references
     from each real file once (under its alphabetically first name), and
     records every path the walk saw so a link to a directory or a non-text
     file resolves without reading it."""
@@ -5012,7 +5571,7 @@ def check_Q():
         reldir = rel(dirpath).replace(os.sep, "/")
         if reldir != ".":
             tree.add(reldir)
-        for f in filenames:
+        for f in _existing_files(dirpath, filenames):
             full = os.path.join(dirpath, f)
             relp = f if reldir == "." else reldir + "/" + f
             tree.add(relp)
@@ -5031,6 +5590,8 @@ def check_Q():
     if manifest is _NO_DATA:
         manifest = {}
     for finding in _changelog_heading_findings(files, manifest):
+        err(finding)
+    for finding in _conflict_marker_findings():
         err(finding)
 
 
@@ -5058,31 +5619,61 @@ _CHECK_ALL = "check-all"
 _GATE_TIERS = ("error", "error*", "report")
 _BACKTICKED = re.compile(r"`([^`]+)`")
 _PY_SCRIPT = re.compile(r"(?<![\w./-])([\w./-]+\.py)\b")
-_MAKE_RULE = re.compile(r"^([^\s:#=$]+)\s*:(?!=)([^#\n]*?)\s*(?:##.*)?$")
-_MAKE_RECURSION = re.compile(
-    r"\$[({]MAKE[)}]\s+(?:-\S+\s+)*([A-Za-z0-9_][A-Za-z0-9_.-]*)"
-)
 _TABLE_RULE = re.compile(r"^\|\s*:?-+")
 _HOOK_ID = re.compile(r"^\s*-\s*id:\s*(\S+)", re.MULTILINE)
 
 
-def _pipe_table(text, required_columns):
+def _pipe_cells(line: str) -> List[str]:
+    """Cells of a pipe row, with GFM's escaped pipes kept as cell text."""
+    cells = []  # type: List[str]
+    cell = []  # type: List[str]
+    index = 0
+    line = line.strip()
+    while index < len(line):
+        char = line[index]
+        if char == "\\" and line[index + 1 : index + 2] == "|":
+            cell.append("|")
+            index += 2
+            continue
+        if char == "|":
+            cells.append("".join(cell).strip())
+            cell = []
+        else:
+            cell.append(char)
+        index += 1
+    cells.append("".join(cell).strip())
+    if line.startswith("|"):
+        cells.pop(0)
+    if line.endswith("|") and not line.endswith("\\|"):
+        cells.pop()
+    return cells
+
+
+def _pipe_table(text, required_columns, row_lines=None, consumed_lines=None):
     """The first pipe table (outside fenced code) whose header carries every
-    required column -> (header cells, lowercased; row cell lists), else None."""
+    required column -> (header cells, lowercased; row cell lists), else None.
+    Append one-based row locations to row_lines, and every selected table line
+    (including its header and delimiter) to consumed_lines when requested."""
     lines = _unfenced_lines(text)
     for i, line in enumerate(lines):
         if not line.startswith("|") or i + 1 >= len(lines):
             continue
-        header = [c.strip().lower() for c in line.strip().strip("|").split("|")]
+        header = [c.lower() for c in _pipe_cells(line)]
         if not all(col.lower() in header for col in required_columns):
             continue
         if not _TABLE_RULE.match(lines[i + 1]):
             continue
+        if consumed_lines is not None:
+            consumed_lines.extend((i + 1, i + 2))
         rows = []
-        for row in lines[i + 2 :]:
+        for at, row in enumerate(lines[i + 2 :], i + 3):
             if not row.startswith("|"):
                 break
-            rows.append([c.strip() for c in row.strip().strip("|").split("|")])
+            rows.append(_pipe_cells(row))
+            if row_lines is not None:
+                row_lines.append(at)
+            if consumed_lines is not None:
+                consumed_lines.append(at)
         return header, rows
     return None
 
@@ -5091,39 +5682,23 @@ def _make_rules(text):
     """{target: ([prerequisites], [recipe commands])} as make would read it:
     `\\`-continuations unfolded, blank and comment lines skipped, conditional
     directives transparent, `$(MAKE) target` in a recipe counted as an edge,
-    `$(...)` prerequisites and the dotted special targets dropped. Recipe
+    variable-bearing prerequisites and the dotted special targets dropped. Recipe
     lines are kept as the shell sees them (see _recipe_command)."""
-    rules, current = {}, None
-    for line in _UNFOLD.sub(" ", text).split("\n"):
-        if line.startswith("\t"):
-            if current is not None:
-                cmd = _recipe_command(line)
-                if cmd:
-                    rules[current][1].append(cmd)
-                    rules[current][0].extend(_MAKE_RECURSION.findall(cmd))
-            continue
-        if (
-            not line.strip()
-            or line.lstrip().startswith("#")
-            or _MAKE_CONDITIONAL.match(line)
-        ):
-            continue
-        m = _MAKE_RULE.fullmatch(line)
-        if not m or re.fullmatch(r"\.[A-Z_]+", m.group(1)):
-            current = None
-            continue
-        current = m.group(1)
-        prereqs = [x for x in m.group(2).split() if not x.startswith("$")]
-        rules.setdefault(current, ([], []))[0].extend(prereqs)
+    rules = {}
+    for rule in make_target_rules(text):
+        prereqs, recipe = rules.setdefault(rule.target, ([], []))
+        prereqs.extend(rule.prereqs)
+        prereqs.extend(rule.recursions)
+        recipe.extend(rule.recipe)
     return rules
 
 
 def _scripts_reachable_from(rules, target, unresolved=None):
-    """Every `*.py` path a recipe command mentions, over `target`, its
+    """Every `*.py` path a recipe command runs or an opaque command names, over `target`, its
     prerequisites and every goal of a `$(MAKE)` call in its recipe,
     transitively (a missing prerequisite is make's error, not this check's).
-    A recipe can hold the goals a gate runs (`make verify` runs its goals
-    through a driver's `$(MAKE)` line), so following prerequisites alone would
+    A recipe can hold the goals a gate runs (`make verify` hands its goals to
+    a driver as `-- $(MAKE) a b`), so following prerequisites alone would
     shrink the set. A call this cannot follow is appended to *unresolved*
     when the caller passes a list."""
     seen, stack, scripts = set(), [target], set()
@@ -5135,7 +5710,41 @@ def _scripts_reachable_from(rules, target, unresolved=None):
         prereqs, recipe = rules[t]
         stack.extend(prereqs)
         for cmd in recipe:
-            scripts.update(_PY_SCRIPT.findall(cmd))
+            commands, complete = _recipe_commands(cmd)
+            if not complete:
+                scripts.update(_PY_SCRIPT.findall(cmd))
+            for words in commands:
+                program = words[0]
+                if _PY_SCRIPT.fullmatch(program):
+                    scripts.add(program)
+                    if len(words) > 1:
+                        scripts.update(_PY_SCRIPT.findall(cmd))
+                elif re.fullmatch(
+                    r"(?:.*/)?python[0-9.]*|\$[({][A-Za-z_][A-Za-z0-9_]*[)}]",
+                    program,
+                ):
+                    args = words[1:]
+                    while args and args[0] in (
+                        "-B",
+                        "-E",
+                        "-I",
+                        "-O",
+                        "-OO",
+                        "-s",
+                        "-S",
+                        "-u",
+                        "-v",
+                        "-q",
+                    ):
+                        args = args[1:]
+                    if len(args) == 1 and _PY_SCRIPT.fullmatch(args[0]):
+                        scripts.add(args[0])
+                    elif args:
+                        # Modules and extra arguments may drive another script;
+                        # their named paths retain the catalogue's lower bound.
+                        scripts.update(_PY_SCRIPT.findall(cmd))
+                elif program not in _RUNS_NO_ARGUMENT:
+                    scripts.update(_PY_SCRIPT.findall(cmd))
             goals, cannot = _recursions(cmd)
             stack.extend(goals)
             if unresolved is not None:
@@ -5170,15 +5779,24 @@ def _catalogue_parity_findings(catalogue, makefile, precommit, tree):
                 % (_CATALOGUE_DOC, len(row), len(header), " | ".join(row))
             )
             continue
-        m = _BACKTICKED.search(row[script_col])
-        if not m:
+        # The first backticked span that holds a word: whitespace between two
+        # backticks names nothing.
+        words = next(
+            (
+                span.split()
+                for span in _BACKTICKED.findall(row[script_col])
+                if span.split()
+            ),
+            None,
+        )
+        if words is None:
             errs.append(
                 "%s: a checks-table row names no script in backticks in its Script "
                 "column (row: %s) -- name the script it catalogues"
                 % (_CATALOGUE_DOC, " | ".join(row))
             )
             continue
-        script, tier = m.group(1).split()[0], row[tier_col]
+        script, tier = words[0], row[tier_col]
         if tier not in _GATE_TIERS:
             errs.append(
                 "%s: the Gate? cell for %s is '%s', not one of %s -- pick the tier "
@@ -5283,11 +5901,7 @@ def check_R():
     catalogue = _optional_text(_CATALOGUE_DOC)
     if catalogue is None:
         return
-    tree = set()
-    for dirpath, _, filenames in walk(ROOT):
-        reldir = rel(dirpath).replace(os.sep, "/")
-        for f in filenames:
-            tree.add(f if reldir == "." else reldir + "/" + f)
+    tree = _file_inventory()
     errs, warns_ = _catalogue_parity_findings(
         catalogue, _optional_text("Makefile"), _optional_text(_PRECOMMIT_CONFIG), tree
     )
@@ -5312,7 +5926,7 @@ def check_R():
 _ROSTER_HEADING = "What ships here"
 _ROSTER_BOILERPLATE = {
     "README.md",
-    "AGENT.md",
+    "AGENTS.md",
     "CLAUDE.md",
     "__init__.py",
     "__pycache__",
@@ -5496,7 +6110,9 @@ def check_S():
             continue
         full = os.path.join(dirpath, "README.md")
         text = _read_text(full, err)
-        if text is None or ("## " + _ROSTER_HEADING) not in text:
+        # The section the table reader parses, never a substring: a heading with
+        # a suffix, or one inside a code fence, is no roster for either reader.
+        if text is None or _roster_table(text) is None:
             continue
         headed.add(rel(full))
         members = _roster_members(
@@ -5610,7 +6226,7 @@ def _mechanism_grammar_reason(ref: object) -> str:
 
 
 def _practice_id_reason(pid: object) -> Optional[str]:
-    """Refuse a non-string practice id with one FAILURE finding, even if displayable."""
+    """Refuse a non-string practice id with one FAILED finding, even if displayable."""
     if not isinstance(pid, str):
         return (
             "config/practices.json: practice id '%s' is not in the string grammar "
@@ -5716,17 +6332,13 @@ def _mechanism_findings(practices, check_ids, tree, make_targets, sections_of):
 
 def check_T():
     """ERROR when a practice's `enforced_by` names a mechanism that does not exist.
-    Non-string practice ids are refused with one FAILURE finding.
+    Non-string practice ids are refused with one FAILED finding.
     Silent when there is no practices registry (a generated project may drop it)."""
     practices = _load_practices()
     if not practices:
         return
     check_ids = _registered_check_ids()
-    tree = set()
-    for dirpath, _, filenames in walk(ROOT):
-        reldir = rel(dirpath).replace(os.sep, "/")
-        for f in filenames:
-            tree.add(f if reldir == "." else reldir + "/" + f)
+    tree = _file_inventory()
     # A refused config cannot prove a reference's target or section absent.
     tree.update(path for path in JSON_CONFIGS if _read_json_config(path) is _REFUSED)
     makefile = _optional_text("Makefile")
@@ -5745,16 +6357,16 @@ def check_T():
 # and check_T proves that path exists -- but existing is not the same as being
 # found. docs/guides/doc-style.md shipped as the canonical statement of how
 # documentation is written here, cited by four practices, and was reachable from
-# nothing an agent reads by default: not the root AGENT.md, not a document
-# AGENT.md names, not a gate message. The rule was unenforceable in principle.
+# nothing an agent reads by default: not the root AGENTS.md, not a document
+# AGENTS.md names, not a gate message. The rule was unenforceable in principle.
 #
-# So: every `doc:` mechanism must sit within ONE HOP of the root AGENT.md, the
+# So: every `doc:` mechanism must sit within ONE HOP of the root AGENTS.md, the
 # file always in an agent's context. Named there, or named in a document named
-# there. One hop rather than direct, because AGENT.md is a rules file and not an
+# there. One hop rather than direct, because AGENTS.md is a rules file and not an
 # index -- an agent told to open python-style.md is handed whatever it points at.
 # Two hops is not discoverability, it is a treasure hunt.
 
-_AGENT_RULES = "AGENT.md"
+_AGENT_RULES = "AGENTS.md"
 # A repository-relative markdown path as the house writes one, usually inside
 # backticks. Bounded so `see foo.md.` and `a/b.md)` still yield the path.
 _POLICY_PATH = re.compile(r"(?<![\w./-])([A-Za-z0-9_][\w./-]*\.md)(?![\w/])")
@@ -5792,7 +6404,7 @@ def _policy_reachability_findings(practices, docs):
     """practices: the registry dict; docs: {relpath: text} for every markdown file.
     -> error strings, one per unreachable document (not one per citing practice:
     the fix is a single edit). Silent without a registry, without any `doc:`
-    mechanism, or without a root AGENT.md to measure from. A `doc:` path that is
+    mechanism, or without a root AGENTS.md to measure from. A `doc:` path that is
     not in the tree is check_T's finding, never reported twice here."""
     entries = practices.get("practices") if isinstance(practices, dict) else None
     if not isinstance(entries, list) or _AGENT_RULES not in docs:
@@ -5852,7 +6464,7 @@ def _policy_reachability_findings(practices, docs):
 
 def check_U():
     """ERROR when a practice's `doc:` mechanism is more than one hop from the
-    root AGENT.md. Silent without a practices registry or without AGENT.md."""
+    root AGENTS.md. Silent without a practices registry or without AGENTS.md."""
     practices = _load_practices()
     if not practices:
         return
@@ -6006,17 +6618,38 @@ def _write_sites(tree):
 
     Exact by construction: a call counts only when the thing being called is
     resolvable to a writing API -- builtin `open` in a mutating mode, a call on
-    the `os`/`shutil` module, or a method on a literal `Path(...)`. An
+    the `os`/`shutil` module, a method on a literal `Path(...)`, or a public
+    atomic_write writer imported without an alias. An
     unresolvable receiver counts as nothing, which is the deliberate trade: this
-    UNDER-reports (a write behind `subprocess`, or through an aliased import) and
+    UNDER-reports (a write behind `subprocess`, or through other aliased imports) and
     never over-reports, because a gate that fires on correct code is a gate that
     gets turned off.
+    Atomic writer names come from atomic_write.__all__. Aliased or wildcard
+    imports of that API raise ValueError: their spelling is outside this
+    detector's closed grammar and must be reported as cannot-judge.
     """
+    atomic_calls = _atomic_writer_calls(tree)
+    module = _Module(tree)
     sites = []
-    for node in ast.walk(tree):
+    for node in _nodes(tree):
         if not isinstance(node, ast.Call):
             continue
         func = node.func
+        callee = ""
+        if isinstance(func, ast.Name):
+            callee = func.id
+        elif isinstance(func, ast.Attribute):
+            callee = _call_base(func) + "." + func.attr
+        root = func
+        while isinstance(root, (ast.Attribute, ast.Call)):
+            root = root.value if isinstance(root, ast.Attribute) else root.func
+        if isinstance(root, ast.Name):
+            local, _ = module.source_bindings(root)
+            if local:
+                continue
+        if callee in atomic_calls:
+            sites.append((node.lineno, atomic_calls[callee]))
+            continue
         if isinstance(func, ast.Name) and func.id == "open":
             mode, given = "", False
             if len(node.args) > 1:
@@ -6053,6 +6686,51 @@ def _write_sites(tree):
             sites.append((node.lineno, "Path().%s" % func.attr))
     sites.sort()
     return sites
+
+
+def _atomic_writer_calls(tree):
+    """Map supported imported writer spellings to their public API names.
+
+    Refuse aliases and wildcard imports rather than following bindings. This
+    is a closed import grammar, not an analysis of assignments or call flow.
+    """
+    calls = {}
+    writers = atomic_write.__all__
+    for node in _nodes(tree):
+        if isinstance(node, ast.Import):
+            imports = [
+                (a, a.name, True)
+                for a in node.names
+                if a.name in ("atomic_write", "scripts.atomic_write")
+            ]
+        elif isinstance(node, ast.ImportFrom) and node.level == 0:
+            if node.module in ("atomic_write", "scripts.atomic_write"):
+                imports = [
+                    (a, a.name, False)
+                    for a in node.names
+                    if a.name in writers or a.name == "*"
+                ]
+            elif node.module == "scripts":
+                imports = [
+                    (a, a.name, True) for a in node.names if a.name == "atomic_write"
+                ]
+            else:
+                continue
+        else:
+            continue
+        for alias, spelling, module in imports:
+            if alias.asname or spelling == "*":
+                raise ValueError(
+                    "%d: cannot judge atomic_write writer imports with an alias "
+                    "or wildcard -- import the public name without `as` or `*`"
+                    % node.lineno
+                )
+            if module:
+                for name in writers:
+                    calls[spelling + "." + name] = "atomic_write." + name
+            else:
+                calls[spelling] = "atomic_write." + spelling
+    return calls
 
 
 def _declaration_findings(relpath, meta, sites, mechanism_reason, policy):
@@ -6156,14 +6834,19 @@ def _effect_declaration_findings(
     errs, warns_ = [], []
     for relpath in sorted(modules):
         try:
-            parsed = ast.parse(modules[relpath], filename=relpath)
+            parsed = _tree_of(modules[relpath], relpath)
         except UNPARSEABLE:  # noqa: DROP001 -- check_D's _parse_python reports a parse failure over the same roots
             continue
         doc = ast.get_docstring(parsed)
         if not doc:
             continue
+        try:
+            sites = _write_sites(parsed)
+        except ValueError as exc:
+            errs.append("%s:%s" % (relpath, exc))
+            continue
         e_, w_ = _declaration_findings(
-            relpath, _module_meta(doc, policy), _write_sites(parsed), reason, policy
+            relpath, _module_meta(doc, policy), sites, reason, policy
         )
         errs += e_
         warns_ += w_
@@ -6217,11 +6900,7 @@ def check_V():
                 except UNREADABLE:  # noqa: DROP001 -- check_D's _parse_python reports an unreadable file over the same roots
                     continue
     check_ids = _registered_check_ids()
-    tree = set()
-    for dirpath, _, filenames in walk(ROOT):
-        reldir = rel(dirpath).replace(os.sep, "/")
-        for f in filenames:
-            tree.add(f if reldir == "." else reldir + "/" + f)
+    tree = _file_inventory()
     # A refused config cannot prove a reference's target or section absent.
     tree.update(path for path in JSON_CONFIGS if _read_json_config(path) is _REFUSED)
     makefile = _optional_text("Makefile")
@@ -6293,7 +6972,13 @@ _POLICY_KEYS = (
 )
 # The gate runner's limits: optional, since scripts/config_loader.py KEYS gives
 # each its type and default, but known, so a typo is still an unknown key.
-_POLICY_OPTIONAL_KEYS = ("gate_timeout_seconds", "gate_stop_grace_seconds")
+_POLICY_OPTIONAL_KEYS = (
+    "gate_timeout_seconds",
+    "gate_stop_grace_seconds",
+    "effect_proof_timeout_seconds",
+    "effect_proof_timeouts",
+    "pattern_rule_exempt",
+)
 # make's own control variables and the guard: a gate run that let a caller set
 # one could load a makefile nobody labelled (MAKEFILES), pass flags (MAKEFLAGS,
 # MFLAGS), swap the shell or make itself, or empty the guard, so gate_vars may
@@ -6340,9 +7025,27 @@ _GUARD_CALLS = ("$(WRITE_GUARD)", "${WRITE_GUARD}")
 # (measured: `make look RALPH=1` -> `refusing look`, rc 2). The `$$` pairs in
 # front are make's escape for a literal `$`, so `$$(WRITE_GUARD)` is text.
 _GUARD_REF = re.compile(r"(?:^|[^$])(?:\$\$)*\$(?:\(WRITE_GUARD\)|\{WRITE_GUARD\})")
-_GUARD_DEF = re.compile(
-    r"^\s*(?:override\s+)?WRITE_GUARD\s*[:?]?=\s*(.*?)\s*$", re.MULTILINE
+# An assignment to the guard in any form make accepts: `=`, `:=`, `::=`, `:::=`,
+# `?=`, `+=` or `!=`, after whatever opens the line (an `override`, an `export`, a
+# `target:` list, a `$(eval `). The name is not preceded by a character that
+# would make it part of a longer name or a reference, so `X_WRITE_GUARD = 1` and
+# `$(WRITE_GUARD)` are not assignments.
+_GUARD_ASSIGN = re.compile(
+    r"(?<![A-Za-z0-9_$({.\-])WRITE_GUARD\s*(?P<op>(?::{1,3}|[?+!])?)="
 )
+# What may stand before the name for the line to be the plain definition: make's
+# `override` and `export` keywords, and nothing else (no target list).
+_GUARD_PLAIN_LEAD = re.compile(r"^[ \t]*(?:(?:override|export)[ \t]+)*$")
+# The operators that give the guard its value as written; `+=` and `!=` build or
+# compute it, so what the line says is not what make runs.
+_GUARD_PLAIN_OPS = ("", ":", "::", ":::", "?")
+_GUARD_DEFINE = re.compile(r"^\s*(?:(?:override|export)\s+)*define\s+WRITE_GUARD\b")
+_GUARD_UNDEFINE = re.compile(
+    r"^\s*(?:override\s+)?undefine\s+(?:[^#]*\s)?WRITE_GUARD\b"
+)
+_DEFINE_OPEN = re.compile(r"^\s*(?:(?:override|export)\s+)*define(?=\s|$)")
+_ENDEF = re.compile(r"^\s*endef\b")
+_CONDITIONAL = re.compile(r"^\s*(?:ifeq|ifneq|ifdef|ifndef|else|endif)\b")
 _GUARD_EXIT = re.compile(r"\bexit\s+1\b")
 # make strips `@`, `-`, `+` and blanks from the front of a recipe line, after
 # expansion; `-` makes it carry on past a failure, so a guard behind one refuses
@@ -6355,9 +7058,9 @@ _VAR_REF = re.compile(
 )
 _GUARD_THEN = re.compile(r"\bthen\b")
 _RULE_HEAD = re.compile(r"^([^:#=\t][^:#=]*?)\s*(::?)(?!=)(.*)$")
-_TARGET_VAR = re.compile(
-    r"^\s*(?:(?:export|override|private)\s+)*[A-Za-z_][A-Za-z0-9_.-]*\s*[:?+!]?="
-)
+# Refuse any assignment-shaped rule body, including computed names and every
+# assignment operator; interpreting those would require make's evaluator.
+_TARGET_VAR = re.compile(r"^[^;#]*=")
 _SPECIAL_TARGET = re.compile(r"^\.[A-Z_]+$")
 # The make-level clause a guard definition opens with. Under -i, --ignore-errors,
 # MAKEFLAGS=i or a bare `.IGNORE:` make ignores the shell's `exit 1` and runs the
@@ -6371,12 +7074,21 @@ _GUARD_IGNORE_CLAUSE = "$(if $(findstring i,$(firstword -$(MAKEFLAGS))),$(error 
 # without touching MAKEFLAGS (measured: the write ran, rc 0), so the clause above
 # cannot see it and check_W refuses the rule itself.
 _IGNORE_TARGET = ".IGNORE"
-_RECURSE = re.compile(r"\$[({]MAKE[)}]")
-# make flags that consume the next word, and those that point make somewhere
-# this check cannot follow (another directory or another makefile).
-_FLAGS_WITH_ARG = ("-I", "-o", "-W", "--include-dir", "--old-file", "--what-if")
-_FLAGS_ELSEWHERE = ("-C", "-f", "--file", "--directory", "--makefile")
-_SHELL_STOP = re.compile(r";|&&|\|\||\|")
+_RECURSE = re.compile(
+    r"\$[({]MAKE(?:_COMMAND)?[)}]|\$MAKE\b"
+    r"|(?:(?<![\w./-])|(?<=:-))(?:[\w./-]*/)?g?make(?![\w./-])"
+)
+# make flags that consume the next word, those that point make somewhere this
+# check cannot follow (another directory or makefile, or rules given as text),
+# and those that print and run no target. A short flag may sit in a cluster
+# (`-sC sub`), and GNU make accepts a long one cut short (`--dir=sub`).
+_FLAGS_WITH_ARG = ("--include-dir", "--old-file", "--what-if")
+_FLAGS_ELSEWHERE = ("--file", "--directory", "--makefile", "--eval")
+_FLAGS_PRINT_ONLY = ("-v", "--version", "-h", "--help")
+_LETTERS_WITH_ARG = "IoW"
+_LETTERS_ELSEWHERE = "CfE"
+# These take a value in the same word; make also accepts a number in the next.
+_LETTERS_WITH_OPTIONAL_ARG = "jlO"
 
 MakeRule = collections.namedtuple(
     "MakeRule",
@@ -6479,49 +7191,1083 @@ def _make_words(text):
     return words
 
 
-def _recursions(cmd):
-    """([targets], [unresolved]) for every `$(MAKE)` call in one recipe command.
+# What a substitution leaves in the word that holds it: a `$` keeps the word from
+# reading as a literal name, and the first says the substituted text names make.
+_BUILT, _OPAQUE = "$KEELBUILT", "$KEELOPAQUE"
+# The program word of a shell assignment that stands alone and names make.
+_ASSIGNS = "KEELASSIGNS"
+# Programs that run the command in their own arguments: the options that take a
+# value, the options that take none, and how many operands come before it. An
+# option in neither list leaves the command unread, which a caller refuses.
+_WRAPPERS = {
+    "builtin": ((), (), 0),
+    "command": ((), ("-p",), 0),
+    "doas": (("-u",), ("-n",), 0),
+    "env": (("-u", "--unset"), ("-i", "--ignore-environment"), 0),
+    "exec": (("-a",), ("-c", "-l"), 0),
+    "ionice": (("-c", "--class", "-n", "--classdata"), ("-t", "--ignore"), 0),
+    "nice": (("-n", "--adjustment"), (), 0),
+    "nohup": ((), (), 0),
+    "setsid": ((), ("-c", "-f", "-w", "--ctty", "--fork", "--wait"), 0),
+    "stdbuf": (("-i", "-o", "-e", "--input", "--output", "--error"), (), 0),
+    "sudo": (
+        ("-u", "--user", "-g", "--group"),
+        ("-E", "-H", "-n", "--preserve-env", "--set-home", "--non-interactive"),
+        0,
+    ),
+    "time": (("-f", "--format", "-o", "--output"), ("-p", "-v", "-a"), 0),
+    "timeout": (
+        ("-s", "--signal", "-k", "--kill-after"),
+        ("-v", "--verbose", "--foreground", "--preserve-status"),
+        1,
+    ),
+}  # type: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...], int]]
 
-    A flag or NAME=VALUE is skipped; a call that changes directory or makefile,
-    or names its goal through a variable, is unresolved -- this check cannot see
-    what it runs, so it says so rather than assume nothing."""
-    targets, unresolved = [], []
-    for m in _RECURSE.finditer(cmd):
-        call = _SHELL_STOP.split(cmd[m.end() :], 1)[0]
-        goals, skip_next, elsewhere = [], False, False
-        for word in _make_words(call):
-            word = word.strip("'\"")
-            if "$(" not in word and "${" not in word:
-                word = word.rstrip(")")
-            if not word or word.isdigit():
-                continue  # a `-j 4` count, or a subshell's closing parenthesis
-            if skip_next:
-                skip_next = False
-                continue
-            if word.startswith("-"):
-                flag = word.split("=", 1)[0]
-                if flag in _FLAGS_ELSEWHERE or (
-                    word[:2] in ("-C", "-f") and not word.startswith("--")
-                ):
-                    elsewhere = True
+
+def _shell_operators(token):
+    """A run of shell punctuation as the shell reads it: each redirection apart
+    from the separators beside it, and a process substitution as the subshell it
+    opens. Any other token comes back whole."""
+    if len(token) < 2 or set(token) - set(";&|(){}!<>") or not set(token) & set("<>"):
+        return [token]
+    found, at = [], 0
+    while at < len(token):
+        end = at
+        if token[at] in "<>" or token[at : at + 2] == "&>":
+            end = at + 1
+            while token[end : end + 1] in ("<", ">"):
+                end += 1
+            if token[end : end + 1] in ("&", "|"):
+                end += 1
+            # `<(` opens a subshell, and its command is read as any other.
+            if token[end : end + 1] != "(":
+                found.append(">")
+        else:
+            while end < len(token) and token[end] not in "<>":
+                if token[end : end + 2] == "&>":
                     break
-                if flag in _FLAGS_WITH_ARG and "=" not in word:
-                    skip_next = True
+                end += 1
+            found.append(token[at:end])
+        at = end
+    return found
+
+
+def _recipe_commands(line: str) -> Tuple[List[List[str]], bool]:
+    """Return shell command argv lists and whether every part was understood.
+
+    Make references stay whole while shell substitutions and command-string
+    wrappers contribute their own commands. Unsupported syntax retains an
+    incomplete verdict so each caller can apply its conservative fallback.
+    """
+    commands = []  # type: List[List[str]]
+    complete = True
+    make_variables = {}  # type: Dict[str, str]
+
+    def make_reference(match: Any) -> str:
+        key = "KEELMAKEVARIABLE%dTOKEN" % len(make_variables)
+        while key in line:
+            key += "X"
+        make_variables[key] = match.group(0)
+        return key
+
+    def restored(word: str) -> str:
+        for key, value in make_variables.items():
+            word = word.replace(key, value)
+        return word
+
+    def parse(source: str, depth: int = 0) -> None:
+        nonlocal complete
+        if depth > 64:
+            complete = False
+            return
+        source = source.lstrip("\t ").lstrip("@-+").lstrip()
+        masked = []  # type: List[str]
+        substitutions = {}  # type: Dict[str, str]
+        quote = None  # type: Optional[str]
+        i, word_start = 0, True
+
+        def protect(value: str) -> str:
+            key = "KEELRECIPEWORD%dTOKEN" % len(substitutions)
+            while key in source:
+                key += "X"
+            substitutions[key] = value
+            return key
+
+        while i < len(source):
+            ch = source[i]
+            if ch == "\\" and quote != "'":
+                masked.append(protect(""))
+                masked.append(source[i : i + 2])
+                i += 2
+                word_start = False
                 continue
-            if "=" in word.split("$", 1)[0]:
+            if (
+                ch in "{}"
+                and quote is None
+                and not (
+                    word_start and (ch == "}" or not source[i + 1 : i + 2].strip())
+                )
+            ):
+                # A brace is an operator only as a word of its own.
+                masked.append(protect(ch))
+                word_start = False
+                i += 1
                 continue
-            goals.append(word)
-        if elsewhere:
-            unresolved.append((m.group(0) + call).strip())
+            if ch == "#" and quote is None and word_start:
+                end = source.find("\n", i)
+                i = len(source) if end < 0 else end
+                continue
+            opening = source[i : i + 2]
+            make_shell = re.match(r"\$\(shell\s+", source[i:])
+            if (
+                opening == "${"
+                or (quote != "'" and (opening == "$(" or ch == "`"))
+                or make_shell
+            ):
+                tick = ch == "`"
+                start = i + (1 if tick else 2)
+                end, level = start, 1
+                inner_quote = None  # type: Optional[str]
+                closer = "`" if tick else ("}" if opening == "${" else ")")
+                while end < len(source) and level:
+                    char = source[end]
+                    if char == "\\":
+                        end += 2
+                        continue
+                    if tick:
+                        level -= char == "`"
+                    elif char == inner_quote:
+                        inner_quote = None
+                    elif char in "'\"" and inner_quote is None:
+                        inner_quote = char
+                    elif inner_quote is None:
+                        level += (char == opening[1]) - (char == closer)
+                    end += 1
+                if level:
+                    complete = False
+                    masked.append(source[i:])
+                    break
+                value = source[i:end]
+                if opening != "${":
+                    body = source[start : end - 1]
+                    parse(
+                        body[make_shell.end() - 2 :] if make_shell else body, depth + 1
+                    )
+                    value = _BUILT if _RECURSE.search(restored(body)) else _OPAQUE
+                masked.append(protect(value))
+                i = end
+                word_start = False
+                continue
+            if ch == quote:
+                quote = None
+            elif ch in "'\"" and quote is None:
+                quote = ch
+                # shlex removes quotes and escapes. A protected empty prefix
+                # keeps quoted punctuation and reserved words from splitting.
+                masked.append(ch + protect(""))
+                i += 1
+                word_start = False
+                continue
+            masked.append(";" if ch == "\n" and quote is None else ch)
+            word_start = quote is None and (ch.isspace() or ch in ";&|(){}")
+            i += 1
+        lexer = shlex.shlex("".join(masked), posix=True, punctuation_chars=";&|(){}!<>")
+        lexer.commenters = ""
+        lexer.whitespace_split = True
+        try:
+            tokens = list(lexer)
+        except ValueError:  # noqa: DROP001 -- unbalanced shell text marks the recipe incomplete, which its caller reports as unresolved
+            complete = False
+            return
+        words = []  # type: List[str]
+        segments = []  # type: List[List[str]]
+        redirect = False
+        for token in [t for word in tokens for t in _shell_operators(word)] + [";"]:
+            if re.fullmatch(r"[<>]+&?|&>", token):
+                if words and words[-1].isdigit():
+                    words.pop()
+                redirect = True
+                continue
+            if redirect:
+                if re.fullmatch(r"[;&|(){}!]+", token):
+                    complete = False
+                redirect = False
+                continue
+            if re.fullmatch(r"[;&|(){}!]+", token) or (
+                not words
+                and token
+                in (
+                    "if",
+                    "then",
+                    "else",
+                    "elif",
+                    "do",
+                    "while",
+                    "until",
+                )
+            ):
+                if words:
+                    segments.append(words)
+                words = []
+            else:
+                for key, value in substitutions.items():
+                    token = token.replace(key, value)
+                words.append(token)
+        if redirect:
+            complete = False
+        for words in segments:
+            while words:
+                if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[0]):
+                    assignment, words = words[0], words[1:]
+                    if _RECURSE.search(restored(assignment)):
+                        # Kept as a command of its own, so a caller can see make
+                        # handed on: to the program it precedes, or to a later
+                        # command that expands the variable.
+                        commands.append(["export" if words else _ASSIGNS, assignment])
+                    continue
+                program = posixpath.basename(words[0])
+                if program in ("type", "which"):
+                    words = []
+                    break
+                if program not in _WRAPPERS:
+                    break
+                with_value, alone, operands = _WRAPPERS[program]
+                words = words[1:]
+                while words and words[0].startswith("-"):
+                    option, words = words[0], words[1:]
+                    if option == "--":
+                        break
+                    if program == "command" and re.fullmatch(r"-[pvV]+", option):
+                        if "v" in option or "V" in option:
+                            words = []
+                            break
+                    elif program == "env" and option.startswith(
+                        ("-C", "--chdir", "-S", "--split-string")
+                    ):
+                        complete = False
+                        if (
+                            option in ("-C", "--chdir", "-S", "--split-string")
+                            and words
+                        ):
+                            value, words = words[0], words[1:]
+                        else:
+                            value = (
+                                option.split("=", 1)[-1]
+                                if option.startswith("--")
+                                else option[2:]
+                            )
+                        if option.startswith(("-S", "--split-string")):
+                            parse(value, depth + 1)
+                    elif option in with_value:
+                        if words:
+                            words = words[1:]
+                        else:
+                            complete = False
+                    elif option not in alone and not any(
+                        option.startswith(name + "=" if name[:2] == "--" else name)
+                        for name in with_value
+                    ):
+                        complete = False
+                if len(words) < operands:
+                    complete = False
+                words = words[operands:]
+            if not words:
+                continue
+            program = posixpath.basename(words[0])
+            shell_c = next(
+                (
+                    n + 1
+                    for n, word in enumerate(words)
+                    if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", word)
+                ),
+                None,
+            )
+            if program in ("bash", "sh", "dash", "ksh", "zsh") and shell_c is not None:
+                at = shell_c
+                if at < len(words):
+                    parse(words[at], depth + 1)
+                    if any(_names_make(restored(word)) for word in words[at + 1 :]):
+                        complete = False  # the script reads make as `$1`
+                else:
+                    complete = False
+            elif program == "eval":
+                parse(" ".join(words[1:]), depth + 1)
+            else:
+                commands.append(words)
+
+    # Protect make's variable references before unescaping dollars, so a
+    # shell substitution such as $$(make) still runs its default goal.
+    source = re.sub(
+        r"\$\$|\$[({][A-Za-z_][A-Za-z0-9_]*[)}]",
+        lambda m: "$" if m.group(0) == "$$" else make_reference(m),
+        line,
+    )
+    parse(source)
+    for words in commands:
+        for i, word in enumerate(words):
+            words[i] = restored(word)
+    return commands, complete
+
+
+# Commands that print or test their arguments and never run one of them.
+_RUNS_NO_ARGUMENT = frozenset(("echo", "printf", "test", "[", ":", "true", "false"))
+# Commands whose arguments are data: text to report, files, packages, or a folder.
+_TAKES_DATA = frozenset(
+    (
+        "[[",
+        "apk",
+        "apt",
+        "apt-get",
+        "basename",
+        "brew",
+        "case",
+        "cat",
+        "cd",
+        "chdir",
+        "chmod",
+        "cmp",
+        "cp",
+        "diff",
+        "dirname",
+        "dnf",
+        "egrep",
+        "exit",
+        "exit_fail",
+        "fgrep",
+        "grep",
+        "hash",
+        "head",
+        "ln",
+        "ls",
+        "mkdir",
+        "mv",
+        "popd",
+        "pushd",
+        "realpath",
+        "return",
+        "rg",
+        "rm",
+        "rmdir",
+        "stat",
+        "tail",
+        "touch",
+        "unset",
+        "wc",
+        "yum",
+    )
+)
+# Programs that run a command on another machine or in another root, or that add
+# arguments of their own to it, so its goals are not the ones written.
+_RUNS_ELSEWHERE = frozenset(
+    ("chroot", "docker", "find", "kubectl", "parallel", "podman", "ssh", "xargs")
+)
+_SHELLS = frozenset(("bash", "dash", "ksh", "sh", "zsh"))
+_CHANGES_FOLDER = frozenset(("cd", "chdir", "pushd", "popd"))
+_SETS_VARIABLES = frozenset(("declare", "export", "local", "readonly", "typeset"))
+_MAKE_VARIABLE_WORD = re.compile(
+    r"\$\(MAKE(?:_COMMAND)?\)|\$\{MAKE(?:_COMMAND)?\}|\$MAKE"
+)
+
+# The make functions, by what their expansion is made of.
+_MAKE_SAYS = frozenset(("error", "eval", "file", "info", "warning"))
+_MAKE_BUILDS = frozenset(
+    (
+        "abspath",
+        "addprefix",
+        "addsuffix",
+        "basename",
+        "dir",
+        "filter",
+        "filter-out",
+        "findstring",
+        "firstword",
+        "flavor",
+        "guile",
+        "intcmp",
+        "join",
+        "lastword",
+        "notdir",
+        "origin",
+        "patsubst",
+        "realpath",
+        "sort",
+        "subst",
+        "suffix",
+        "wildcard",
+        "word",
+        "wordlist",
+        "words",
+    )
+)
+_MAKE_CHOOSES = frozenset(
+    ("and", "call", "foreach", "if", "let", "or", "shell", "strip", "value")
+)
+# How many texts one line may expand to before it counts as undecided.
+_MAX_READINGS = 64
+# How many references one line may expand, and how deep one may sit in another.
+_MAX_EXPANSIONS = 5000
+_MAX_NESTING = 40
+
+# Every value the makefiles give a variable, and the names whose value can reach
+# text the caller looks for.
+_MakeVariables = collections.namedtuple("_MakeVariables", "values relevant wants")
+
+
+class _UndecidedText(Exception):
+    """The text a make reference stands for cannot be settled from the makefiles."""
+
+
+def _changes_calls(text):
+    """Whether *text* names make or a command that moves the shell elsewhere."""
+    return bool(_RECURSE.search(text.replace("$$", "$"))) or any(
+        word in _CHANGES_FOLDER for word in text.replace(";", " ").split()
+    )
+
+
+def _holds_colon(text):
+    return ":" in text
+
+
+def _assignment(line):
+    """(name, appends, value) of a makefile line that assigns a variable, or None."""
+    if "=" not in line:
+        return None
+    head, _, value = line.partition("=")
+    words = head.rstrip(":?+!").split()
+    while len(words) > 1 and words[0] in ("export", "override", "private"):
+        words = words[1:]
+    if len(words) != 1 or any(ch in words[0] for ch in ":#$"):
+        return None
+    value = _strip_make_comment(value.strip())
+    if head.endswith("!"):
+        value = "$(shell " + value + ")"
+    return words[0], head.endswith("+"), value
+
+
+def _make_variables(makefiles, wants=_changes_calls):
+    """_MakeVariables over [(relpath, text)]. Every branch of a conditional
+    counts, because which one make takes is not known here; a variable with more
+    than _MAX_READINGS values holds None."""
+    values = {}
+
+    def assign(name, value, *, appends=False):
+        have = values.setdefault(name, [])
+        if have is None:
+            return
+        found = [old + " " + value for old in have] if appends and have else [value]
+        have.extend(v for v in found if v not in have)
+        if len(have) > _MAX_READINGS:
+            values[name] = None
+
+    for _, text in makefiles:
+        if "=" not in text and "define" not in text:
             continue
-        if not goals:
-            unresolved.append("%s (its default goal)" % m.group(0))
-        for goal in goals:
-            (unresolved if goal.startswith("$") else targets).append(goal)
-    return targets, unresolved
+        name, body, depth = None, [], 0
+        for _lineno, line in _logical_lines(text):
+            if line.startswith("\t") and not depth:
+                continue
+            opened = not line.startswith("\t") and _DEFINE_OPEN.match(line)
+            if depth:
+                if opened:
+                    depth += 1
+                elif not line.startswith("\t") and _ENDEF.match(line):
+                    depth -= 1
+                if depth:
+                    body.append(line)
+                elif name:
+                    assign(name, "\n".join(body))
+            elif opened:
+                words = line[opened.end() :].split()
+                name = words[0].rstrip(":?+!=") if words else None
+                body, depth = [], 1
+            else:
+                found = _assignment(line)
+                if found:
+                    assign(found[0], found[2], appends=found[1])
+    relevant = {
+        name
+        for name, texts in values.items()
+        if texts is None or any(wants(text) for text in texts)
+    }
+    grown = bool(relevant)
+    while grown:
+        grown = False
+        for name, texts in values.items():
+            if name not in relevant and any(
+                "$" in text and any(other in text for other in relevant)
+                for text in texts
+            ):
+                relevant.add(name)
+                grown = True
+    return _MakeVariables(values, relevant, wants)
 
 
-def make_target_rules(text, specials=None):
+def _reference_end(text, start):
+    """The index past the `$(...)` or `${...}` that opens at *start*, counting
+    only that reference's own kind of bracket as make does, or None."""
+    opening = text[start + 1]
+    closing = {"(": ")", "{": "}"}[opening]
+    depth, index = 1, start + 2
+    while depth and index < len(text):
+        depth += (text[index] == opening) - (text[index] == closing)
+        index += 1
+    return None if depth else index
+
+
+def _make_arguments(text, opening, most=0):
+    """The comma-separated arguments of a make function, the last one keeping
+    every comma past *most* arguments (0: no limit)."""
+    closing = {"(": ")", "{": "}"}[opening]
+    found, depth, start = [], 0, 0
+    for index, ch in enumerate(text):
+        depth += (ch == opening) - (ch == closing)
+        if ch == "," and not depth and (not most or len(found) < most - 1):
+            found.append(text[start:index])
+            start = index + 1
+    return found + [text[start:]]
+
+
+def _make_readings(source, variables):
+    """(texts, shell texts): every text make can hand on for *source* once its
+    functions and the relevant variables are expanded, and every command a
+    `$(shell ...)` in it runs. Both branches of a condition count. `$$` and a
+    reference to any other variable stay as written; a value built by a text
+    function is left as an opaque variable. Raises _UndecidedText for a reference
+    that can hold what the caller looks for and is not settled by the makefiles."""
+    values, relevant, wants = variables
+    ran = []  # type: List[str]
+    opaque, built = "$(%s)" % _OPAQUE[1:], "$(%s)" % _BUILT[1:]
+
+    def joined(texts):
+        return list(collections.OrderedDict.fromkeys(texts))
+
+    spent = [0, 0]  # the expansions made so far, and the ones now open
+
+    def expand(text, scope, active):
+        spent[0] += 1
+        spent[1] += 1
+        if spent[0] > _MAX_EXPANSIONS or spent[1] > _MAX_NESTING:
+            raise _UndecidedText(source)
+        texts = expanded(text, scope, active)
+        spent[1] -= 1
+        return texts
+
+    def expanded(text, scope, active):
+        out, at = [""], 0
+        while True:
+            start = text.find("$", at)
+            if start < 0 or start + 1 >= len(text):
+                return [head + text[at:] for head in out]
+            if text[start + 1] in "({":
+                end = _reference_end(text, start)
+                if end is None:
+                    raise _UndecidedText(text)
+                parts = reference(text[start:end], scope, active)
+            else:
+                end = start + 2
+                name = text[start + 1]
+                parts = (
+                    [text[start:end]]
+                    if name == "$"
+                    else variable(name, text[start:end], scope, active)
+                )
+            if len(out) * len(parts) > _MAX_READINGS:
+                if any(wants(part) for part in parts):
+                    raise _UndecidedText(text)
+                parts = [opaque]
+            out = [head + text[at:start] + part for head in out for part in parts]
+            at = end
+
+    def variable(name, whole, scope, active):
+        if name in scope:
+            return scope[name]
+        if name.isdigit() and "0" in scope:
+            return [""]
+        if name not in relevant:
+            return [whole]
+        if name in active or values[name] is None:
+            raise _UndecidedText(whole)
+        return joined(
+            text
+            for value in values[name]
+            for text in expand(value, scope, active + (name,))
+        )
+
+    def reference(whole, scope, active):
+        opening, body = whole[1], whole[2:-1].lstrip()
+        words = body.split(None, 1)
+        function = words[0] if words else ""
+        if not (
+            len(words) == 2 and function in _MAKE_SAYS | _MAKE_BUILDS | _MAKE_CHOOSES
+        ):
+            return named(body, whole, scope, active)
+        rest = words[1]
+        if function == "shell":
+            commands = expand(rest, scope, active)
+            ran.extend(commands)
+            return [built if any(wants(text) for text in commands) else opaque]
+        if function in _MAKE_SAYS:
+            expand(rest, scope, active)
+            return [""]
+        if function in _MAKE_BUILDS:
+            if any(wants(text) for text in expand(rest, scope, active)):
+                raise _UndecidedText(whole)
+            return [opaque]
+        if function == "strip":
+            return expand(rest, scope, active)
+        if function == "value":
+            return variable(rest.strip(), opaque, scope, active)
+        if function == "if":
+            parts = _make_arguments(rest, opening, 3) + [""]
+            condition(parts[0], scope, active)
+            return joined(
+                text for part in parts[1:3] for text in expand(part, scope, active)
+            )
+        if function in ("or", "and"):
+            parts = _make_arguments(rest, opening)
+            return joined(
+                [text for part in parts for text in expand(part, scope, active)] + [""]
+            )
+        if function in ("foreach", "let"):
+            parts = _make_arguments(rest, opening, 3)
+            if len(parts) < 3:
+                raise _UndecidedText(whole)
+            items = expand(parts[1], scope, active)
+            inner = dict(scope)
+            for name in parts[0].split():
+                inner[name] = (
+                    joined(word for item in items for word in item.split())
+                    if any(wants(item) for item in items)
+                    else ["$(%s)" % name]
+                )
+            return expand(parts[2], inner, active)
+        parts = _make_arguments(rest, opening)
+        name = parts[0].strip()
+        params = {
+            str(at): expand(part, scope, active) for at, part in enumerate(parts) if at
+        }
+        params["0"] = [name]
+        handed = any(wants(text) for part in params.values() for text in part)
+        if name in relevant or (handed and values.get(name)):
+            if name in active or values[name] is None:
+                raise _UndecidedText(whole)
+            return joined(
+                text
+                for value in values[name]
+                for text in expand(value, params, active + (name,))
+            )
+        if handed or can_be_relevant(name):
+            raise _UndecidedText(whole)
+        return [opaque]
+
+    def condition(text, scope, active):
+        # Only a command it runs matters; what it compares reaches no shell.
+        if "$" in text and "shell" in text:
+            expand(text, scope, active)
+
+    def can_be_relevant(name):
+        if "$" not in name:
+            return False
+        return any(
+            fnmatch.fnmatchcase(each, glob)
+            for glob in _name_globs(name, values)
+            for each in relevant
+        )
+
+    def named(body, whole, scope, active):
+        if "$" in body:
+            if can_be_relevant(body.split(":", 1)[0]):
+                raise _UndecidedText(whole)
+            expand(body, scope, active)
+            return [opaque]
+        name = body.split(":", 1)[0]
+        if name != body:
+            # A substitution reference edits the value it stands for.
+            if name in relevant:
+                raise _UndecidedText(whole)
+            return [opaque]
+        return variable(name, whole, scope, active)
+
+    return expand(source, {}, ()), ran
+
+
+def _name_globs(text, values):
+    """The names *text*, a list of names with variables in it, can stand for, as
+    fnmatch patterns: `*` wherever the makefiles do not settle the value."""
+
+    def swap(pattern, new, word):
+        if "%" not in pattern:
+            pattern, new = "%" + pattern, "%" + new
+        before, after = pattern.split("%", 1)
+        size = len(before) + len(after)
+        if len(word) >= size and word.startswith(before) and word.endswith(after):
+            return [new.replace("%", word[len(before) : len(word) - len(after)], 1)]
+        return [word, new.replace("%", "*", 1)] if "*" in word else [word]
+
+    def replaced(pattern, new, texts):
+        return [
+            " ".join(out for word in text.split() for out in swap(pattern, new, word))
+            for text in texts
+        ]
+
+    def look_up(name, active):
+        if name in active or not values.get(name):
+            return ["*"]
+        return [t for value in values[name] for t in read(value, active + (name,))]
+
+    def reference(whole, active):
+        body = whole[2:-1].strip()
+        words = body.split(None, 1)
+        if len(words) < 2:
+            name, colon, edit = body.partition(":")
+            if "$" in name:
+                return ["*"]
+            if not colon:
+                return look_up(name, active)
+            old, _, new = edit.partition("=")
+            return ["*"] if "$" in edit else replaced(old, new, look_up(name, active))
+        parts = _make_arguments(words[1], whole[1])
+        function, last = words[0], parts[-1]
+        if function in ("sort", "strip", "wildcard"):
+            return read(words[1], active)
+        if function == "if":
+            return [t for part in parts[1:] for t in read(part, active)]
+        if function == "filter":
+            return [text.replace("%", "*") for text in read(parts[0], active)]
+        if function == "filter-out":
+            return read(last, active)
+        if function in ("addprefix", "addsuffix") and len(parts) == 2:
+            return [
+                " ".join(
+                    extra + word if function == "addprefix" else word + extra
+                    for word in text.split()
+                )
+                for extra in read(parts[0].strip(), active)
+                for text in read(last, active)
+            ]
+        if function == "patsubst" and len(parts) == 3 and "$" not in parts[0]:
+            return [
+                text
+                for new in read(parts[1].strip(), active)
+                for text in replaced(parts[0].strip(), new, read(last, active))
+            ]
+        return ["*"]
+
+    spent = [0, 0]  # as in _make_readings
+
+    def read(source, active):
+        spent[0] += 1
+        spent[1] += 1
+        if spent[0] > _MAX_EXPANSIONS or spent[1] > _MAX_NESTING:
+            texts = ["*"]
+        else:
+            texts = expanded(source, active)
+        spent[1] -= 1
+        return texts
+
+    def expanded(source, active):
+        out, at = [""], 0
+        while True:
+            start = source.find("$", at)
+            if start < 0 or start + 1 >= len(source):
+                return [head + source[at:] for head in out]
+            end = start + 2
+            parts = ["*"]
+            if source[start + 1] in "({":
+                end = _reference_end(source, start) or len(source)
+                parts = reference(source[start:end], active)
+            out = [head + source[at:start] + part for head in out for part in parts]
+            if len(out) > _MAX_READINGS:
+                return ["*"]
+            at = end
+
+    return sorted({word for name in read(text, ()) for word in name.split()})
+
+
+def _expands_to_a_rule(line, variables):
+    """Whether a makefile line that is no rule as written can become one when make
+    expands its references, as the use of a `define` block holding a rule does."""
+    if "$" not in line or _assignment(line):
+        return False
+    if line.split()[0].lstrip("-") in (
+        "define",
+        "else",
+        "endif",
+        "export",
+        "ifdef",
+        "ifeq",
+        "ifndef",
+        "ifneq",
+        "include",
+        "sinclude",
+        "undefine",
+        "unexport",
+        "vpath",
+    ):
+        return False
+    try:
+        texts, _ran = _make_readings(line, variables)
+    except _UndecidedText:  # noqa: DROP001 -- an undecided line is the caller's refusal
+        return True
+    return any(_rule_stop(text, ":") is not None for text in texts)
+
+
+def _runs_make_on_reading(line, variables):
+    """Whether make runs make as it reads *line*: a `$(shell ...)` or `!=` outside
+    a recipe and outside a value make expands only where it is used."""
+    if "shell" not in line and "!=" not in line:
+        return False
+    found = _assignment(line)
+    if found:
+        before = line.partition("=")[0]
+        if not before.endswith((":", "!")):
+            return False
+        line = found[2]
+    try:
+        ran = _make_readings(line, variables)[1]
+    except _UndecidedText:  # noqa: DROP001 -- an undecided line is the caller's refusal
+        return True
+    return any(
+        _RECURSE.search(text.replace("$$", "$")) and any(_line_calls(text, text))
+        for text in ran
+    )
+
+
+def _names_make(word):
+    """Whether *word* names a make program, whatever variable stands in front of
+    it: `$(Q)$(MAKE)` and `$(BIN)/make` do."""
+    while word:
+        if _MAKE_VARIABLE_WORD.fullmatch(word):
+            return True
+        end = _reference_end(word, 0) if word[:2] in ("$(", "${") else None
+        if end is None:
+            break
+        word = word[end:].lstrip("@+-")
+    return posixpath.basename(word) in ("make", "gmake")
+
+
+def _make_call(words):
+    """The make command *words* runs, from its program word on, or None.
+
+    make is the program itself, or an argument a driver runs: the make
+    variable anywhere, or a make program right after `--`. A command that only
+    prints its arguments, or reads them as data, runs none of them."""
+    for i, word in enumerate(words):
+        if _MAKE_VARIABLE_WORD.fullmatch(word) or (
+            _names_make(word) and (i == 0 or words[i - 1] == "--")
+        ):
+            return words[i:]
+        if i == 0 and posixpath.basename(word) in _RUNS_NO_ARGUMENT | _TAKES_DATA:
+            return None
+    return None
+
+
+def _make_goals(call, moved):
+    """(goals, unresolved) of one make call, its words from the program on.
+    *moved* says a command before it can have changed the folder."""
+    goals, takes_next, may_count = [], False, False
+    for word in call[1:]:
+        if takes_next:
+            takes_next = False
+            continue
+        if not word or (may_count and word.isdigit()):
+            may_count = False
+            continue
+        may_count = False
+        if word in _FLAGS_PRINT_ONLY:
+            return [], []
+        if word.startswith("--"):
+            flag, has_value, _ = word.partition("=")
+            if "$" in flag or (
+                len(flag) > 2 and any(f.startswith(flag) for f in _FLAGS_ELSEWHERE)
+            ):
+                moved = True
+            takes_next = flag in _FLAGS_WITH_ARG and not has_value
+            may_count = flag in ("--jobs", "--load-average")
+        elif word.startswith("-"):
+            for at, letter in enumerate(word[1:], 2):
+                if letter in _LETTERS_ELSEWHERE or letter == "$":
+                    moved = True
+                if letter in _LETTERS_WITH_ARG:
+                    takes_next = at == len(word)
+                if letter in _LETTERS_WITH_OPTIONAL_ARG:
+                    may_count = at == len(word)
+                if (
+                    letter
+                    in _LETTERS_ELSEWHERE
+                    + _LETTERS_WITH_ARG
+                    + _LETTERS_WITH_OPTIONAL_ARG
+                    + "$"
+                ):
+                    break
+        elif "=" not in word.split("$", 1)[0]:
+            goals.append(word)
+    if moved:
+        return [], [" ".join(call)]
+    if not goals:
+        return [], ["%s (its default goal)" % call[0]]
+    built = [goal for goal in goals if any(ch in goal for ch in "$`{*?[")]
+    return [goal for goal in goals if goal not in built], built
+
+
+def _expands_shell_name(word, name):
+    """Whether *word* holds the shell variable *name*, as `$name` or `${name...`."""
+    for lead in ("$", "${"):
+        at = word.find(lead + name)
+        while at >= 0:
+            after = word[at + len(lead + name) :][:1]
+            if not (after.isalnum() or after == "_"):
+                return True
+            at = word.find(lead + name, at + 1)
+    return False
+
+
+def _runs_make(text):
+    """Whether *text*, run as a command or used as a program name, runs make."""
+    return (
+        _names_make(text)
+        or bool(_MAKE_VARIABLE_WORD.search(text))
+        or (bool(_RECURSE.search(text)) and any(_line_calls(text, text)))
+    )
+
+
+def _command_calls(words, moved, feeds_make):
+    """(goals, unresolved) of one simple command. make named anywhere the command
+    is not known to treat as data counts: a call whose goals can be read gives
+    them, and anything else is unresolved rather than assumed to run nothing."""
+    program = posixpath.basename(words[0])
+    if program in _RUNS_NO_ARGUMENT or program in _TAKES_DATA:
+        return [], []
+    whole = " ".join(words)
+    if _BUILT[1:] in words[0]:
+        return [], [whole]  # the program is the output of a command naming make
+    if feeds_make and program in _SHELLS and not [w for w in words[1:] if w[0] != "-"]:
+        return [], [whole]  # a shell that reads its script from the pipe
+    call = _make_call(words)
+    if call is not None:
+        return _make_goals(call, moved or program in _RUNS_ELSEWHERE)
+    goals, unresolved = [], []
+    for word in words:
+        if not _RECURSE.search(word):
+            continue
+        if len(word.split()) > 1 and _recipe_commands(word)[0] != [[word]]:
+            found, opaque = _line_calls(word, word)
+            goals.extend(found)
+            if not (found or opaque) and not _MAKE_VARIABLE_WORD.search(word):
+                continue  # the text only prints or tests the word
+        unresolved = [whole]
+    return goals, unresolved
+
+
+def _line_calls(line, source):
+    """(goals, unresolved) of one line of shell text. *source* is the text it was
+    read from, for what reaches a shell through a pipe."""
+    commands, complete = _recipe_commands(line)
+    if not complete and _RECURSE.search(line.replace("$$", "$")):
+        return [], [line.strip()]
+    feeds_make = bool(_RECURSE.search(source.replace("$$", "$")))
+    moved = any(
+        posixpath.basename(words[0]) in _CHANGES_FOLDER
+        and words[1:] not in (["."], ["$(CURDIR)"], ["${CURDIR}"])
+        for words in commands
+    )
+    goals, unresolved, holders = [], [], []
+    for words in commands:
+        program = posixpath.basename(words[0])
+        if program == _ASSIGNS or program in _SETS_VARIABLES:
+            for word in words[1:]:
+                name, _, value = word.partition("=")
+                if value and _runs_make(value):
+                    holders.append(name)
+                    if program != _ASSIGNS:
+                        unresolved.append(word)
+        elif program == "for":
+            if any(_runs_make(word) for word in words[3:]):
+                holders.append(words[1])
+        elif (
+            any(_expands_shell_name(word, name) for name in holders for word in words)
+            and program not in _RUNS_NO_ARGUMENT
+            and program not in _TAKES_DATA
+        ):
+            unresolved.append(" ".join(words))
+        else:
+            found, opaque = _command_calls(words, moved, feeds_make)
+            goals.extend(found)
+            unresolved.extend(opaque)
+    return goals, unresolved
+
+
+def _recursions(cmd, variables=None):
+    """(goals, unresolved) of the make calls one recipe command makes.
+
+    A call to make is a make program or variable where a command runs: at the
+    front of a command, behind a wrapper such as `timeout`, after a driver's
+    `--`, or in the text make's functions, *variables* and the shell's own
+    substitutions leave there. Its goals are edges. Where make is named and the
+    text does not settle whether or what it runs, the command is unresolved."""
+    variables = variables or _MakeVariables({}, (), _changes_calls)
+    if "make" not in cmd.lower() and not any(
+        name in cmd or "$($" in cmd or "$(${" in cmd for name in variables.relevant
+    ):
+        return [], []
+    try:
+        texts, ran = _make_readings(cmd, variables)
+    except _UndecidedText:  # noqa: DROP001 -- returned as unresolved, which check_W reports and the gate runner refuses
+        return [], [cmd.strip()]
+    goals, unresolved = [], []
+    for text in texts + ran:
+        for line in text.split("\n"):
+            if _RECURSE.search(text.replace("$$", "$")) or _BUILT[1:] in line:
+                found, opaque = _line_calls(line, text)
+                goals.extend(found)
+                unresolved.extend(opaque)
+    for mark in (_BUILT, _OPAQUE):
+        unresolved = [
+            text.replace("$(%s)" % mark[1:], "$(...)").replace(mark, "$(...)")
+            for text in unresolved
+        ]
+    return (
+        list(collections.OrderedDict.fromkeys(goals)),
+        list(collections.OrderedDict.fromkeys(unresolved)),
+    )
+
+
+# `.RECIPEPREFIX = >` (or :=, ?=, += ...) changes the character that opens a recipe
+# line, so a reader that looks for a tab sees no recipe after it.
+_RECIPEPREFIX_ASSIGN = re.compile(r"\.RECIPEPREFIX\s*(?:::?|[?+!])?=")
+
+
+def _rule_stop(body, stops=";#"):
+    """Index of the first unescaped delimiter in stops outside make references,
+    or None. By default, `;` opens a recipe and `#` opens a make comment.
+
+    One scan answers both, as make's own does. It skips a `$(...)` or `${...}`
+    reference, counting only that reference's own kind of bracket, and a
+    character behind an odd number of backslashes, which make reads literally.
+    """
+    index, escaped = 0, False
+    while index < len(body):
+        ch = body[index]
+        if ch == "$" and index + 1 < len(body):
+            opening = body[index + 1]
+            index += 2
+            closing = {"(": ")", "{": "}"}.get(opening)
+            depth = 1 if closing else 0
+            while depth and index < len(body):
+                depth += (body[index] == opening) - (body[index] == closing)
+                index += 1
+            escaped = False
+            continue
+        if ch in stops and not escaped:
+            return index
+        escaped = ch == "\\" and not escaped
+        index += 1
+    return None
+
+
+def make_target_rules(
+    text, specials=None, unmodelled=None, computed=None, variables=None
+):
     """Every explicit rule in one makefile's text, as MakeRule records in order.
 
     Reads what make reads: `\\`-continuations joined (lineno is the rule's first
@@ -6529,32 +8275,36 @@ def make_target_rules(text, specials=None):
     variables, pattern rules, `$`-named and dotted special targets skipped, one
     record per target on a multi-target line. help is the text after `## `
     (None without one); prereqs drops order-only `|` and moves `$`-references to
-    unresolved; recursions are the goals of `$(MAKE)` calls in the recipe.
+    unresolved; recursions are the goals of the make calls in the recipe, read
+    with the variables *text* assigns, or with *variables* (_make_variables) when
+    the caller has read more makefiles than this one. A list passed as computed
+    receives the record of each rule the result skips for a variable in its name.
     A list passed as specials receives (name, lineno) for each dotted special
-    target the records skip."""
-    lines = text.split("\n")
-    rules, current, define_depth, i = [], [], 0, 0
-    while i < len(lines):
-        start = i
-        line = lines[i]
-        while line.endswith("\\") and i + 1 < len(lines):
-            i += 1
-            line = line[:-1].rstrip(" \t") + " " + lines[i].lstrip(" \t")
-        i += 1
+    target the records skip. A list passed as unmodelled receives (lineno, kind,
+    name) for each construct this reader does not model and a gate must not pass
+    in silence: kind "recipeprefix" for a `.RECIPEPREFIX` assignment (which moves
+    where a recipe starts), kind "inline" for any rule whose recipe
+    follows a `;` on the rule line with non-whitespace text after it (name is
+    its first target). An empty inline recipe contributes no prerequisites."""
+    rules, skipped, current = [], [], []
+    if variables is None:
+        variables = _make_variables([("", text)])
+    for first, line in _logical_lines(text, skip_defines=True):
+        start = first - 1
         stripped = line.strip()
-        if define_depth:
-            if re.match(r"^\s*(?:override\s+|export\s+)?define\b", line):
-                define_depth += 1
-            elif re.match(r"^\s*endef\b", line):
-                define_depth -= 1
-            continue
+        if (
+            unmodelled is not None
+            and not line.startswith("\t")
+            and _RECIPEPREFIX_ASSIGN.search(_strip_make_comment(line))
+        ):
+            unmodelled.append((start + 1, "recipeprefix", ""))
         if line.startswith("\t"):
             if not current:
                 continue
             cmd = _recipe_command(line)
             if not cmd:
                 continue
-            found, opaque = _recursions(cmd)
+            found, opaque = _recursions(cmd, variables)
             prefix = _RECIPE_PREFIX.match(line.lstrip("\t ")).group(0)
             for rec in current:
                 if not rec["recipe"]:
@@ -6569,16 +8319,20 @@ def make_target_rules(text, specials=None):
             or _MAKE_CONDITIONAL.match(stripped)
         ):
             continue
-        if re.match(r"^\s*(?:override\s+|export\s+)?define\b", line):
-            define_depth, current = 1, []
+        if _MAKE_ASSIGN.fullmatch(line):
+            current = []
             continue
-        m = _RULE_HEAD.fullmatch(line)
+        m = _RULE_HEAD.fullmatch(line) if _rule_stop(line, ":#") is not None else None
         if not m:
             current = []
             continue
-        names, rest = _make_words(m.group(1)), m.group(3)
-        hash_at = rest.find("#")
-        body = rest if hash_at < 0 else rest[:hash_at]
+        names, rest = _make_words(m.group(1).rstrip("& ")), m.group(3)
+        stop = _rule_stop(rest)
+        inline_at = stop if stop is not None and rest[stop] == ";" else None
+        # After the `;` a hash belongs to the shell recipe, yet a `## ` there is
+        # still read as help so the refusal can name an annotated target.
+        hash_at = rest.find("#", stop) if stop is not None else -1
+        body = rest if stop is None else rest[:stop]
         help_ = None
         if hash_at >= 0:
             hm = re.match(r"##(?:\s+(.*)|\s*$)", rest[hash_at:])
@@ -6591,16 +8345,22 @@ def make_target_rules(text, specials=None):
         ):
             current = []
             continue
+        if (
+            inline_at is not None
+            and unmodelled is not None
+            and rest[inline_at + 1 :].strip()
+        ):
+            unmodelled.append((start + 1, "inline", names[0]))
         prereqs, unresolved = [], []
         for word in _make_words(body):
             if word == "|":
                 continue
-            (unresolved if word.startswith("$") else prereqs).append(word)
+            (unresolved if "$" in word else prereqs).append(word)
         current = []
         for name in names:
             if _SPECIAL_TARGET.fullmatch(name) and specials is not None:
                 specials.append((name, start + 1))
-            if name.startswith("$") or _SPECIAL_TARGET.fullmatch(name):
+            if _SPECIAL_TARGET.fullmatch(name):
                 continue
             rec = {
                 "target": name,
@@ -6613,9 +8373,10 @@ def make_target_rules(text, specials=None):
                 "first_prefix": "",
             }
             current.append(rec)
-            rules.append(rec)
-    return [
-        MakeRule(
+            (skipped if "$" in name else rules).append(rec)
+
+    def record(r):
+        return MakeRule(
             r["target"],
             r["help"],
             r["prereqs"],
@@ -6626,31 +8387,47 @@ def make_target_rules(text, specials=None):
             r["lineno"],
             r["first_prefix"],
         )
-        for r in rules
-    ]
+
+    if computed is not None:
+        computed.extend(record(r) for r in skipped)
+    return [record(r) for r in rules]
 
 
-def walk_makefiles(root, warn_, err_=None):
+def walk_makefiles(root, warn_, err_=None, opaque_=None):
     """[(relpath, text)]: `Makefile` under root, then every makefile an
     `include`/`-include`/`sinclude` line names, depth-first in the order make
     reads them (what `$(MAKEFILE_LIST)` holds). An include named through a
     variable or wildcard, and a required include naming no file, go to warn_;
-    an unreadable makefile goes to err_ (default warn_). An absent optional
-    include is make's own 'if present' and is silent. [] without a Makefile."""
+    an unreadable makefile goes to err_ (default warn_). An include named through
+    a variable or wildcard goes to opaque_ (default warn_) with its line. An
+    absent optional include is make's own 'if present' and is silent. []
+    without a Makefile."""
     err_ = err_ or warn_
+    opaque_ = opaque_ or warn_
     out, seen = [], set()
 
-    def visit(relpath):
-        text = _read_text(os.path.join(root, relpath), err_)
+    def visit(relpath, source="Makefile:1"):
+        problems = []
+        text = _read_text(os.path.join(root, relpath), problems.append)
         if text is None:
+            err_(
+                source
+                + ": "
+                + (
+                    problems[0]
+                    if problems
+                    else "cannot judge unread makefile " + relpath
+                )
+            )
             return
         out.append((relpath, text))
-        for directive, name in _includes(text):
+        for lineno, directive, name in _include_sites(text):
             if _MAKE_VAR.search(name) or any(ch in name for ch in "*?["):
-                warn_(
-                    "%s: `%s %s` names its makefile through a variable or wildcard "
-                    "this gate does not expand, so that makefile is unverified -- "
-                    "its targets go unchecked" % (relpath, directive, name)
+                opaque_(
+                    "%s:%d: `%s %s` names its makefile through a variable or "
+                    "wildcard this gate does not expand, so that makefile is "
+                    "unverified -- its targets go unchecked; name the file "
+                    "literally" % (relpath, lineno, directive, name)
                 )
                 continue
             inc_rel = posixpath.normpath(name)
@@ -6660,11 +8437,12 @@ def walk_makefiles(root, warn_, err_=None):
             if not os.path.isfile(os.path.join(root, inc_rel)):
                 if directive == "include":
                     warn_(
-                        "%s: `include %s` names no file -- make itself would stop "
-                        "here, and that makefile is unverified" % (relpath, name)
+                        "%s:%d: `include %s` names no file -- make itself would stop "
+                        "here, and that makefile is unverified"
+                        % (relpath, lineno, name)
                     )
                 continue
-            visit(inc_rel)
+            visit(inc_rel, "%s:%d" % (relpath, lineno))
 
     if not os.path.isfile(os.path.join(root, "Makefile")):
         return out
@@ -6677,13 +8455,12 @@ def _is_name_list(value):
     return isinstance(value, list) and all(isinstance(v, str) for v in value)
 
 
-def _shown_all(values):
-    """Each configured member of *values* as config_loader.shown gives it (hidden
-    when it holds an `@`), joined for one refusal line."""
-    return ", ".join(config_loader.shown(v) for v in values)
+def _shown_all(values, loaded):
+    """Each configured member redacted by the loader, joined for one refusal line."""
+    return ", ".join(config_loader.refusal_value(v, loaded) for v in values)
 
 
-def _kept_dirs_errors(kept, where):
+def _kept_dirs_errors(kept, where, loaded):
     """make_targets.effect_proof_kept_dirs -> errs. Each key is an upper-case
     variable name other than HOME; each value the directory's path under HOME,
     used when the caller leaves the variable unset: relative, strictly inside
@@ -6699,7 +8476,7 @@ def _kept_dirs_errors(kept, where):
     errs = []
     for key in sorted(kept):
         value = kept[key]
-        name = "%s.%s" % (key_path, config_loader.shown(key, bare=True))
+        name = "%s.%s" % (key_path, config_loader.refusal_value(key, loaded, bare=True))
         if not _KEPT_DIR_NAME.fullmatch(key):
             errs.append(name + " is not an upper-case environment variable name")
         elif key == _SANDBOXED_HOME:
@@ -6718,7 +8495,7 @@ def _kept_dirs_errors(kept, where):
             errs.append(
                 name + " must be a literal relative path strictly inside HOME (no "
                 "leading `/`, no `~` or `$`, no `..` leaving it, not HOME itself), "
-                "got %s" % config_loader.shown(value)
+                "got %s" % config_loader.refusal_value(value, loaded)
             )
     return errs
 
@@ -6750,11 +8527,33 @@ def make_targets_policy(manifest):
     known = _POLICY_KEYS + _POLICY_OPTIONAL_KEYS
     errs.extend(
         "%s has an unknown key %s (the keys are %s)"
-        % (_POLICY_BLOCK, config_loader.shown(key), ", ".join(known))
+        % (
+            _POLICY_BLOCK,
+            config_loader.refusal_value(key, manifest or {}),
+            ", ".join(known),
+        )
         for key in sorted(block)
         if key not in known and key != "_comment"
     )
     where = _POLICY_BLOCK + "."
+    exemptions = block.get("pattern_rule_exempt", {})
+    if not isinstance(exemptions, dict):
+        errs.append(where + "pattern_rule_exempt must be an object")
+    else:
+        for key, entry in sorted(exemptions.items()):
+            if not (
+                isinstance(entry, dict)
+                and set(entry) == {"reason", "count"}
+                and isinstance(entry["reason"], str)
+                and entry["reason"].strip()
+                and type(entry["count"]) is int
+                and entry["count"] > 0
+            ):
+                errs.append(
+                    where
+                    + "pattern_rule_exempt.%s needs a nonblank reason and positive pinned count"
+                    % config_loader.refusal_value(key, manifest or {}, bare=True)
+                )
     for row in config_loader.rows(
         *((_POLICY_BLOCK, key) for key in _POLICY_OPTIONAL_KEYS)
     ):
@@ -6773,7 +8572,7 @@ def make_targets_policy(manifest):
             errs.append(
                 where
                 + "%s is %s; accepted: %s"
-                % (key, config_loader.shown(block[key]), text)
+                % (key, config_loader.refusal_value(block[key], manifest or {}), text)
             )
     unattended = block.get("unattended_vars")
     unattended_ok = False
@@ -6790,10 +8589,13 @@ def make_targets_policy(manifest):
                 errs.append(
                     where
                     + "unattended_vars: %s is not a make variable name"
-                    % _shown_all(bad)
+                    % _shown_all(bad, manifest or {})
                 )
             elif dup:
-                errs.append(where + "unattended_vars names %s twice" % _shown_all(dup))
+                errs.append(
+                    where
+                    + "unattended_vars names %s twice" % _shown_all(dup, manifest or {})
+                )
             else:
                 unattended_ok = True
     if "gate_runner_var" in block:
@@ -6804,7 +8606,10 @@ def make_targets_policy(manifest):
             errs.append(
                 where + "gate_runner_var %s is not in unattended_vars (%s), so a "
                 "gate run would not trip WRITE_GUARD"
-                % (config_loader.shown(runner), _shown_all(unattended))
+                % (
+                    config_loader.refusal_value(runner, manifest or {}),
+                    _shown_all(unattended, manifest or {}),
+                )
             )
     if "gate_effects" in block:
         gate = block["gate_effects"]
@@ -6817,7 +8622,7 @@ def make_targets_policy(manifest):
                 errs.append(
                     where
                     + "gate_effects: %s is not an effect label (%s)"
-                    % (_shown_all(unknown), ", ".join(EFFECT_LABELS))
+                    % (_shown_all(unknown, manifest or {}), ", ".join(EFFECT_LABELS))
                 )
             elif _GATE_MUST_HOLD not in gate:
                 errs.append(
@@ -6840,7 +8645,7 @@ def make_targets_policy(manifest):
                 errs.append(
                     where
                     + "write_shapes: %s is not a `-word` target-name suffix"
-                    % _shown_all(bad)
+                    % _shown_all(bad, manifest or {})
                 )
     if "area_dir" in block:
         area_dir = block["area_dir"]
@@ -6851,7 +8656,7 @@ def make_targets_policy(manifest):
         ):
             errs.append(
                 where + "area_dir must be null or one directory name at the root, "
-                "got %s" % config_loader.shown(area_dir)
+                "got %s" % config_loader.refusal_value(area_dir, manifest or {})
             )
     if "effect_proof_skip" in block:
         skip = block["effect_proof_skip"]
@@ -6866,10 +8671,13 @@ def make_targets_policy(manifest):
             if bad:
                 errs.append(
                     where + "effect_proof_skip: %s carries no reason -- a skip says "
-                    "why the target cannot run unattended" % _shown_all(bad)
+                    "why the target cannot run unattended"
+                    % _shown_all(bad, manifest or {})
                 )
     if "effect_proof_kept_dirs" in block:
-        errs.extend(_kept_dirs_errors(block["effect_proof_kept_dirs"], where))
+        errs.extend(
+            _kept_dirs_errors(block["effect_proof_kept_dirs"], where, manifest or {})
+        )
     if "write_shape_exempt" in block:
         exempt = block["write_shape_exempt"]
         if not isinstance(exempt, dict):
@@ -6885,7 +8693,7 @@ def make_targets_policy(manifest):
                 errs.append(
                     where + "write_shape_exempt: %s carries no reason -- an "
                     "exemption says why a write-shaped name is not a write"
-                    % _shown_all(bad)
+                    % _shown_all(bad, manifest or {})
                 )
     if "empty_test_selections" in block:
         empty = block["empty_test_selections"]
@@ -6900,13 +8708,14 @@ def make_targets_policy(manifest):
                     errs.append(
                         where + "empty_test_selections.%s is not a bare pytest "
                         "marker name -- only a `-m <marker>` selection can be "
-                        "declared empty" % config_loader.shown(key, bare=True)
+                        "declared empty"
+                        % config_loader.refusal_value(key, manifest or {}, bare=True)
                     )
                 elif not isinstance(empty[key], str) or not empty[key].strip():
                     errs.append(
                         where + "empty_test_selections.%s carries no reason -- a "
                         "declaration says why the selection may run zero tests"
-                        % config_loader.shown(key, bare=True)
+                        % config_loader.refusal_value(key, manifest or {}, bare=True)
                     )
     if "gate_vars" in block:
         gate_vars = block["gate_vars"]
@@ -6927,13 +8736,14 @@ def make_targets_policy(manifest):
             if bad:
                 errs.append(
                     where
-                    + "gate_vars: %s is not a make variable name" % _shown_all(bad)
+                    + "gate_vars: %s is not a make variable name"
+                    % _shown_all(bad, manifest or {})
                 )
             elif owned:
                 errs.append(
                     where + "gate_vars may not name %s -- a caller who sets make's "
                     "control variables, the guard or an unattended variable can run "
-                    "what no label declares" % _shown_all(owned)
+                    "what no label declares" % _shown_all(owned, manifest or {})
                 )
     if errs:
         return None, errs
@@ -6965,30 +8775,31 @@ def _pytest_selection(command):
 
 
 def pytest_selections(makefiles):
-    """{target: `-m` expression or None} for every rule over [(relpath, text)]
-    whose recipe runs pytest; None means the whole suite. The first pytest line
-    of a recipe is its selection. Read from the recipes, so a project's own
-    tier is found without a list of tier names."""
+    """{target: tuple of `-m` expressions or None} for every pytest recipe.
+
+    Read every command of every rule; None means the whole suite.
+    """
     out = {}
     for _, text in makefiles:
         for rule in make_target_rules(text):
-            if rule.target in out:
-                continue
             for command in rule.recipe:
                 runs, marker = _pytest_selection(command)
                 if runs:
-                    out[rule.target] = marker
-                    break
-    return out
+                    out.setdefault(rule.target, []).append(marker)
+    return {target: tuple(markers) for target, markers in out.items()}
 
 
 def _rule_index(makefiles):
-    """{target: MakeRule} over every makefile, a target's rules merged as make
-    merges them: prerequisites, recursions and unresolved items unioned, the
-    help and recipe from the first rule carrying one."""
-    index = {}
+    """Index grammar-checked rules, unioning prerequisites and recursions.
+
+    Callers refuse duplicate recipes and double-colon rules before indexing. A
+    rule named through a variable is unresolved on every target the name can
+    stand for, because make adds its prerequisites and recipe there.
+    """
+    index, computed = {}, []
+    variables = _make_variables(makefiles)
     for _, text in makefiles:
-        for r in make_target_rules(text):
+        for r in make_target_rules(text, None, None, computed, variables):
             have = index.get(r.target)
             if have is None:
                 index[r.target] = r
@@ -7002,7 +8813,142 @@ def _rule_index(makefiles):
                 first_recipe=have.first_recipe or r.first_recipe,
                 first_prefix=have.first_prefix if have.recipe else r.first_prefix,
             )
+    for rule in computed:
+        if not (rule.recipe or rule.unresolved or set(rule.prereqs) & set(index)):
+            continue  # it adds only files to whatever it names
+        globs = _name_globs(rule.target, variables.values)
+        for name, have in index.items():
+            reached = [name] + [c for c in _children(have) if c not in index]
+            index[name] = have._replace(
+                unresolved=have.unresolved
+                + [
+                    "%s (a rule named by a variable, which can be `%s`)"
+                    % (rule.target, each)
+                    for each in reached
+                    if any(fnmatch.fnmatchcase(each, glob) for glob in globs)
+                ]
+            )
     return index
+
+
+def _closed_make_errors(makefiles, exemptions=None):
+    """Refuse constructs outside the effect reader's closed grammar."""
+    loaded = _read_json_config("config/project.json")
+    if not isinstance(loaded, dict):
+        loaded = {}
+    errors_, recipes, patterns = [], {}, collections.Counter()
+    sites = {}
+    variables = _make_variables(makefiles, _holds_colon)
+    callers = _make_variables(makefiles)
+    for path, text in makefiles:
+        for lineno, line in _logical_lines(text):
+            # Make expands recipe references before the shell reads its comments.
+            head = line if line.startswith("\t") else _strip_make_comment(line)
+            if re.search(r"\$\(\s*eval\b|\$\{\s*eval\b", head):
+                errors_.append(
+                    "%s:%d: cannot judge $(eval) in `%s` -- remove dynamic make rules"
+                    % (
+                        path,
+                        lineno,
+                        config_loader.refusal_value(head.strip(), loaded, bare=True),
+                    )
+                )
+        for lineno, line in _logical_lines(text, skip_defines=True):
+            if line.startswith("\t"):
+                continue
+            head = _strip_make_comment(line)
+            if _runs_make_on_reading(head, callers):
+                errors_.append(
+                    "%s:%d: cannot judge `%s`: it runs make while make reads the "
+                    "makefile, whatever the target -- run it in a recipe"
+                    % (
+                        path,
+                        lineno,
+                        config_loader.refusal_value(head.strip(), loaded, bare=True),
+                    )
+                )
+            if _MAKE_ASSIGN.fullmatch(head):
+                continue
+            rule = (
+                _RULE_HEAD.fullmatch(head)
+                if _rule_stop(head, ":#") is not None
+                else None
+            )
+            if rule is None:
+                if _expands_to_a_rule(head, variables):
+                    errors_.append(
+                        "%s:%d: cannot judge `%s`, which can expand to a rule -- "
+                        "write the rule out"
+                        % (
+                            path,
+                            lineno,
+                            config_loader.refusal_value(
+                                head.strip(), loaded, bare=True
+                            ),
+                        )
+                    )
+                continue
+            names, colon, body = rule.groups()
+            names = names.rstrip("& ")
+            stop = _rule_stop(body)
+            body = body if stop is None else body[:stop]
+            if colon == "::":
+                errors_.append(
+                    "%s:%d: cannot judge double-colon rule `%s` -- use one explicit rule"
+                    % (
+                        path,
+                        lineno,
+                        config_loader.refusal_value(names.strip(), loaded, bare=True),
+                    )
+                )
+            if _TARGET_VAR.match(body):
+                errors_.append(
+                    "%s:%d: cannot judge target-specific variable assignment `%s` -- use a global assignment"
+                    % (
+                        path,
+                        lineno,
+                        config_loader.refusal_value(head.strip(), loaded, bare=True),
+                    )
+                )
+            elif "%" in names or ("%" in body and ":" in body):
+                key = path + ":" + names.strip()
+                patterns[key] += 1
+                sites.setdefault(key, lineno)
+        for rule in make_target_rules(text):
+            if not rule.recipe:
+                continue
+            if rule.target in recipes:
+                errors_.append(
+                    "%s:%d: cannot judge `%s`: two recipes (first at %s) -- keep one recipe"
+                    % (
+                        path,
+                        rule.lineno,
+                        config_loader.refusal_value(rule.target, loaded, bare=True),
+                        recipes[rule.target],
+                    )
+                )
+            recipes.setdefault(rule.target, "%s:%d" % (path, rule.lineno))
+    exemptions = exemptions or {}
+    for key, count in sorted(patterns.items()):
+        entry = exemptions.get(key)
+        if entry is None or entry["count"] != count:
+            errors_.append(
+                "%s:%d: cannot judge pattern rule `%s` (%d occurrences) -- remove it or declare make_targets.pattern_rule_exempt with a reason and this count"
+                % (
+                    config_loader.refusal_value(
+                        key.rsplit(":", 1)[0], loaded, bare=True
+                    ),
+                    sites[key],
+                    config_loader.refusal_value(key, loaded, bare=True),
+                    count,
+                )
+            )
+    errors_.extend(
+        "config/project.json: make_targets.pattern_rule_exempt.%s is stale -- remove it"
+        % config_loader.refusal_value(key, loaded, bare=True)
+        for key in sorted(set(exemptions) - set(patterns))
+    )
+    return errors_
 
 
 def _label_conflicts(makefiles):
@@ -7054,7 +9000,7 @@ def _normalise(words):
 
 
 def target_effects(root):
-    """{target: (labels, None) or (None, reason)} for every rule under root.
+    """(effects, diagnostics) for every rule under root; refuse on any diagnostic.
 
     labels is the target's declared label closed over everything it reaches
     (prerequisites and `$(MAKE)` recursions, transitively), canonicalised. A
@@ -7062,7 +9008,27 @@ def target_effects(root):
     label is malformed, or what it reaches includes an unlabelled rule with a
     recipe, a malformed label, or a recursion this module cannot follow. A name
     no rule defines is a file prerequisite and reaches nothing."""
-    makefiles = walk_makefiles(root, lambda _m: None)
+    diagnostics = []
+    makefiles = walk_makefiles(root, diagnostics.append)
+    try:
+        manifest = config_loader.read(root)
+    except config_loader.ConfigAbsent:  # noqa: DROP001 -- target_effects accepts an absent manifest as no make policy; unreadable manifests return diagnostics below
+        manifest = {}
+    except config_loader.ConfigError as exc:
+        return {}, ["config/project.json: cannot judge make policy: %s" % exc]
+    block = manifest.get("make_targets")
+    exemptions = block.get("pattern_rule_exempt", {}) if isinstance(block, dict) else {}
+    if exemptions:
+        _policy, problems = make_targets_policy(manifest)
+        if problems:
+            return {}, diagnostics + problems
+    diagnostics.extend(_closed_make_errors(makefiles, exemptions))
+    for path, text in makefiles:
+        unmodelled = []
+        make_target_rules(text, unmodelled=unmodelled)
+        diagnostics.extend(_unmodelled_errors(path, unmodelled))
+    if diagnostics:
+        return {}, diagnostics
     index = _rule_index(makefiles)
     conflicts = _label_conflicts(makefiles)
     parsed = {}
@@ -7107,7 +9073,7 @@ def target_effects(root):
                     break
                 stack.append(child)
         out[name] = (None, problem) if problem else (_normalise(words), None)
-    return out
+    return out, diagnostics
 
 
 def _strip_make_comment(value):
@@ -7117,94 +9083,281 @@ def _strip_make_comment(value):
     return value if m is None else value[: m.start()].rstrip()
 
 
-def _guard_findings(makefiles, unattended):
-    """(defined_in or None, errs) for the WRITE_GUARD definition.
+_GuardDef = collections.namedtuple(
+    "_GuardDef", "relpath lineno plain form value conditional override op"
+)
+_CONDITIONAL_OPEN = re.compile(r"^\s*(?:ifeq|ifneq|ifdef|ifndef)\b")
+_CONDITIONAL_CLOSE = re.compile(r"^\s*endif\b")
 
-    The guard must open with _GUARD_IGNORE_CLAUSE, closed, so it refuses when
+
+def _logical_lines(text, *, skip_defines=False):
+    """[(first line number, text)]: each line with its backslash continuations
+    joined, as make reads it. skip_defines omits nested definition bodies."""
+    out, buf, start = [], None, 0
+    for n, raw in enumerate(text.split("\n"), 1):
+        raw = raw.rstrip("\r")
+        if buf is None:
+            buf, start = raw, n
+        else:
+            buf += raw.lstrip(" \t")
+        if (len(buf) - len(buf.rstrip("\\"))) % 2:
+            buf = buf[:-1].rstrip(" \t") + " "
+            continue
+        out.append((start, buf))
+        buf = None
+    if buf is not None:
+        out.append((start, buf))
+    if skip_defines:
+        visible, depth = [], 0
+        for first, line in out:
+            if not line.startswith("\t") and _DEFINE_OPEN.match(line):
+                depth += 1
+                if depth == 1:
+                    # Preserve a non-rule boundary so recipes cannot attach
+                    # through a definition to the preceding target.
+                    visible.append((first, "define"))
+            elif depth:
+                if not line.startswith("\t") and _ENDEF.match(line):
+                    depth -= 1
+            else:
+                visible.append((first, line))
+        return visible
+    return out
+
+
+def _guard_form(lead, op):
+    """A phrase for the shape of a non-plain assignment to the guard."""
+    if ":" in lead:
+        return "a target- or pattern-specific assignment"
+    if "eval" in lead:
+        return "an `$(eval)`"
+    if _GUARD_PLAIN_LEAD.fullmatch(lead):
+        return "a `%s` assignment" % op
+    return "an assignment (`%s`) after `%s`" % (op, lead.strip())
+
+
+def _guard_definitions(makefiles):
+    """Every line in any makefile that assigns, defines or undefines WRITE_GUARD,
+    in the order make reads them, as _GuardDef rows. `plain` is true for the one
+    shape whose value this check can judge: `WRITE_GUARD = value` (or `:=`,
+    `::=`, `?=`, with an `override` or `export` before it) at the start of a line.
+    Every other shape -- a target- or pattern-specific assignment, `+=`, `!=`, a
+    `define` block, an `undefine`, an `$(eval)`, a MAKEFLAGS value -- changes the
+    guard in a way no one-line reading covers, and `form` names it. A recipe line
+    is shell and a `define` block's body is text, so neither holds a definition."""
+    out = []
+    for relpath, text in makefiles:
+        in_define, in_rule, depth = 0, False, 0
+        for lineno, line in _logical_lines(text):
+            if in_define:
+                if line.startswith("\t"):
+                    continue  # a tab makes the line text, never a directive
+                if _DEFINE_OPEN.match(line):
+                    in_define += 1
+                elif _ENDEF.match(line):
+                    in_define -= 1
+                continue
+            if line.startswith("\t") and in_rule:
+                continue
+            head = _strip_make_comment(line)
+            if not head.strip():
+                continue
+            assign = _GUARD_ASSIGN.search(head)
+            where = (relpath, lineno)
+            inside = depth > 0
+            if _GUARD_DEFINE.match(head):
+                out.append(
+                    _GuardDef(
+                        *where,
+                        plain=False,
+                        form="a multi-line `define`",
+                        value="",
+                        conditional=inside,
+                        override=False,
+                        op="",
+                    )
+                )
+            elif _GUARD_UNDEFINE.match(head):
+                out.append(
+                    _GuardDef(
+                        *where,
+                        plain=False,
+                        form="an `undefine`",
+                        value="",
+                        conditional=inside,
+                        override=False,
+                        op="",
+                    )
+                )
+            elif assign:
+                lead, op = head[: assign.start()], assign.group("op")
+                if _GUARD_PLAIN_LEAD.fullmatch(lead) and op in _GUARD_PLAIN_OPS:
+                    value = head[assign.end() :].strip()
+                    out.append(
+                        _GuardDef(
+                            *where,
+                            plain=True,
+                            form="",
+                            value=value,
+                            conditional=inside,
+                            override="override" in lead.split(),
+                            op=op,
+                        )
+                    )
+                else:
+                    form = _guard_form(lead, op + "=")
+                    out.append(
+                        _GuardDef(
+                            *where,
+                            plain=False,
+                            form=form,
+                            value="",
+                            conditional=inside,
+                            override=False,
+                            op=op,
+                        )
+                    )
+            if _CONDITIONAL_OPEN.match(head):
+                depth += 1
+            elif _CONDITIONAL_CLOSE.match(head):
+                depth = max(0, depth - 1)
+            if _DEFINE_OPEN.match(head):
+                in_define = 1
+            if not (_CONDITIONAL.match(head) or line.startswith("\t")):
+                in_rule = bool(_RULE_HEAD.fullmatch(head.strip()))
+    return out
+
+
+def _guard_value_findings(where, defined, unattended):
+    """errs for the value of one plain WRITE_GUARD definition, at most one: the
+    first thing wrong with it.
+
+    The value must open with _GUARD_IGNORE_CLAUSE, closed, so it refuses when
     make ignores recipe errors; after that it must test every configured
     unattended variable and `exit 1`, must not carry a `-` before or after the
     clause (make strips the prefix after expansion and would ignore its
     failure), and its condition -- the text before `then`, or before `exit 1`
     without one -- may test no variable the config omits, so the Makefile and
     config/project.json name the same set in both directions."""
-    for relpath, text in makefiles:
-        m = _GUARD_DEF.search(_UNFOLD.sub(" ", text))
-        if not m:
-            continue
-        at = _GUARD_DEF.search(text)
-        where = "%s:%d" % (relpath, text.count("\n", 0, at.start(1)) + 1)
-        defined = _strip_make_comment(m.group(1))
-        lead = _RECIPE_PREFIX.match(defined).group(0)
-        rest = defined[len(lead) :]
-        if not rest.startswith(_GUARD_IGNORE_CLAUSE):
-            return relpath, [
-                "%s: %s does not refuse when make ignores recipe errors (-i, "
-                "--ignore-errors or .IGNORE), where the shell's `exit 1` is ignored "
-                "and the [write] recipe runs; open its definition with "
-                "%s...) as the root Makefile does"
-                % (where, _GUARD_NAME, _GUARD_IGNORE_CLAUSE)
-            ]
-        depth, close = 0, None
-        for i, ch in enumerate(rest):
-            if ch == "(":
-                depth += 1
-            elif ch == ")":
-                depth -= 1
-                if depth == 0:
-                    close = i
-                    break
-        if close is None:
-            return relpath, [
-                "%s: %s opens its make-errors clause with `$(if` but the clause "
-                "never closes, so make reads the whole guard as its argument -- "
-                "balance its parentheses" % (where, _GUARD_NAME)
-            ]
-        after = rest[close + 1 :]
-        body = lead + after
-        # The clause expands to nothing, so make sees `lead` and `after` as one
-        # recipe-line prefix: a `-` on either side lands on the `exit 1`.
-        if "-" in _RECIPE_PREFIX.match(body).group(0):
-            return relpath, [
-                "%s: `%s` opens with a `-` prefix, so make ignores its `exit 1` and "
-                "a [write] recipe runs under CI and gate runs anyway -- drop the `-`"
-                % (relpath, _GUARD_NAME)
-            ]
-        cut = _GUARD_THEN.search(body) or _GUARD_EXIT.search(body)
-        condition = body if cut is None else body[: cut.start()]
-        tested = sorted(
-            {next(g for g in ref.groups() if g) for ref in _VAR_REF.finditer(condition)}
+    lead = _RECIPE_PREFIX.match(defined).group(0)
+    rest = defined[len(lead) :]
+    if not rest.startswith(_GUARD_IGNORE_CLAUSE):
+        return [
+            "%s: %s does not refuse when make ignores recipe errors (-i, "
+            "--ignore-errors or .IGNORE), where the shell's `exit 1` is ignored "
+            "and the [write] recipe runs; open its definition with "
+            "%s...) as the root Makefile does"
+            % (where, _GUARD_NAME, _GUARD_IGNORE_CLAUSE)
+        ]
+    depth, close = 0, None
+    for i, ch in enumerate(rest):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                close = i
+                break
+    if close is None:
+        return [
+            "%s: %s opens its make-errors clause with `$(if` but the clause "
+            "never closes, so make reads the whole guard as its argument -- "
+            "balance its parentheses" % (where, _GUARD_NAME)
+        ]
+    after = rest[close + 1 :]
+    body = lead + after
+    # The clause expands to nothing, so make sees `lead` and `after` as one
+    # recipe-line prefix: a `-` on either side lands on the `exit 1`.
+    if "-" in _RECIPE_PREFIX.match(body).group(0):
+        return [
+            "%s: `%s` opens with a `-` prefix, so make ignores its `exit 1` and "
+            "a [write] recipe runs under CI and gate runs anyway -- drop the `-`"
+            % (where, _GUARD_NAME)
+        ]
+    cut = _GUARD_THEN.search(body) or _GUARD_EXIT.search(body)
+    condition = body if cut is None else body[: cut.start()]
+    tested = sorted(
+        {next(g for g in ref.groups() if g) for ref in _VAR_REF.finditer(condition)}
+    )
+    extra = [v for v in tested if v not in unattended]
+    if extra:
+        return [
+            "%s: `%s` tests %s, which make_targets.unattended_vars omits, so no "
+            "gate run or test exercises it -- add it to config/project.json or "
+            "drop it from the guard"
+            % (where, _GUARD_NAME, ", ".join("`%s`" % v for v in extra))
+        ]
+    missing = []
+    for var in unattended:
+        # Escape here so callers need no identifier precondition to keep
+        # a configured name from changing the regex's meaning.
+        literal = re.escape(var)
+        spellings = (
+            r"\$\(%s\)" % literal,
+            r"\$\{%s\}" % literal,
+            r"\$\$%s(?![A-Za-z0-9_])" % literal,
+            r"\$\$\{%s\}" % literal,
         )
-        extra = [v for v in tested if v not in unattended]
-        if extra:
-            return relpath, [
-                "%s: `%s` tests %s, which make_targets.unattended_vars omits, so no "
-                "gate run or test exercises it -- add it to config/project.json or "
-                "drop it from the guard"
-                % (relpath, _GUARD_NAME, ", ".join("`%s`" % v for v in extra))
-            ]
-        missing = []
-        for var in unattended:
-            # Escape here so callers need no identifier precondition to keep
-            # a configured name from changing the regex's meaning.
-            literal = re.escape(var)
-            spellings = (
-                r"\$\(%s\)" % literal,
-                r"\$\{%s\}" % literal,
-                r"\$\$%s(?![A-Za-z0-9_])" % literal,
-                r"\$\$\{%s\}" % literal,
+        if not any(re.search(s, body) for s in spellings):
+            missing.append(var)
+    if not _GUARD_EXIT.search(body):
+        missing.append("exit 1")
+    if missing:
+        return [
+            "%s: `%s` must test every make_targets.unattended_vars entry and "
+            "`exit 1`, so a [write] target refuses under CI and gate runs; it "
+            "misses %s" % (where, _GUARD_NAME, ", ".join(missing))
+        ]
+    return []
+
+
+def _guard_findings(makefiles, unattended):
+    """(defined_in or None, errs) for every definition of WRITE_GUARD.
+
+    make uses the last assignment, and a target-specific or `override` one beats
+    it for the targets it names, so the guard is only as sound as every line that
+    assigns it: each plain definition is judged by _guard_value_findings, and
+    each other form (a target-specific assignment, `+=`, `!=`, a `define` block,
+    an `undefine`, an `$(eval)`) is an error, because it is not the guard.
+    defined_in is the file of the first definition."""
+    definitions = _guard_definitions(makefiles)
+    if not definitions:
+        return None, []
+    errs = []
+    for number, d in enumerate(definitions):
+        where = "%s:%d" % (d.relpath, d.lineno)
+        if d.plain and d.conditional:
+            errs.append(
+                "%s: %s is defined inside a conditional block, so whether it "
+                "exists depends on a branch this gate does not evaluate and a "
+                "definition in the branch make skips would pass as the guard -- "
+                "define it once, outside every `if` block" % (where, _GUARD_NAME)
             )
-            if not any(re.search(s, body) for s in spellings):
-                missing.append(var)
-        if not _GUARD_EXIT.search(body):
-            missing.append("exit 1")
-        if missing:
-            return relpath, [
-                "%s: `%s` must test every make_targets.unattended_vars entry and "
-                "`exit 1`, so a [write] target refuses under CI and gate runs; it "
-                "misses %s" % (relpath, _GUARD_NAME, ", ".join(missing))
-            ]
-        return relpath, []
-    return None, []
+        elif d.plain and (not d.override or d.op == "?"):
+            errs.append(
+                "%s: %s is not defined with `override` (or is a `?=`), so a value "
+                "on make's command line, or in the environment under `make -e`, "
+                "replaces it and a [write] target may run under CI -- write "
+                "`override %s = ...` (or `:=`)" % (where, _GUARD_NAME, _GUARD_NAME)
+            )
+        elif d.plain and number:
+            errs.append(
+                "%s: %s is defined more than once (first at %s:%d); it must be "
+                "defined exactly once, so one line is the guard -- delete this "
+                "one"
+                % (where, _GUARD_NAME, definitions[0].relpath, definitions[0].lineno)
+            )
+        elif d.plain:
+            errs.extend(_guard_value_findings(where, d.value, unattended))
+        else:
+            errs.append(
+                "%s: %s assigns %s, which is not the guard: make runs the last "
+                "assignment, or this one for the targets it names, so a [write] "
+                "target may run under CI and gate runs with no refusal -- delete "
+                "the line, and keep one plain `%s = ...` definition"
+                % (where, _GUARD_NAME, d.form, _GUARD_NAME)
+            )
+    return definitions[0].relpath, errs
 
 
 def _ignore_findings(makefiles):
@@ -7230,6 +9383,8 @@ def _area_findings(makefiles, by_file, area_dir):
     """errs for the area-makefile rules; area_dir None means areas are off, and
     then a `##@` header is itself the error (it promises a grouping nothing
     checks)."""
+    loaded = _read_json_config("config/project.json")
+    loaded = loaded if isinstance(loaded, dict) else {}
     errs = []
     headers = {}
     for relpath, text in makefiles:
@@ -7257,7 +9412,8 @@ def _area_findings(makefiles, by_file, area_dir):
     if not os.path.isdir(base):
         errs.append(
             "config/project.json: make_targets.area_dir names `%s`, which is not a "
-            "directory -- the declaration is stale" % area_dir
+            "directory -- the declaration is stale"
+            % config_loader.refusal_value(area_dir, loaded, bare=True)
         )
         return errs
     walked = {relpath for relpath, _ in makefiles}
@@ -7291,25 +9447,74 @@ def _area_findings(makefiles, by_file, area_dir):
                 errs.append(
                     "%s:%d: `%s` is not prefixed `%s-` -- a public area target "
                     "carries its area's name (prefix a private helper with `_`)"
-                    % (relpath, rule.lineno, rule.target, area)
+                    % (
+                        relpath,
+                        rule.lineno,
+                        config_loader.refusal_value(rule.target, loaded, bare=True),
+                        area,
+                    )
                 )
             elif rule.help is None:
                 errs.append(
                     "%s:%d: `%s` carries no `## ` annotation -- a public area "
                     "target is listed by `make help` with its effect label"
-                    % (relpath, rule.lineno, rule.target)
+                    % (
+                        relpath,
+                        rule.lineno,
+                        config_loader.refusal_value(rule.target, loaded, bare=True),
+                    )
                 )
     return errs
 
 
-def _effect_findings(makefiles, policy):
-    """(errs, warns) for check_W over [(relpath, text)] under one valid policy."""
+def _unmodelled_errors(relpath, unmodelled):
+    """errs for the constructs make_target_rules reports it does not model: each
+    could hide a recipe, a label or the guard from the judgements built on it."""
+    loaded = _read_json_config("config/project.json")
+    loaded = loaded if isinstance(loaded, dict) else {}
+    errs = []
+    for lineno, kind, name in unmodelled:
+        if kind == "recipeprefix":
+            errs.append(
+                "%s:%d: `.RECIPEPREFIX` moves the character that opens a recipe "
+                "line, and this gate reads only tab-indented recipes, so every "
+                "recipe after it is unjudged -- delete the assignment and indent "
+                "recipes with a tab" % (relpath, lineno)
+            )
+        else:
+            errs.append(
+                "%s:%d: `%s` has a recipe after a `;` on its rule line, which "
+                "this gate does not read as a recipe, so its label and guard are "
+                "unjudged -- move the recipe to its own tab-indented line"
+                % (
+                    relpath,
+                    lineno,
+                    config_loader.refusal_value(name, loaded, bare=True),
+                )
+            )
+    return errs
+
+
+def _effect_findings(makefiles, policy, standalone=()):
+    """(errs, warns) for check_W over [(relpath, text)] under one valid policy.
+
+    `standalone` holds the makefiles of the nested invocations. The empty-selection
+    guard sees a marker and never the makefile that selected it, so a declared
+    marker is live when any of them selects it.
+    """
+    loaded = _read_json_config("config/project.json")
+    loaded = loaded if isinstance(loaded, dict) else {}
+    errs = _closed_make_errors(makefiles, policy.get("pattern_rule_exempt", {}))
+    if errs:
+        return errs, []
     errs, warns, run_once = [], [], set()
     by_file, first = {}, {}
     for relpath, text in makefiles:
-        for rule in make_target_rules(text):
+        unmodelled = []
+        for rule in make_target_rules(text, None, unmodelled):
             by_file.setdefault(relpath, []).append(rule)
             first.setdefault(rule.target, (relpath, rule))
+        errs.extend(_unmodelled_errors(relpath, unmodelled))
     index = _rule_index(makefiles)
     labels_of = {}
     for relpath, _ in makefiles:
@@ -7318,14 +9523,30 @@ def _effect_findings(makefiles, policy):
                 continue
             labels, _, why = parse_effect_labels(rule.help)
             if why is not None:
-                errs.append("%s:%d: `%s` %s" % (relpath, rule.lineno, rule.target, why))
+                errs.append(
+                    "%s:%d: `%s` %s"
+                    % (
+                        relpath,
+                        rule.lineno,
+                        config_loader.refusal_value(rule.target, loaded, bare=True),
+                        config_loader.refusal_value(why, loaded, bare=True),
+                    )
+                )
             elif rule.target not in labels_of:
                 labels_of[rule.target] = labels
     conflicts = _label_conflicts(makefiles)
     for name in sorted(conflicts):
         relpath, lineno, _ = conflicts[name][1]
         errs.append(
-            "%s:%d: %s" % (relpath, lineno, _conflict_text(name, conflicts[name]))
+            "%s:%d: %s"
+            % (
+                relpath,
+                lineno,
+                _conflict_text(
+                    config_loader.refusal_value(name, loaded, bare=True),
+                    conflicts[name],
+                ),
+            )
         )
     # A composite's label covers what it reaches. A labelled child answers for
     # its own subtree (its label is checked in turn); an unlabelled one is
@@ -7344,12 +9565,23 @@ def _effect_findings(makefiles, policy):
                     % (
                         first[node.target][0],
                         first[node.target][1].lineno,
-                        node.target,
-                        item,
+                        config_loader.refusal_value(node.target, loaded, bare=True),
+                        config_loader.refusal_value(
+                            item, _read_json_config("config/project.json"), bare=True
+                        ),
                     )
                     if node.target == name
                     else "%s:%d: `%s` reaches `%s`, which runs `%s` this gate cannot "
-                    "follow" % (relpath, rule.lineno, name, node.target, item)
+                    "follow"
+                    % (
+                        relpath,
+                        rule.lineno,
+                        config_loader.refusal_value(name, loaded, bare=True),
+                        config_loader.refusal_value(node.target, loaded, bare=True),
+                        config_loader.refusal_value(
+                            item, _read_json_config("config/project.json"), bare=True
+                        ),
+                    )
                 )
                 if msg not in run_once:
                     run_once.add(msg)
@@ -7373,7 +9605,13 @@ def _effect_findings(makefiles, policy):
                     warns.append(
                         "%s:%d: `%s` reaches `%s`, which has a recipe but no effect "
                         "label, so `%s`'s label cannot account for it -- annotate it"
-                        % (relpath, rule.lineno, name, child, name)
+                        % (
+                            relpath,
+                            rule.lineno,
+                            config_loader.refusal_value(name, loaded, bare=True),
+                            config_loader.refusal_value(child, loaded, bare=True),
+                            config_loader.refusal_value(name, loaded, bare=True),
+                        )
                     )
                 stack.append(child)
         if short:
@@ -7383,10 +9621,15 @@ def _effect_findings(makefiles, policy):
                 % (
                     relpath,
                     rule.lineno,
-                    name,
+                    config_loader.refusal_value(name, loaded, bare=True),
                     ",".join(labels_of[name]),
                     ", ".join(
-                        "`%s` [%s]" % (c, ",".join(short[c])) for c in sorted(short)
+                        "`%s` [%s]"
+                        % (
+                            config_loader.refusal_value(c, loaded, bare=True),
+                            ",".join(short[c]),
+                        )
+                        for c in sorted(short)
                     ),
                 )
             )
@@ -7418,12 +9661,19 @@ def _effect_findings(makefiles, policy):
             # A named, reasoned exemption: the name is a write's, the target
             # is not one, and its label stands (K-0015).
             shaped = []
-        where = "%s:%d: `%s`" % (relpath, at.lineno, name)
+        where = "%s:%d: `%s`" % (
+            relpath,
+            at.lineno,
+            config_loader.refusal_value(name, loaded, bare=True),
+        )
         if (
             labels is not None
             and not is_write
             and not shaped
-            and any(_GUARD_REF.search(cmd) for cmd in rule.recipe)
+            and any(
+                _GUARD_REF.search(_expand_make_vars(cmd, makefiles, (_GUARD_NAME,)))
+                for cmd in rule.recipe
+            )
         ):
             errs.append(
                 "%s runs $(%s) but is labelled [%s] -- a guarded recipe is a "
@@ -7435,7 +9685,7 @@ def _effect_findings(makefiles, policy):
                 "%s is named like a write (`%s`) but %s -- label it [write]"
                 % (
                     where,
-                    shaped[0],
+                    config_loader.refusal_value(shaped[0], loaded, bare=True),
                     "carries no effect label"
                     if rule.help is None
                     else "is labelled [%s]" % ",".join(labels),
@@ -7444,7 +9694,7 @@ def _effect_findings(makefiles, policy):
         if is_write and shapes and not shaped:
             errs.append(
                 "%s is labelled [write] but its name ends in none of the "
-                "make_targets.write_shapes (%s)" % (where, ", ".join(shapes))
+                "make_targets.write_shapes (%s)" % (where, _shown_all(shapes, loaded))
             )
         if (is_write or shaped) and rule.recipe:
             needs_guard.append(name)
@@ -7452,7 +9702,15 @@ def _effect_findings(makefiles, policy):
                 errs.append(
                     "%s: a [write] target opens its recipe with `$(%s)`, so CI and "
                     "gate runs refuse it before it acts (its recipe opens with `%s`)"
-                    % (where, _GUARD_NAME, rule.first_recipe)
+                    % (
+                        where,
+                        _GUARD_NAME,
+                        config_loader.refusal_value(
+                            rule.first_recipe,
+                            _read_json_config("config/project.json"),
+                            bare=True,
+                        ),
+                    )
                 )
             elif "-" in rule.first_prefix:
                 errs.append(
@@ -7464,29 +9722,87 @@ def _effect_findings(makefiles, policy):
         errs.append(
             "Makefile: `%s` is never defined, but %s open their recipes with it -- "
             "define it (docs/adr/keel/K-0011-make-target-effect-labels.md)"
-            % (_GUARD_NAME, ", ".join("`%s`" % n for n in needs_guard))
+            % (
+                _GUARD_NAME,
+                ", ".join(
+                    "`%s`" % config_loader.refusal_value(n, loaded, bare=True)
+                    for n in needs_guard
+                ),
+            )
         )
     errs.extend(
         "config/project.json: make_targets.write_shape_exempt names `%s`, %s -- "
-        "drop the stale entry" % (_shown(name), stale_exempt[name])
+        "drop the stale entry"
+        % (config_loader.refusal_value(name, loaded, bare=True), stale_exempt[name])
         for name in sorted(stale_exempt)
     )
     errs.extend(
         "config/project.json: make_targets.effect_proof_skip names `%s`, "
-        "which no make target defines -- drop the stale entry" % _shown(key)
+        "which no make target defines -- drop the stale entry"
+        % config_loader.refusal_value(key, loaded, bare=True)
         for key in sorted(policy["effect_proof_skip"])
         if key not in index
     )
-    markers = {m for m in pytest_selections(makefiles).values() if m}
+    if "effect_proof_timeouts" in policy:
+        for key in sorted(policy["effect_proof_timeouts"]):
+            if labels_of.get(key) == ("local",):
+                continue
+            errs.append(
+                "config/project.json: make_targets.effect_proof_timeouts names `%s`, "
+                "which is not a [local] target -- drop the stale entry or fix the label"
+                % config_loader.refusal_value(key, loaded, bare=True)
+            )
+    markers = {
+        m
+        for group in [makefiles, *standalone]
+        for selections in pytest_selections(group).values()
+        for m in selections
+        if m
+    }
     errs.extend(
         "config/project.json: stale: make_targets.empty_test_selections.%s names "
         "no pytest -m recipe -- no make target selects that marker, so drop the "
-        "entry" % key
+        "entry" % config_loader.refusal_value(key, loaded, bare=True)
         for key in sorted(policy["empty_test_selections"])
         if key not in markers
     )
-    errs.extend(_area_findings(makefiles, by_file, policy["area_dir"]))
+    # Areas split the root Makefile; a standalone one is no area of it.
+    if policy["area_dir"] is not _AREAS_NOT_JUDGED:
+        errs.extend(_area_findings(makefiles, by_file, policy["area_dir"]))
     return errs, warns
+
+
+# The `area_dir` of a standalone Makefile's policy. None is a real value of the
+# setting ("areas are off") and still refuses a `##@` heading.
+_AREAS_NOT_JUDGED = object()
+
+
+def _tracked_standalone_makefiles():
+    """Tracked nested Makefiles in governed directories, excluding extensions.
+
+    Tool trees follow the shared walk's exclusions. Extra top-level directories
+    have no template-owned make contract; their project checks own that policy.
+    """
+    candidates = [
+        rel(os.path.join(directory, "Makefile")).replace(os.sep, "/")
+        for directory, _dirs, files in walk(ROOT)
+        if "Makefile" in files
+        and directory != ROOT
+        and rel(directory).split(os.sep)[0] in TAXONOMY
+        and not os.path.islink(os.path.join(directory, "Makefile"))
+    ]
+    try:
+        return sorted(git_tree.tracked(ROOT, candidates))
+    except git_tree.NoGitError:
+        warn(
+            "check_W: standalone Makefiles were not judged because git is "
+            "unavailable or this directory is not a git repository -- install "
+            "git and initialise the repository to judge tracked Makefiles"
+        )
+        return []
+    except (git_tree.GitFailedError, child_env.ChildEnvError) as exc:
+        err("check_W: tracked standalone Makefiles unverified -- %s" % exc)
+        return []
 
 
 def check_W():
@@ -7496,12 +9812,17 @@ def check_W():
     `$(WRITE_GUARD)` or opens with it behind a `-`, a labelled non-[write]
     recipe calls the guard, an exemption is stale, the guard misses a configured unattended variable, tests one
     the config omits, ignores its own failure, or does not open with the clause
-    that refuses under -i, any makefile holds a `.IGNORE` rule, the
+    that refuses under -i, any makefile assigns, appends to, overrides,
+    defines or undefines `WRITE_GUARD` in a form that is not the guard (every
+    definition is judged, not the first), a makefile cannot be read, any makefile
+    holds a `.IGNORE` rule, the
     make_targets policy is malformed or stale, or (with
     areas on) an area makefile breaks its header, prefix or include. WARN where
     a recursion or an unlabelled recipe hides an effect. Silent without a
     Makefile; include problems are check_P's to report."""
-    if not os.path.isfile(os.path.join(ROOT, "Makefile")):
+    standalone = _tracked_standalone_makefiles()
+    has_root = os.path.isfile(os.path.join(ROOT, "Makefile"))
+    if not has_root and not standalone:
         return
     manifest = _read_json_config("config/project.json")
     if manifest is _REFUSED:
@@ -7513,12 +9834,102 @@ def check_W():
         err("config/project.json: " + m)
     if policy is None:
         return
-    makefiles = walk_makefiles(ROOT, lambda _m: None, lambda _m: None)
-    errs, warns_ = _effect_findings(makefiles, policy)
-    for m in errs:
-        err(m)
-    for m in warns_:
-        warn(m)
+    # A makefile this walk cannot read could hold a second WRITE_GUARD or an
+    # effect label, so it is an error here: the check cannot call the guard sound.
+    makefiles = walk_makefiles(
+        ROOT,
+        lambda _m: None,
+        lambda m: err(
+            m + " -- check_W cannot see whether it assigns WRITE_GUARD; make it "
+            "readable UTF-8 or remove the include"
+        ),
+        lambda m: err(
+            m + " -- check_W cannot see whether that makefile assigns WRITE_GUARD"
+        ),
+    )
+    included = {path for path, _text in makefiles}
+    groups = []
+    for path in standalone:
+        if path in included:
+            continue
+        base = posixpath.dirname(path)
+        group = walk_makefiles(
+            os.path.join(ROOT, base),
+            lambda m, base=base: warn(base + "/" + m),
+            lambda m, base=base: err(base + "/" + m),
+            lambda m, base=base: err(base + "/" + m),
+        )
+        groups.append((path, base, [(base + "/" + n, text) for n, text in group]))
+    judged = {"write_shape_exempt": set(), "pattern_rule_exempt": set()}
+    if has_root:
+        root_policy = dict(policy)
+        root_policy["write_shape_exempt"] = {
+            name: value
+            for name, value in policy["write_shape_exempt"].items()
+            if ":" not in name
+        }
+        root_policy["pattern_rule_exempt"] = {
+            name: value
+            for name, value in policy.get("pattern_rule_exempt", {}).items()
+            if name.rsplit(":", 1)[0] in included
+        }
+        for key, names in judged.items():
+            names.update(root_policy[key])
+        errs, warns_ = _effect_findings(
+            makefiles, root_policy, [group for _path, _base, group in groups]
+        )
+        for m in errs:
+            err(m)
+        for m in warns_:
+            warn(m)
+    for path, base, group in groups:
+        prefix = path + ":"
+        paths = {name for name, _text in group}
+        local_policy = dict(policy)
+        local_policy["area_dir"] = _AREAS_NOT_JUDGED
+        # The effect sweep runs root targets only and the empty-selection guard
+        # reads markers only, so these entries are judged with the root Makefile.
+        local_policy["effect_proof_skip"] = {}
+        local_policy["effect_proof_timeouts"] = {}
+        local_policy["empty_test_selections"] = {}
+        # A standalone invocation has its own target namespace, so a bare
+        # exemption must never exempt a same-named nested target.
+        local_policy["write_shape_exempt"] = {
+            name[len(prefix) :]: value
+            for name, value in policy["write_shape_exempt"].items()
+            if name.startswith(prefix)
+        }
+        judged["write_shape_exempt"].update(
+            prefix + name for name in local_policy["write_shape_exempt"]
+        )
+        local_policy["pattern_rule_exempt"] = {
+            name: value
+            for name, value in policy.get("pattern_rule_exempt", {}).items()
+            if name.rsplit(":", 1)[0] in paths
+        }
+        judged["pattern_rule_exempt"].update(local_policy["pattern_rule_exempt"])
+        nested_errs, nested_warns = _effect_findings(group, local_policy)
+        for message in nested_errs:
+            if "make_targets.write_shape_exempt names" in message:
+                message = message.replace("names `", "names `" + prefix, 1)
+            err(message if message.startswith(base + "/") else path + ": " + message)
+        for message in nested_warns:
+            warn(message if message.startswith(base + "/") else path + ": " + message)
+    for key in sorted(judged):
+        for name in sorted(policy.get(key, {})):
+            if ":" not in name or name in judged[key]:
+                continue
+            if (
+                not has_root
+                and key == "pattern_rule_exempt"
+                and name.startswith("Makefile:")
+            ):
+                continue
+            err(
+                "config/project.json: make_targets.%s names `%s`, "
+                "which no standalone Makefile defines -- drop the stale entry"
+                % (key, config_loader.refusal_value(name, manifest or {}, bare=True))
+            )
 
 
 # --- check_X: a child process gets an allowlisted environment --------------------
@@ -7528,12 +9939,9 @@ def check_W():
 # tool or a nested make would see the cloud keys, the forge token and the API keys
 # of whoever ran the gate. scripts/child_env.py builds the allowlisted environment
 # from config/project.json; this check holds every spawn to it, statically
-# (docs/adr/keel/K-0012-child-process-environment-allowlist.md). It resolves each call's
-# base through the import that binds it in the scope Python would look in, so a
-# receiver it cannot resolve (`self.runner(...)`, `sp = subprocess; sp.run`) is
-# not seen, and it follows the parent's environment through names in one module
-# but not across a parameter: it under-reports and never fires on correct code. There is no waiver -- a spawn that truly needs another variable
-# declares it in config/project.json, where review sees it.
+# (docs/adr/keel/K-0012-child-process-environment-allowlist.md). The additive
+# spawn-flow rule leaves direct refusals intact; its memoised module-local proof
+# resolves unique receiver assignments and parent-to-extra parameter edges.
 
 # module -> the calls on it that start a process and take env=.
 _SPAWN_NEEDS_ENV = {
@@ -7590,13 +9998,47 @@ _MATCH_NAME = ("MatchAs", "MatchStar")
 
 def _scope_nodes(scope):
     """Every node in scope's own body, not inside a nested scope (a def, lambda,
-    class or comprehension); the nested scope's own node is included."""
+    class or comprehension); definition headers belong to the enclosing scope.
+    The nested scope's own node is included so its name is bound there."""
     out = []
-    todo = list(ast.iter_child_nodes(scope))
+    if isinstance(scope, _FUNCTION_SCOPES):
+        args = scope.args
+        params = list(getattr(args, "posonlyargs", [])) + args.args + args.kwonlyargs
+        params += [a for a in (args.vararg, args.kwarg) if a is not None]
+        todo = params + ([scope.body] if isinstance(scope, ast.Lambda) else scope.body)
+    elif isinstance(scope, ast.ClassDef):
+        todo = list(scope.body)
+    else:
+        todo = list(ast.iter_child_nodes(scope))
     while todo:
         node = todo.pop()
         out.append(node)
         if isinstance(node, _SCOPES):
+            if isinstance(node, _FUNCTION_SCOPES):
+                args = node.args
+                todo.extend(args.defaults)
+                todo.extend(d for d in args.kw_defaults if d is not None)
+                params = (
+                    list(getattr(args, "posonlyargs", [])) + args.args + args.kwonlyargs
+                )
+                params += [a for a in (args.vararg, args.kwarg) if a is not None]
+                todo.extend(a.annotation for a in params if a.annotation is not None)
+                returns = getattr(node, "returns", None)
+                if returns is not None:
+                    todo.append(returns)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                todo.extend(node.decorator_list)
+            if isinstance(node, ast.ClassDef):
+                todo.extend(node.bases)
+                todo.extend(node.keywords)
+            if isinstance(node, _COMPREHENSIONS):
+                # Python evaluates the outermost iterable before binding loop names.
+                todo.append(node.generators[0].iter)
+            continue
+        if isinstance(node, ast.arg):
+            continue
+        if isinstance(scope, _COMPREHENSIONS) and node is scope.generators[0]:
+            todo.extend([node.target] + node.ifs)
             continue
         todo.extend(ast.iter_child_nodes(node))
     return out
@@ -7618,7 +10060,7 @@ class _Scope(object):
 
 
 class _Module(object):
-    """A parsed module whose names checks D and X resolve per scope, as Python does:
+    """A parsed module whose names checks D, J, V and X resolve per scope:
     a name bound anywhere in a function is that function's, a class body is
     skipped by the scopes nested in it, and `global`/`nonlocal` redirect a
     binding. A name bound by an import AND another way in one scope is
@@ -7634,7 +10076,7 @@ class _Module(object):
         self.scopes = []
         self.owner = {}  # id(node) -> its innermost _Scope
         self.parents = {}  # id(node) -> the node that holds it
-        for node in ast.walk(tree):
+        for node in _nodes(tree):
             for child in ast.iter_child_nodes(node):
                 self.parents[id(child)] = node
         self.top = self._visit(tree, None)
@@ -7646,21 +10088,65 @@ class _Module(object):
                     scope.declared_nonlocal.update(node.names)
         for scope in self.scopes:
             self._collect(scope)
-        self.tainted = set()  # (id(home scope), name) holding the parent's env
-        self._taint()
+        self._tainted: Optional[Set[Tuple[int, str]]] = None
 
     def _visit(self, node, parent):
-        scope = _Scope(node, parent)
-        self.scopes.append(scope)
-        for child in scope.nodes:
-            self.owner[id(child)] = scope
-        for child in scope.nodes:
-            if isinstance(child, _SCOPES):
-                self._visit(child, scope)
-        return scope
+        top = _Scope(node, parent)
+        todo = [top]
+        while todo:
+            scope = todo.pop()
+            self.scopes.append(scope)
+            for child in scope.nodes:
+                self.owner[id(child)] = scope
+            todo.extend(
+                _Scope(child, scope)
+                for child in reversed(scope.nodes)
+                if isinstance(child, _SCOPES)
+            )
+        return top
 
     def scope_of(self, node):
-        return self.owner.get(id(node), self.top)
+        scope = self.owner.get(id(node), self.top)
+        if not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Load):
+            return scope
+        # A class body reads the enclosing binding until its own name is bound;
+        # unlike a function, a later class assignment does not make it local.
+        if isinstance(scope.node, ast.ClassDef) and node.id in scope.binds:
+            position = (node.lineno, node.col_offset)
+            pending = set()
+            child: ast.AST = node
+            ancestor = self.parents.get(id(child))
+            while ancestor is not None and ancestor is not scope.node:
+                targets = []
+                if isinstance(ancestor, ast.Assign) and ancestor.value is child:
+                    targets = ancestor.targets
+                elif (
+                    isinstance(ancestor, (ast.AnnAssign, ast.AugAssign) + _NAMED_EXPR)
+                    and ancestor.value is child
+                ) or (
+                    isinstance(ancestor, (ast.For, ast.AsyncFor))
+                    and ancestor.iter is child
+                ):
+                    targets = [ancestor.target]
+                elif isinstance(ancestor, ast.withitem) and (
+                    ancestor.context_expr is child
+                    and ancestor.optional_vars is not None
+                ):
+                    targets = [ancestor.optional_vars]
+                elif isinstance(
+                    ancestor, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+                ):
+                    pending.add(id(ancestor))
+                for target in targets:
+                    pending.update(id(n) for n in ast.walk(target))
+                child = ancestor
+                ancestor = self.parents.get(id(child))
+            if all(
+                (event.lineno, event.col_offset) > position or id(event) in pending
+                for event in scope.binds[node.id]
+            ):
+                scope = self._enclosing(scope) or self.top
+        return scope
 
     def _enclosing(self, scope):
         """Where a nested scope's free names resolve: class bodies are skipped."""
@@ -7712,9 +10198,11 @@ class _Module(object):
                 for a in node.names:
                     if a.name == "*":
                         continue
-                    origin = ""  # a relative import is this project's own code
-                    if node.module and not node.level:
-                        origin = node.module + "." + a.name
+                    origin = (
+                        "." * node.level
+                        + (node.module + "." if node.module else "")
+                        + a.name
+                    )
                     self._bind(scope, a.asname or a.name, origin, node)
             elif isinstance(
                 node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
@@ -7749,6 +10237,50 @@ class _Module(object):
                 return s
             s = self._enclosing(s)
         return None
+
+    def source_bindings(self, node):
+        """Whether every binding proves a local definition, and possible imports.
+
+        Assignments and conditional bindings cannot prove a writer lookalike or
+        an owned exception. Keep enclosing imports as candidates in those cases.
+        Relative imports retain their origin but never prove a local definition.
+        """
+        parts = []
+        while isinstance(node, ast.Attribute):
+            parts.append(node.attr)
+            node = node.value
+        if not isinstance(node, ast.Name):
+            return False, []
+        home = self.home(node.id, self.scope_of(node))
+        origins = set()
+        first = True
+        while home is not None:
+            events = home.binds[node.id]
+            local = all(
+                isinstance(
+                    event,
+                    (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.arg),
+                )
+                and (
+                    isinstance(event, ast.arg)
+                    or (
+                        self.parents.get(id(event)) is home.node
+                        and (
+                            not isinstance(home.node, (ast.Module, ast.ClassDef))
+                            or (event.lineno, event.col_offset)
+                            < (node.lineno, node.col_offset)
+                        )
+                    )
+                )
+                for event in events
+            )
+            if local:
+                return first, sorted(origins)
+            origins.update(origin for origin in home.origins[node.id] if origin)
+            first = False
+            home = self.home(node.id, self._enclosing(home))
+        suffix = "".join("." + part for part in reversed(parts))
+        return False, sorted(origin + suffix for origin in origins)
 
     def lookup(self, name, scope):
         """('origin', dotted) / ('ambiguous', (dotted, ...)) / (None, None)."""
@@ -7888,7 +10420,17 @@ class _Module(object):
                 return outs
         return [t for t, v in pairs if self.parent_env_in(v)]
 
-    def _taint(self):
+    @property
+    def tainted(self):
+        """{(id(home scope), name)} holding the parent's environment, followed
+        on the first question: only check_X asks, and only about an argument of
+        build_child_env."""
+        if self._tainted is None:
+            self._tainted = set()
+            self._taint(self._tainted)
+        return self._tainted
+
+    def _taint(self, tainted):
         grew = True
         while grew:
             grew = False
@@ -7897,8 +10439,8 @@ class _Module(object):
                     for target in self._fed(node):
                         for sub in _written_names(target):
                             key = self._key(sub)
-                            if key is not None and key not in self.tainted:
-                                self.tainted.add(key)
+                            if key is not None and key not in tainted:
+                                tainted.add(key)
                                 grew = True
 
     # --- a name bound to the helper's result -----------------------------------
@@ -7958,7 +10500,7 @@ class _Module(object):
         where naming subprocess.Popen is a type, not a spawn."""
         out = set()
         roots = []
-        for node in ast.walk(self.tree):
+        for node in _nodes(self.tree):
             if isinstance(node, ast.arg) and node.annotation is not None:
                 roots.append(node.annotation)
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -7980,7 +10522,7 @@ class _Module(object):
         """[(lineno, origin)] for every spawn API named without being called."""
         typed = self._type_positions()
         out = []
-        for node in ast.walk(self.tree):
+        for node in _nodes(self.tree):
             if not isinstance(node, (ast.Name, ast.Attribute)):
                 continue
             if not isinstance(node.ctx, ast.Load) or id(node) in typed:
@@ -8037,7 +10579,7 @@ def _spawn_kind(origin):
 
 def _parse_module(source, helper_modules=()):
     try:
-        return _Module(ast.parse(source), helper_modules)
+        return _Module(_tree_of(source), helper_modules)
     except (SyntaxError, ValueError):  # noqa: DROP001 -- a file that does not parse is ruff's finding; this check judges what parses
         return None
 
@@ -8045,11 +10587,11 @@ def _parse_module(source, helper_modules=()):
 def spawn_sites(source, helper_modules=()):
     """Sorted (lineno, origin) for every call in source that starts a process
     through an API check_X resolves. [] when the source does not parse."""
-    mod = _parse_module(source, helper_modules)
+    mod = _once(_parse_module, source, tuple(helper_modules))
     if mod is None:
         return []
     sites = []
-    for node in ast.walk(mod.tree):
+    for node in _nodes(mod.tree):
         if isinstance(node, ast.Call):
             api = mod.spawn_api(node)
             if api:
@@ -8073,11 +10615,16 @@ def spawn_findings(source, relpath, helper_modules=()):
     *helper_modules* are the extra names the helper may be imported under, those
     of a packaged copy that verified clean. A source that does not parse yields
     [] -- a syntax error is another check's to report."""
-    mod = _parse_module(source, helper_modules)
+    mod = _once(_parse_module, source, tuple(helper_modules))
     if mod is None:
         return []
+    return _spawn_module_findings(mod, relpath)
+
+
+def _spawn_module_findings(mod, relpath, calls=None, *, references=True):
+    """The direct rule, also used to judge resolved receiver calls."""
     found = []
-    for lineno, origin in mod.references():
+    for lineno, origin in mod.references() if references else []:
         found.append(
             (
                 lineno,
@@ -8087,7 +10634,7 @@ def spawn_findings(source, relpath, helper_modules=()):
                 % (relpath, lineno, origin, _ADR_0012),
             )
         )
-    for node in ast.walk(mod.tree):
+    for node in _nodes(mod.tree) if calls is None else calls:
         if not isinstance(node, ast.Call):
             continue
         where = "%s:%d: " % (relpath, node.lineno)
@@ -8207,6 +10754,253 @@ def spawn_findings(source, relpath, helper_modules=()):
     return [m for _, m in sorted(found)]
 
 
+class _SpawnAliases(object):
+    """Resolve unique assignments iteratively, memoising AST dependencies."""
+
+    def __init__(self, mod):
+        self.mod, self.cache, self.attrs = mod, {}, {}
+        for scope in mod.scopes:
+            for node in scope.nodes:
+                if isinstance(node, ast.Attribute):
+                    key = self.key(node)
+                elif isinstance(node, ast.Name) and isinstance(
+                    scope.node, ast.ClassDef
+                ):
+                    key = (id(scope.node), node.id)
+                else:
+                    continue
+                if key is not None and not isinstance(node.ctx, ast.Load):
+                    stmt = mod.parents.get(id(node))
+                    value = (
+                        stmt.value
+                        if isinstance(stmt, (ast.Assign, ast.AnnAssign))
+                        else None
+                    )
+                    self.attrs.setdefault(key, []).append(value)
+
+    def key(self, node):
+        parts = []
+        while isinstance(node, ast.Attribute):
+            parts.append(node.attr)
+            node = node.value
+        if not isinstance(node, ast.Name):
+            return None
+        home = self.mod.home(node.id, self.mod.scope_of(node))
+        events = home.binds.get(node.id, []) if home else []
+        if len(events) == 1 and isinstance(events[0], ast.ClassDef):
+            key = (id(events[0]),)
+        elif node.id == "self" and home and isinstance(home.node, _FUNCTION_SCOPES):
+            key = (id(home.parent.node) if home.parent else None,)
+        else:
+            key = (id(home), node.id)
+        return key + tuple(reversed(parts))
+
+    def origin(self, root, **unused):
+        todo, visiting = [(root, False)], set()
+        while todo:
+            node, ready = todo.pop()
+            if id(node) in self.cache:
+                continue
+            direct, dep, suffix = self.mod.dotted(node), None, ""
+            if isinstance(node, ast.Name):
+                home = self.mod.home(node.id, self.mod.scope_of(node))
+                events = home.binds[node.id] if home else []
+                if len(events) == 1:
+                    stmt = self.mod.parents.get(id(events[0]))
+                    if isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+                        dep = stmt.value
+            elif isinstance(node, ast.Attribute):
+                assigned = self.attrs.get(self.key(node), [])
+                if len(assigned) == 1:
+                    dep = assigned[0]
+                elif not assigned:
+                    dep, suffix = node.value, "." + node.attr
+            elif isinstance(node, ast.Call):
+                name = self.mod.dotted(node.func)
+                builtin = (
+                    node.func.id
+                    if isinstance(node.func, ast.Name)
+                    and self.mod.home(node.func.id, self.mod.scope_of(node)) is None
+                    else None
+                )
+                if (name == "builtins.getattr" or builtin == "getattr") and len(
+                    node.args
+                ) == 2:
+                    literal = _literal_str(node.args[1])
+                    if literal is not None:
+                        attr = ast.Attribute(
+                            value=node.args[0], attr=literal, ctx=ast.Load()
+                        )
+                        assigned = self.attrs.get(self.key(attr), [])
+                        if len(assigned) == 1:
+                            dep = assigned[0]
+                        elif not assigned:
+                            dep, suffix = node.args[0], "." + literal
+                elif (
+                    name in ("importlib.import_module", "builtins.__import__")
+                    or builtin == "__import__"
+                ):
+                    args = node.args or [
+                        k.value for k in node.keywords if k.arg == "name"
+                    ]
+                    literal = _literal_str(args[0]) if args else None
+                    direct = literal if isinstance(literal, str) else None
+            if direct or dep is None:
+                self.cache[id(node)] = direct
+            elif ready:
+                value = self.cache.get(id(dep))
+                self.cache[id(node)] = value + suffix if value else None
+            elif id(node) in visiting:
+                self.cache[id(node)] = None
+            else:
+                visiting.add(id(node))
+                todo.extend([(node, True), (dep, False)])
+        return self.cache.get(id(root))
+
+
+def _spawn_flow_module(mod, relpath):
+    """Add receiver findings and parent-to-extra parameter reachability only."""
+    calls = [node for node in ast.walk(mod.tree) if isinstance(node, ast.Call)]
+    aliases = _SpawnAliases(mod)
+    resolved = [
+        c for c in calls if not mod.spawn_api(c) and _spawn_kind(aliases.origin(c.func))
+    ]
+    proxy = object.__new__(_Module)
+    proxy.__dict__ = dict(mod.__dict__)
+    proxy.dotted = aliases.origin
+    found = [
+        # The path may hold the same characters, so only the text after it changes.
+        relpath + m[len(relpath) :].replace(": `", ": X-FLOW — `", 1)
+        for m in _spawn_module_findings(proxy, relpath, resolved, references=False)
+    ]
+    functions, parameters, defaults, homes = {}, {}, {}, {}
+    stable_parameters, positional_only = {}, {}
+    for scope in mod.scopes:
+        fn = scope.node
+        if (
+            not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))
+            or fn.decorator_list
+            or isinstance(scope.parent.node, ast.ClassDef)
+        ):
+            continue
+        functions[id(fn)], homes[id(scope)] = fn, fn
+        leading = list(getattr(fn.args, "posonlyargs", []))
+        positional_only[id(fn)] = {a.arg for a in leading}
+        positional = leading + fn.args.args
+        parameters[id(fn)] = [a.arg for a in positional]
+        stable_parameters[id(fn)] = {
+            name
+            for name, events in scope.binds.items()
+            if len(events) == 1 and isinstance(events[0], ast.arg)
+        }
+        names = parameters[id(fn)]
+        paired = zip(names[len(names) - len(fn.args.defaults) :], fn.args.defaults)  # noqa: B905 -- strict= is unavailable on 3.6
+        defaults[id(fn)] = dict(paired)
+        defaults[id(fn)].update(
+            (a.arg, v)
+            for a, v in zip(fn.args.kwonlyargs, fn.args.kw_defaults)  # noqa: B905 -- 3.6 has no strict= keyword
+            if v is not None
+        )
+    edges, marked, bindings = {}, set(), []
+    dependencies, parent_values = {}, {}
+    for call in calls:
+        home = (
+            mod.home(call.func.id, mod.scope_of(call.func))
+            if isinstance(call.func, ast.Name)
+            else None
+        )
+        events = home.binds[call.func.id] if home else []
+        fn = events[0] if len(events) == 1 and id(events[0]) in functions else None
+        values = dict(defaults[id(fn)]) if fn else {}
+        if fn:
+            for name, value in zip(parameters[id(fn)], call.args):  # noqa: B905 -- 3.6 has no strict= keyword
+                if isinstance(value, ast.Starred):
+                    # Expansion changes every subsequent positional index.
+                    for remaining in parameters[id(fn)][
+                        parameters[id(fn)].index(name) :
+                    ]:
+                        values.pop(remaining, None)
+                    break
+                values[name] = value
+            values.update(
+                (k.arg, k.value)
+                for k in call.keywords
+                if k.arg in stable_parameters[id(fn)] - positional_only[id(fn)]
+            )
+            values = {
+                name: value
+                for name, value in values.items()
+                if name in stable_parameters[id(fn)]
+            }
+            bindings.append((call, fn, values))
+        elif mod.is_helper_call(call):
+            values = {k.arg: k.value for k in call.keywords if k.arg == "extra"}
+            # extra is build_child_env's second parameter; a star before it
+            # leaves its position unknown.
+            leading = call.args[:2]
+            if len(leading) == 2 and not any(
+                isinstance(value, ast.Starred) for value in leading
+            ):
+                values["extra"] = leading[1]
+        else:
+            continue
+        for name, value in values.items():
+            target = (id(fn), name) if fn else None
+            # Defaults are shared AST nodes: callers reuse their dependency proof.
+            if id(value) not in dependencies:
+                sources = set()
+                for node in ast.walk(value):
+                    key = mod._key(node)
+                    if key is None or key[0] not in homes:
+                        continue
+                    source = (id(homes[key[0]]), node.id)
+                    if node.id in stable_parameters[source[0]]:
+                        sources.add(source)
+                dependencies[id(value)] = sources
+            for source in dependencies[id(value)]:
+                if target is None:
+                    marked.add(source)
+                else:
+                    edges.setdefault(target, set()).add(source)
+    todo = list(marked)
+    while todo:
+        for source in edges.get(todo.pop(), ()):
+            if source not in marked:
+                marked.add(source)
+                todo.append(source)
+    for call, fn, values in bindings:
+        bad = False
+        for name, value in values.items():
+            if (id(fn), name) not in marked:
+                continue
+            if id(value) not in parent_values:
+                parent_values[id(value)] = bool(mod.parent_env_in(value))
+            if parent_values[id(value)]:
+                bad = True
+                break
+        if bad:
+            found.append(
+                "%s:%d: X-FLOW — parent environment reaches build_child_env(extra=...) through a local parameter -- declare copied names in child_env.names (%s)"
+                % (relpath, call.lineno, _ADR_0012)
+            )
+    return sorted(
+        found, key=lambda message: int(message[len(relpath) + 1 :].split(":", 1)[0])
+    )
+
+
+def spawn_flow_findings(source, relpath, helper_modules=()):
+    """Only additions: bound receivers and local parameters reaching extra=.
+
+    Methods as forwarders, factories, computed names, cross-module calls and
+    values, decorated functions and unresolved receivers remain unseen.
+    Parameters copied into locals and rebound parameters are not followed.
+    Positional mapping stops at the first *arg; keyword arguments still link.
+    The direct spawn rule still refuses parameters, *args and **kwargs.
+    """
+    mod = _parse_module(source, helper_modules)
+    return _spawn_flow_module(mod, relpath) if mod else []
+
+
 # A shell script cannot pass env=, so it re-runs itself under the allowlist
 # instead: its first command hands it to scripts/child_exec.py, which execs it
 # under build_child_env's environment. The line is child_exec.REEXEC_LINE but for
@@ -8285,6 +11079,90 @@ def _spawn_roots():
     return roots
 
 
+def _helper_import_findings(source, path, manifest, copy_names):
+    """Reject every project file that can stand in for an imported helper."""
+    mod = _parse_module(source, copy_names)
+    if mod is None:
+        return []
+    calls = [node for node in ast.walk(mod.tree) if mod.is_helper_call(node)]
+    if not calls:
+        return []
+    block = manifest.get("import_layers")
+    key = ("import_layers", "search_roots")
+    try:
+        roots = config_loader.resolve(
+            manifest, config_loader.rows(key), config_loader.CONFIG_FILE
+        )[key]
+    except config_loader.ConfigError as exc:
+        return exc.lines
+    if not isinstance(roots, list) or not all(
+        isinstance(root, str) and (not root or root.endswith("/")) for root in roots
+    ):
+        return [
+            "config/project.json: import_layers.search_roots must be a list "
+            "of '' or 'dir/' strings -- restore the import search order"
+        ]
+    findings = []
+    for node in calls:
+        name = mod.dotted(node.func).rsplit(".", 1)[0]
+        parts = name.split(".")
+        expected = "scripts/child_env.py"
+        if name in copy_names:
+            copy_path = manifest["packaged_child_env"]["path"]
+            expected = copy_path + (
+                "/scripts/child_env.py"
+                if name.endswith(".scripts.child_env")
+                else "/__init__.py"
+            )
+        candidates = set()
+        directory = posixpath.dirname(path)
+        for root in roots + [directory + "/" if directory else ""]:
+            for size in range(1, len(parts) + 1):
+                prefix = "/".join(parts[:size])
+                package = prefix + "/__init__.py"
+                # In one directory Python loads a regular package before a
+                # module of the same name, so that module can never load.
+                if os.path.isfile(os.path.join(ROOT, root + package)):
+                    suffixes = [package]
+                else:
+                    suffixes = [
+                        prefix + suffix for suffix in importlib.machinery.all_suffixes()
+                    ]
+                for suffix in suffixes:
+                    candidate = posixpath.normpath(root + suffix)
+                    if os.path.isfile(os.path.join(ROOT, candidate)):
+                        candidates.add(candidate)
+        allowed = {expected}
+        parent = posixpath.dirname(expected)
+        while parent:
+            allowed.add(parent + "/__init__.py")
+            parent = posixpath.dirname(parent)
+        # A project without import_layers keeps the historical helper names,
+        # but an actual stand-in in its conventional roots is still refused.
+        standins = sorted(candidates - allowed)
+        if standins:
+            findings.append(
+                "%s:%d: helper import %s can load %s instead of %s -- remove the "
+                "stand-in; every search root and the importing directory must "
+                "be free of alternative helper files"
+                % (
+                    _shown(path),
+                    node.lineno,
+                    _shown(name),
+                    ", ".join(_shown(candidate) for candidate in standins),
+                    _shown(expected),
+                )
+            )
+        elif expected not in candidates and block is not None:
+            findings.append(
+                "%s:%d: helper import %s is not reachable through the configured "
+                "roots -- edit config/project.json import_layers.search_roots "
+                "to make %s loadable"
+                % (_shown(path), node.lineno, _shown(name), _shown(expected))
+            )
+    return findings
+
+
 def check_X():
     """ERROR when a module at the top level or under a spawn root
     (`_spawn_roots`: every code home but tests/) starts a process
@@ -8337,10 +11215,29 @@ def check_X():
             err(m)
         names = child_env_copy.derived_names(copy)
     findings = []
+    widened = []
     spawns = False
     for path in sorted(modules):
-        spawns = spawns or bool(spawn_sites(modules[path], names))
-        findings.extend(spawn_findings(modules[path], path, names))
+        mod = _parse_module(modules[path], names)
+        if mod is not None:
+            extra = _spawn_flow_module(mod, path)
+            widened.extend(extra)
+            spawns = (
+                spawns
+                or bool(extra)
+                or any(
+                    mod.spawn_api(n)
+                    for n in ast.walk(mod.tree)
+                    if isinstance(n, ast.Call)
+                )
+            )
+            findings.extend(_spawn_module_findings(mod, path))
+        if isinstance(manifest, dict):
+            for message in _helper_import_findings(
+                modules[path], path, manifest, names
+            ):
+                if message not in findings:
+                    findings.append(message)
     # check_O walks CODE_ROOTS for the shell header and reports that walk's
     # faults; this walk also reaches every spawn root, so a fault only it meets
     # is reported here, once.
@@ -8374,6 +11271,23 @@ def check_X():
     for m in findings:
         err(m)
 
+    if widened or isinstance(manifest, dict) and "expiring_tier" in manifest:
+        import expiring_tier
+
+        try:
+            verdict = expiring_tier.judge("spawn-flow", widened, ROOT)
+        except expiring_tier.TierError as exc:
+            err(str(exc))
+            for message in widened:
+                err(message)
+        else:
+            for message in verdict.red:
+                err(message)
+            for message in verdict.warned:
+                warn(message)
+            if verdict.note:
+                warn(verdict.note)
+
 
 # --- check_Y: ADR number spaces --------------------------------------------------
 #
@@ -8401,11 +11315,10 @@ _ADR_KEYS = (
 )
 # The label files a directory carries (check_B's pair plus the README): never
 # an ADR, whatever directory they label.
-_ADR_LABELS = ("README.md", "AGENT.md", "CLAUDE.md")
+_ADR_LABELS = ("README.md", "AGENTS.md", "CLAUDE.md")
 # A slug is lower-case words joined by single hyphens: the grammar every ADR
 # file name keel and its two measured downstream projects use already has.
 _ADR_SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
-_ADR_KIND = re.compile(r"^kind:[ \t]*['\"]?adr['\"]?[ \t]*$", re.MULTILINE)
 
 
 # 255 bytes is the common NAME_MAX when the platform supplies no known limit.
@@ -8459,11 +11372,12 @@ def adr_policy(
 ):
     """config/project.json's `adr` block -> (policy, errs). Pure.
 
-    policy is a dict of _ADR_KEYS (the directories as given, without a trailing
-    slash) or None when errs is not empty. Filename limits are measured by
-    the caller; an unknown limit uses the common NAME_MAX. A consumer refuses
-    rather than half-trusting it. Every key is required and an unknown key is an error
-    (`_comment` aside), so a typo cannot fall back to a default."""
+    policy is a dict of _ADR_KEYS plus the loader-resolved heading cutoff (the
+    directories as given, without a trailing slash), or None when errs is not
+    empty. Filename limits are measured by the caller; an unknown limit uses the common NAME_MAX. A consumer refuses
+    rather than half-trusting it. The space keys are required; the heading cutoff
+    is optional. Unknown keys are errors (`_comment` aside), so a typo cannot
+    fall back to a default."""
     if not isinstance(manifest, dict) or _ADR_BLOCK not in manifest:
         return None, [
             "%s is missing -- a project with ADRs (kind: adr) declares its ADR "
@@ -8482,11 +11396,18 @@ def adr_policy(
     errs.extend(
         "%s has an unknown key `%s`" % (_ADR_BLOCK, _shown(key))
         for key in sorted(block)
-        if key not in _ADR_KEYS and key != "_comment"
+        if key not in _ADR_KEYS and key not in ("_comment", "template_contract_from")
     )
     if errs:
         return None, errs
-    policy = {}
+    cutoff = ("adr", "template_contract_from")
+    try:
+        resolved = config_loader.resolve(
+            manifest, config_loader.rows(cutoff), config_loader.CONFIG_FILE, environ={}
+        )
+    except config_loader.ConfigError as exc:
+        return None, list(exc.lines)
+    policy = {"template_contract_from": resolved[cutoff]}
     for key in ("project_dir", "template_dir", "template_prefix"):
         value = block[key]
         if not isinstance(value, str) or not value.strip():
@@ -8645,10 +11566,8 @@ def adr_documents():
                     text = fh.read()
             except UNREADABLE:  # noqa: DROP001 -- check_A reports an unreadable document
                 continue
-            if not text.startswith("---"):
-                continue
-            end = text.find("\n---", 3)
-            if end > 0 and _ADR_KIND.search(text, 3, end):
+            fm = frontmatter_keys(text)
+            if fm and _unquote(fm.get("kind", "")) == "adr":
                 found.append(rel(full).replace(os.sep, "/"))
     return sorted(found)
 
@@ -8831,8 +11750,7 @@ _WORK_KEYS = (
 )
 # What finds a plan doc when the block itself is missing, so that error can
 # name the document that needs the block. They are the template's shipped
-# default, and tests/unit/scripts/test_check_z.py pins them to it: check_Y's
-# _ADR_KIND makes the same move for the same reason.
+# default, and tests/unit/scripts/test_check_z.py pins them to it.
 _WORK_PLAN_KINDS_FALLBACK = ("design",)
 _WORK_SLICE_COLUMN_FALLBACK = "Slice"
 # A number in an id is a positive integer without a leading zero, so CMP-01
@@ -8846,7 +11764,6 @@ _WORK_NUMBER_LOOSE = "[0-9][A-Za-z0-9_]*"
 _WORK_PLACEHOLDER = re.compile(r"<([^<>]*)>")
 # git(1) interpret-trailers: a key is letters, digits and hyphens.
 _TRAILER_KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*$")
-_FRONTMATTER_KIND = re.compile(r"^kind:[ \t]*(.*?)[ \t]*$", re.MULTILINE)
 
 
 def _id_template_error(key, template, placeholder):
@@ -9177,13 +12094,8 @@ def parse_plan(text, policy, own_name):
 
 
 def _frontmatter_kind(text):
-    if not text.startswith("---"):
-        return None
-    end = text.find("\n---", 3)
-    if end < 0:
-        return None
-    m = _FRONTMATTER_KIND.search(text, 3, end)
-    return _unquote(m.group(1)) if m else None
+    fm = frontmatter_keys(text)
+    return _unquote(fm["kind"]) if fm and "kind" in fm else None
 
 
 def _markdown_texts(root):
@@ -9194,7 +12106,11 @@ def _markdown_texts(root):
     for dirpath, _, filenames in walk(root):
         for f in filenames:
             full = os.path.join(dirpath, f)
-            if not f.lower().endswith(".md") or os.path.islink(full):
+            if (
+                not f.lower().endswith(".md")
+                or os.path.islink(full)
+                or is_import_stub(f)
+            ):
                 continue
             try:
                 with open(full, encoding="utf-8") as fh:
@@ -9567,7 +12483,7 @@ def _run_project_check(path, modname):
     except OSError as exc:
         return [], ["cannot read (%s)" % (exc.strerror or exc)]
     try:
-        text = raw.decode("utf-8")
+        text = raw.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         return [], ["is not UTF-8 (%s)" % exc]
     line = _conflict_line(text)
@@ -9579,8 +12495,12 @@ def _run_project_check(path, modname):
         code = compile(text, path, "exec", dont_inherit=True)
     except SyntaxError as exc:
         return [], ["SyntaxError at line %s: %s" % (exc.lineno, exc.msg)]
-    except ValueError as exc:  # source with a NUL byte
-        return [], ["does not compile (%s)" % exc]
+    except (
+        ValueError,
+        RecursionError,
+        MemoryError,
+    ) as exc:  # NUL bytes or parser depth limit
+        return [], ["does not compile (%s: %s)" % (type(exc).__name__, exc)]
     spec = importlib.util.spec_from_file_location(modname, path)
     module = importlib.util.module_from_spec(spec)
     stage = "loading the module"
@@ -9656,6 +12576,31 @@ def _project_findings():
     return found
 
 
+def _template_findings():
+    """(letter, tier, message) for each finding of each check in CHECKS, in
+    emission order. A check that raises is one error under its letter, and the
+    checks after it run; a ConfigError propagates."""
+    found = []
+    for letter, check in CHECKS:
+        n_err, n_warn = len(errors), len(warnings)
+        try:
+            check()
+        except config_loader.ConfigError:
+            raise  # the loader's refusal: main reports it and exits for it
+        except Exception as exc:  # noqa: BLE001 -- the crash is reported as an error finding; one check's crash must not end the run
+            err(
+                "check_%s raised %s -- this check did not complete, so every "
+                "finding it would have reported after this point is missing; fix "
+                "the crash, or the input that causes it, and run it again"
+                % (letter, _shown("%s: %s" % (type(exc).__name__, exc)))
+            )
+        # Warnings first within a letter: a check emits both kinds interleaved,
+        # but no consumer reads the order across tiers, only within one.
+        found.extend((letter, "warning", m) for m in warnings[n_warn:])
+        found.extend((letter, "error", m) for m in errors[n_err:])
+    return found
+
+
 def run_checks(root, *, project_checks=True):
     """Every check in CHECKS against the tree at *root*, as a list of
     (letter, "error" | "warning", message) in emission order, then, unless
@@ -9664,17 +12609,22 @@ def run_checks(root, *, project_checks=True):
 
     Resets the state a run accumulates (errors, warnings, GOVERNED, the config
     memo, the reported-unreadable and reported-unparseable sets, the deferred
-    sources and the accepted project-checks directory), so two runs in one
-    process share nothing. A source an older interpreter deferred is printed
+    sources and the accepted project-checks directory) and drops what the run
+    derived (_RUN_MEMO), so two runs in one process share nothing. A source an older interpreter deferred is printed
     once, after every check, as one warning (_parse_python says why). The template's
     findings are complete before the first project module loads, and each
     module runs against fresh `errors`/`warnings` lists, so a project check that
     empties them hides nothing and what it reports through err()/warn() is its
     own finding. scripts/audit_project.py passes
-    False: a project check is the audited project's code."""
+    False: a project check is the audited project's code.
+
+    A check that raises is one error under its letter that names the exception
+    and says the check did not complete; the findings it made first are kept and
+    the remaining checks run. A ConfigError is not a crash: it is the loader's
+    refusal, and it propagates to main."""
     global ROOT, errors, warnings, GOVERNED, _CONFIG_READ, _READ_REPORTED
     global _PROJECT_CHECKS, _PARSE_REPORTED, _PARSE_DEFERRED
-    global _CONFIG_REFUSALS, _PRACTICE_SECTION_FAULTS
+    global _CONFIG_REFUSALS, _PRACTICE_SECTION_FAULTS, _RUN_MEMO
     ROOT = os.path.abspath(root)
     errors = []
     warnings = []
@@ -9686,14 +12636,18 @@ def run_checks(root, *, project_checks=True):
     _PARSE_REPORTED = set()
     _PARSE_DEFERRED = set()
     _PROJECT_CHECKS = None
-    found = []
-    for letter, check in CHECKS:
-        n_err, n_warn = len(errors), len(warnings)
-        check()
-        # Warnings first within a letter: a check emits both kinds interleaved,
-        # but no consumer reads the order across tiers, only within one.
-        found.extend((letter, "warning", m) for m in warnings[n_warn:])
-        found.extend((letter, "error", m) for m in errors[n_err:])
+    _RUN_MEMO = markdown_reader._RUN_MEMO = {}
+    # The memo holds every syntax tree, about a million objects, and each full
+    # collection visits them all: parsing took 5.4 s with the collector on and
+    # 1.1 s with it off. The trees hold no cycle, so dropping the memo frees them.
+    collecting = gc.isenabled()
+    gc.disable()
+    try:
+        found = _template_findings()
+    finally:
+        _RUN_MEMO = markdown_reader._RUN_MEMO = None
+        if collecting:
+            gc.enable()
     # After every check, so a file several checks deferred is counted once.
     note = _parse_deferral_note()
     if note is not None:
@@ -9780,9 +12734,9 @@ def main(argv=None):
         "`make doc-review` runs the doc reviewer (dry-run)"
     )
     if not n_err:
-        return exit_codes.ExitCode.SUCCESS
+        return exit_codes.ExitCode.OK
     return exit_codes.report(
-        exit_codes.ExitCode.FAILURE,
+        exit_codes.ExitCode.FAILED,
         "check_structure: the tree breaks the conventions",
         "%d error(s) in %s" % (n_err, args.root),
         "fix each ERROR line above and run it again",

@@ -3,7 +3,7 @@
 title: Accountability report
 kind: script
 layer: n/a
-summary: Read-only: list corpus nodes with no resolved owner and those that name no owner source, and count those on the default owner. With no corpus, --json emits [] on stdout and a notice on stderr; text mode keeps its stdout notice, both at SUCCESS.
+summary: Read-only: list corpus nodes with no resolved owner and those that name no owner source, and count those on the default owner. With no corpus, --json emits [] on stdout and a notice on stderr; text mode keeps its stdout notice, both at OK.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import os
 import sys
 from typing import TYPE_CHECKING
 
+import config_loader
 from corpus_vocabulary import OWNER_SOURCES
 from exit_codes import ExitCode, finish, report
 
@@ -52,7 +53,8 @@ def _read_corpus(path: str) -> dict:
     try:
         with open(path, encoding="utf-8") as fh:
             corpus = json.load(fh)
-    except ValueError as exc:  # JSONDecodeError and UnicodeDecodeError
+            config_loader.check_json_depth(corpus)
+    except (ValueError, RecursionError) as exc:
         raise ValueError("it is not JSON (%s)" % exc) from exc
     _nodes(corpus)
     return corpus
@@ -127,7 +129,7 @@ def main(argv=None) -> int:
             print(notice, file=sys.stderr)
         else:
             print(notice)
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     try:
         corpus = _read_corpus(path)
     except (OSError, ValueError) as exc:
@@ -147,7 +149,7 @@ def main(argv=None) -> int:
             sort_keys=True,
         )
         sys.stdout.write("\n")
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     total = len(_rows(corpus))
     print("accountability: %d of %d nodes have no resolved owner" % (len(gaps), total))
     for n in _by_id(gaps):
@@ -174,7 +176,7 @@ def main(argv=None) -> int:
         print("  %-9s %s  (%s)" % _listed(n))
     real = [n for n in _rows(corpus) if n.get("owner_source") in _REAL_SOURCES]
     print("accountability: %d of %d nodes have a real owner" % (len(real), total))
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 register_module(__name__, __file__)
