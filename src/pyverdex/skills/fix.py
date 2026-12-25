@@ -19,9 +19,12 @@ from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 
+from pyverdex.childenv import build_child_env
+
 from ..backends import LLMBackend
 from ..config import Config, StageName
 from ..knowledge import build_system_prompt
+from ..procenv import declare_passthrough, passthrough
 from ..state import EngineGraph, EngineState
 from ..tools import adapters
 from ._gates import human_gate
@@ -29,6 +32,7 @@ from ._gates import human_gate
 
 def build_fix_graph(config: Config, backend: LLMBackend | None = None) -> EngineGraph:
     """Build the fix stage subgraph, optionally with an LLM backend for the remediation plan."""
+    declare_passthrough(config.child_env_passthrough)
 
     def ruff_fix(state: EngineState) -> dict[str, Any]:
         source = Path(state["source_root"])
@@ -37,6 +41,7 @@ def build_fix_graph(config: Config, backend: LLMBackend | None = None) -> Engine
             capture_output=True,
             text=True,
             cwd=state["project_root"],
+            env=build_child_env(extra=passthrough()),
         )
         after = adapters.run_lint(source)
         remaining = (after.data or {}).get("total_issues", 0) if after.ok else None

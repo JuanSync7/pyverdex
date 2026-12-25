@@ -20,6 +20,7 @@ from typing import Any
 from langgraph.graph import END, START, StateGraph
 
 from ..config import Config, StageName
+from ..procenv import declare_passthrough
 from ..state import EngineGraph, EngineState
 from ._detect import CATEGORY_PATTERN as _PATTERN
 from ._detect import detect_boundary, detect_framework
@@ -58,6 +59,7 @@ def _classify_category(module: str, source_root: Path) -> str:
 
 def build_evaluate_graph(config: Config) -> EngineGraph:
     """Build the evaluate stage subgraph that turns boundary gaps into ranked integration strategies."""
+    declare_passthrough(config.child_env_passthrough)
 
     def classify(state: EngineState) -> dict[str, Any]:
         gap_report = state.get("audit_gap_report") or {}

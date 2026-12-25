@@ -33,6 +33,7 @@ from langgraph.graph import END, START, StateGraph
 
 from ..config import Config
 from ..models import AuditGapReport, CoverageGapRecord, CoverageState, ModuleCoverage
+from ..procenv import declare_passthrough
 from ..state import EngineGraph, EngineState
 from ..tools import adapters
 from . import _contexts, _edges, _realness
@@ -40,6 +41,7 @@ from . import _contexts, _edges, _realness
 
 def build_audit_graph(config: Config) -> EngineGraph:
     """Build the audit stage subgraph that measures coverage and emits the gap report, using the configured thresholds."""
+    declare_passthrough(config.child_env_passthrough)
     thresholds = config.thresholds
 
     def collect(state: EngineState) -> dict[str, Any]:

@@ -308,6 +308,10 @@ class UnifiedCoverageReport(BaseModel):
     test_root: str
     generated_at: datetime
 
+    # variables the run added to the allowlisted environment of its child
+    # processes (config child_env_passthrough); names only, never values
+    env_passthrough: list[str] = Field(default_factory=list)
+
     functions: list[FunctionCoverage] = Field(default_factory=list)
     edges: list[EdgeRecord] = Field(default_factory=list)
     test_quality: list[TestQualityRecord] = Field(default_factory=list)

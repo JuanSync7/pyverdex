@@ -18,12 +18,14 @@ from typing import Any
 from langgraph.graph import END, START, StateGraph
 
 from ..config import Config
+from ..procenv import declare_passthrough
 from ..state import EngineGraph, EngineState
 from ..tools import adapters
 
 
 def build_lint_graph(config: Config) -> EngineGraph:
     """Build the lint stage subgraph that records a lint report."""
+    declare_passthrough(config.child_env_passthrough)
 
     def run_linters(state: EngineState) -> dict[str, Any]:
         source = Path(state["source_root"])

@@ -26,6 +26,10 @@ from typing import Optional
 
 from fastapi import WebSocket, WebSocketDisconnect
 
+from pyverdex.childenv import build_child_env
+
+from ..procenv import passthrough
+
 
 def _set_winsize(fd: int, rows: int, cols: int) -> None:
     with contextlib.suppress(OSError):
@@ -41,9 +45,13 @@ async def pty_terminal(ws: WebSocket, cwd: str, *, shell: Optional[str] = None) 
     if pid == 0:  # child → become the shell
         with contextlib.suppress(OSError):
             os.chdir(cwd)
-        env = os.environ.copy()
-        env["TERM"] = "xterm-256color"
-        env["PYVERDEX_WEB_TERMINAL"] = "1"
+        env = build_child_env(
+            extra={
+                **passthrough(),
+                "TERM": "xterm-256color",
+                "PYVERDEX_WEB_TERMINAL": "1",
+            }
+        )
         os.execvpe(shell, [shell, "-i"], env)
         os._exit(1)  # pragma: no cover
 

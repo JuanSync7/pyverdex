@@ -35,6 +35,7 @@ from ..backends import LLMBackend
 from ..config import Config, StageName
 from ..knowledge import build_system_prompt
 from ..models import TestLevel
+from ..procenv import declare_passthrough
 from ..state import EngineGraph, EngineState
 from ..tools import adapters
 from ._gates import human_gate
@@ -85,6 +86,7 @@ def build_generate_graph(
     config: Config, backend: LLMBackend | None = None
 ) -> EngineGraph:
     """Build the generate stage subgraph, optionally with an LLM backend, bounded by the loop and generate config."""
+    declare_passthrough(config.child_env_passthrough)
     max_gaps = config.loop.max_gaps_per_cycle
     gen = config.generate
     kill_target = config.thresholds.mutation_kill_rate

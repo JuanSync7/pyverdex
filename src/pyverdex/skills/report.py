@@ -12,12 +12,14 @@ from typing import Any
 from langgraph.graph import END, START, StateGraph
 
 from ..config import Config
+from ..procenv import declare_passthrough
 from ..report.builder import build_unified_report, write_report
 from ..state import EngineGraph, EngineState
 
 
 def build_report_graph(config: Config) -> EngineGraph:
     """Build the report stage subgraph that assembles and saves the unified coverage report."""
+    declare_passthrough(config.child_env_passthrough)
 
     def assemble(state: EngineState) -> dict[str, Any]:
         report = build_unified_report(state, config)

@@ -8,7 +8,7 @@ owner: Juan.Kok
 summary: Multi-dimensional test-verification engine for Python, built as a LangGraph pipeline.
 id: readme
 created: 2026-06-26
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: public
 canonical: true
 ---
@@ -59,6 +59,11 @@ flowchart LR
   checkpointer) or proceeds unattended.
 - **The audit⇄generate loop** keeps measuring after authoring tests, bounded by
   `loop.max_cycles`.
+- **Child processes get an allowlisted environment**: the tools, the test
+  runs, the `claude` CLI and the web terminal receive only the variables
+  `config/project.json` allows, so a credential in your shell does not reach
+  the code under test. A variable your tests need is named in
+  `child_env_passthrough`, and the report lists what was passed through.
 
 Each `SKILL.md` flowchart is its own compiled subgraph (`pyverdex/skills/`),
 composed into one engine in `pyverdex/graph.py`.

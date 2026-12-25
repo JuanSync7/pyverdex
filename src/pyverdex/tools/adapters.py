@@ -30,6 +30,10 @@ from typing import Any, Optional, Protocol
 
 from pydantic import BaseModel
 
+from pyverdex.childenv import build_child_env
+
+from ..procenv import passthrough
+
 _VENDORED = "pyverdex.tools.vendored"
 
 
@@ -67,6 +71,7 @@ def _run_module(
             cmd,
             cwd=str(cwd) if cwd else None,
             capture_output=True,
+            env=build_child_env(extra=passthrough()),
             text=True,
             timeout=timeout,
         )
@@ -250,6 +255,7 @@ class PytestRunner:
                 cmd,
                 cwd=str(project_root),
                 capture_output=True,
+                env=build_child_env(extra=passthrough()),
                 text=True,
                 timeout=timeout,
             )
@@ -289,6 +295,7 @@ class PytestRunner:
                 ],
                 cwd=str(root),
                 capture_output=True,
+                env=build_child_env(extra=passthrough()),
                 text=True,
                 timeout=timeout,
             )
@@ -542,6 +549,7 @@ def run_import_smoke(
             cmd,
             cwd=str(project_root),
             capture_output=True,
+            env=build_child_env(extra=passthrough()),
             text=True,
             timeout=timeout,
         )

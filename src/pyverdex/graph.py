@@ -27,6 +27,7 @@ from langgraph.graph import END, START, StateGraph
 
 from .backends import LLMBackend, get_backend
 from .config import Config, StageName
+from .procenv import declare_passthrough
 from .skills.audit import build_audit_graph
 from .skills.evaluate import build_evaluate_graph
 from .skills.fix import build_fix_graph
@@ -54,6 +55,7 @@ def build_engine(
     backend: LLMBackend | None = None,
 ) -> EngineGraph:
     """Wire the enabled stage subgraphs into the engine graph and compile it with an optional checkpointer and a backend shared by the judgment nodes."""
+    declare_passthrough(config.child_env_passthrough)
     g = StateGraph(EngineState)
 
     # One memory-carrying LLM backend per run, shared across judgment nodes.

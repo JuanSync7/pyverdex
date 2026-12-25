@@ -24,6 +24,7 @@ from ..backends import LLMBackend
 from ..config import Config, StageName
 from ..knowledge import build_system_prompt
 from ..models import TestLevel
+from ..procenv import declare_passthrough
 from ..state import EngineGraph, EngineState
 from ..tools import adapters
 from ._gates import human_gate
@@ -34,6 +35,7 @@ def build_integrate_graph(
     config: Config, backend: LLMBackend | None = None
 ) -> EngineGraph:
     """Build the integrate stage subgraph, optionally with an LLM backend."""
+    declare_passthrough(config.child_env_passthrough)
     integ = config.integrate
 
     def plan(state: EngineState) -> dict[str, Any]:

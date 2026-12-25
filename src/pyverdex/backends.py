@@ -32,7 +32,14 @@ import time
 from abc import ABC, abstractmethod
 from typing import Callable, Optional
 
+from pyverdex.childenv import build_child_env
+
 from .config import Config, ModelConfig
+from .procenv import passthrough
+
+# The adapter whose credential names the claude CLI child receives
+# (config/project.json models.credential_env).
+_CLAUDE_ADAPTER = "claude-code-headless"
 
 
 class LLMBackend(ABC):
@@ -135,7 +142,11 @@ class ClaudeCodeBackend(LLMBackend):
         elif system:
             cmd += ["--append-system-prompt", system.replace("\x00", "")]
         proc = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=self._timeout
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=self._timeout,
+            env=build_child_env(_CLAUDE_ADAPTER, extra=passthrough()),
         )
         if proc.returncode != 0:
             raise RuntimeError(

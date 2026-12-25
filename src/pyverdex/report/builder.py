@@ -622,6 +622,7 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
         source_root=state["source_root"],
         test_root=state["test_root"],
         generated_at=datetime.now(tz=timezone.utc),
+        env_passthrough=list(config.child_env_passthrough),
         functions=sorted(
             funcs.values(), key=lambda f: (f.line_coverage_pct or 101, f.module)
         ),
