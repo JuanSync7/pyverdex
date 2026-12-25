@@ -11,6 +11,7 @@ exercised iff any of its call-site lines executed).
 
 from __future__ import annotations
 
+import importlib.util
 from pathlib import Path
 
 from pyverdex.config import Config
@@ -263,19 +264,18 @@ def test_edge_coverage_end_to_end_with_real_coverage(tmp_path):
         },
     )
     cov = coverage_lib.Coverage(data_file=str(tmp_path / ".coverage"))
+    # Loaded by its file path: coverage records the file either way, and the
+    # scratch folder never goes on the import path.
+    spec = importlib.util.spec_from_file_location("m", root / "m.py")
+    assert spec is not None and spec.loader is not None
+    m = importlib.util.module_from_spec(spec)
     cov.start()
-    import sys
-
-    sys.path.insert(0, str(root))
     try:
-        import m
-
+        spec.loader.exec_module(m)
         m.top()
     finally:
         cov.stop()
         cov.save()
-        sys.path.remove(str(root))
-        sys.modules.pop("m", None)
 
     ec = edge_coverage(tmp_path, root)
     assert ec["have_coverage"] is True

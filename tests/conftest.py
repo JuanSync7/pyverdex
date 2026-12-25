@@ -442,7 +442,18 @@ def _stages(enabled: set[StageName], gated: set[StageName]) -> dict:
     }
 
 
-@pytest.fixture(autouse=True)
+def pytest_collection_modifyitems(items):
+    """The engine's own tests (tests/test_*.py) each get _fast_flakiness. It is
+    not autouse: it would then wrap the template's tests too, whose e2e files
+    may replace nothing and whose fixtures must set up before monkeypatch."""
+    for item in items:
+        if item.path.parent == REPO / "tests" and "_fast_flakiness" not in (
+            item.fixturenames
+        ):
+            item.fixturenames.insert(0, "_fast_flakiness")
+
+
+@pytest.fixture
 def _fast_flakiness(monkeypatch):
     """Stub the (slow, N×-rerun) flakiness checker to an instant 'stable' result so
     the apply-mode tests don't re-run pytest 10× each. Tests that assert on flaky
