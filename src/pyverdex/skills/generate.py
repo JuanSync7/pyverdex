@@ -25,7 +25,6 @@ for the gate and recorded, but no files are written.
 from __future__ import annotations
 
 import ast
-import re
 from pathlib import Path
 from typing import Any
 
@@ -41,14 +40,45 @@ from ..tools import adapters
 from ._gates import human_gate
 from ._testrun import flakiness, green_run, test_path, valid_python
 
-_FENCE_BLOCK = re.compile(r"```(?:python|py)?\s*\n(.*?)```", re.DOTALL)
+_FENCE = "```"
+# the words a fence may carry and still open a Python block, longest first
+_FENCE_WORDS = ("python", "py", "")
+
+
+def _fenced_blocks(text: str) -> list[str]:
+    """The text of each fenced block of a reply, in order. A fence opens a
+    block when an optional language word and then a line break follow it
+    (spaces and blank lines before the code are not code), and the block runs
+    to the next fence. A fence that opens nothing is passed over, so the
+    closing fence of a block in another language can open the next one."""
+    blocks: list[str] = []
+    pos = 0
+    while (at := text.find(_FENCE, pos)) >= 0:
+        pos = at + 1
+        for word in _FENCE_WORDS:
+            after = at + len(_FENCE) + len(word)
+            if not text.startswith(word, at + len(_FENCE)):
+                continue
+            end_of_space = after
+            while end_of_space < len(text) and text[end_of_space].isspace():
+                end_of_space += 1
+            line_break = text.rfind("\n", after, end_of_space)
+            if line_break < 0:
+                continue
+            close = text.find(_FENCE, line_break + 1)
+            if close < 0:
+                continue
+            blocks.append(text[line_break + 1 : close])
+            pos = close + len(_FENCE)
+            break
+    return blocks
 
 
 def _strip_code(text: str) -> str:
     """Extract Python from an LLM reply: prefer the largest fenced block, else
     the whole text. Surrounding prose (a common LLM habit) is discarded."""
     text = (text or "").replace("\x00", "")
-    blocks: list[str] = _FENCE_BLOCK.findall(text)
+    blocks = _fenced_blocks(text)
     if blocks:
         return max(blocks, key=len).strip() + "\n"
     return text.strip() + "\n"

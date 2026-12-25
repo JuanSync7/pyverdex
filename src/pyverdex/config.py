@@ -12,7 +12,6 @@ scattered across the original juansync-synapse tools and SKILL.md files.
 
 from __future__ import annotations
 
-import re
 from enum import Enum
 from pathlib import Path
 from typing import Any, Optional
@@ -331,7 +330,8 @@ class Config(BaseSettings):
     @field_validator("child_env_passthrough")
     @classmethod
     def _variable_names(cls, v: list[str]) -> list[str]:
-        bad = [n for n in v if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", n)]
+        # a variable name: ASCII letters, digits and underscores, no digit first
+        bad = [n for n in v if not (n.isascii() and n.isidentifier())]
         if bad:
             raise ValueError(
                 f"child_env_passthrough holds {bad}, not environment variable names"

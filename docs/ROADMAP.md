@@ -104,6 +104,26 @@ position, in place of inferring it from recorded lines (it would replace the
 line rule PR #15 merged with). **Frozen:** new judgment-loop features until S1
 to S4 land (ADR P4).
 
+## In progress
+
+- **Keel adoption (Q9), on its branch, not merged.** The template is applied
+  at its current head and the tree follows it: structure check, lint, format,
+  types, traceability, evals and the project's own tests pass. Not done,
+  because `make verify` has not run green end to end: its first step needs
+  the pinned secret scanner installed (`make secrets-install`, a download the
+  owner starts), and the template's full test suite has not been run to the
+  end on this branch. `config/gate-baseline.json` records what the gates
+  still find and turns each into a failure on the date
+  `config/project.json` `expiring_tier.expires` holds: the environment and
+  pattern findings in the helper copy the template itself generates under
+  `src/pyverdex/childenv/`, the one read of operator-declared variables in
+  `src/pyverdex/procenv.py`, and the design records written before the
+  template asked for an "Alternatives considered" section (the alternatives
+  were not recorded then, and are not invented now).
+- **The sync script (R17).** It is a Python script now
+  (`scripts/sync_vendor.py`), because the template's shell gates need tools
+  this project has no other use for. Retiring it is still S0b.
+
 ## Done
 
 - **Baseline on main, each gate run inside the isolation wrapper:** structure
