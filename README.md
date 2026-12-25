@@ -35,6 +35,15 @@ measures several orthogonal dimensions of test *effectiveness*:
 | **integration / system** | are real services exercised, not just mocks? | `test-evaluate`/`test-integrate` |
 | **lint / security / secrets** | static health | `lint_reporter`, `secret_scanner` |
 
+## Who it is for
+
+- **Someone who does not read Python** and has to decide whether code an agent
+  wrote can be trusted: the report says, per dimension, what was measured, what
+  was not, and which files were left out.
+- **The engineer who runs it** on a pytest project, from the command line, in
+  CI or through the web app, and who wants the measurements without an LLM as
+  well as with one.
+
 ## Architecture in one diagram
 
 ```mermaid
@@ -68,7 +77,16 @@ flowchart LR
 Each `SKILL.md` flowchart is its own compiled subgraph (`pyverdex/skills/`),
 composed into one engine in `pyverdex/graph.py`.
 
-## Install
+## Prerequisites
+
+- Python 3.11 or later and [uv](https://docs.astral.sh/uv/).
+- A checkout of the separate `juansync-synapse` repository, for the measuring
+  tools (see the sync step below).
+- Node.js and npm, only to build the web app.
+- An Anthropic API key, only for the LLM stages; the measurements and the
+  report run without one.
+
+### Install
 
 ```bash
 uv sync --extra dev   # Python 3.11+: LangGraph, the analysis toolchain, and the pinned lint and type checkers
@@ -87,7 +105,7 @@ python3 scripts/sync_vendor.py /path/to/juansync-synapse
 `import pyverdex` works without them; running the engine (and the test suite)
 requires the sync.
 
-## Use
+## Quickstart
 
 ### CLI
 
@@ -228,5 +246,12 @@ the [settings reference](docs/reference/settings.md) and every feature in the
   that were never implemented — those dimensions are intentionally omitted
   rather than faked.
 
-See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full design and the
-mapping back to juansync-synapse.
+## Where to read next
+
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): the full design and the
+  mapping back to juansync-synapse.
+- [`docs/ROADMAP.md`](docs/ROADMAP.md): what is planned, what is done, and the
+  measurement defects still open.
+- [`docs/adr/`](docs/adr/): why each measurement works the way it does.
+- [`CONVENTIONS.md`](CONVENTIONS.md): the structure this repository follows and
+  the gates that check it.

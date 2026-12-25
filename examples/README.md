@@ -1,7 +1,8 @@
 ---
 schema: keel-doc/1
 title: Examples
-kind: package
+kind: doc
+form: index
 layer: n/a
 status: stable
 owner: Juan.Kok
@@ -10,7 +11,7 @@ tags: []
 summary: Small sample projects that the test suite measures; they are test subjects, not pyverdex code.
 id: examples-readme
 created: 2026-11-26
-updated: 2026-12-08
+updated: 2026-12-25
 visibility: public
 canonical: true
 ---
