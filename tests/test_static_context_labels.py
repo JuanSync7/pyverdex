@@ -53,8 +53,8 @@ def test_a_static_label_spelled_like_the_test_does_not_remove_the_test(tmp_path)
 
     adapters.collect_coverage(root, root / "src", root / "tests", dynamic_contexts=True)
 
-    # control: the per-test data carries the import-time label and the test
-    assert {"", label} <= _labels(root)
+    # control: the per-test data carries the engine's mark, not the target's label
+    assert adapters.PER_TEST_MARK + "|" + label in _labels(root)
     assert _tests_seen(root) == {label}
     report = boot.boot_report(root, root / "src")
     assert report["have_coverage"] is True and report["executed"] == 1
@@ -96,3 +96,44 @@ def test_an_environment_reference_the_run_did_not_receive_expands_to_nothing(
         "[run]\ncontext = ${PYVERDEX_TEST_RUN_LABEL}\n", encoding="utf-8"
     )
     assert adapters.target_static_context(tmp_path) == ""
+
+
+def test_combined_data_with_both_labels_does_not_credit_the_static_one(tmp_path):
+    """Data combined from a run with the static label and a run without it
+    holds both the static label and the empty one. The static label is still
+    no test."""
+    root = _project(tmp_path)
+    (root / ".coveragerc").write_text("[run]\ncontext = ci\n", encoding="utf-8")
+    mod = str((root / "src" / "svc" / "mod.py").resolve())
+    data = coverage.CoverageData(basename=str(root / ".coverage"))
+    data.set_context("ci")
+    data.add_lines({mod: [1, 2, 5]})
+    data.set_context("")
+    data.add_lines({mod: [6]})
+    data.write()
+
+    assert _labels(root) == {"ci", ""}  # control
+    assert contexts.read_test_contexts(root, root / "src") is None
+    report = boot.boot_report(root, root / "src")
+    assert report["have_coverage"] is False and report["executed"] is None
+
+
+def test_the_per_test_run_marks_its_own_data(tmp_path):
+    """The engine's per-test run stamps its own static label, so what it
+    recorded is known from the data itself and not guessed from its shape."""
+    root = _project(tmp_path)
+    adapters.collect_coverage(root, root / "src", root / "tests", dynamic_contexts=True)
+    labels = _labels(root)
+    assert adapters.PER_TEST_MARK in labels
+    assert adapters.PER_TEST_MARK + "|test_mod.test_boot" in labels
+    assert "" not in labels
+    assert _tests_seen(root) == {"test_mod.test_boot"}
+
+
+def test_an_expanded_label_keeps_the_spaces_coverage_keeps(tmp_path, monkeypatch):
+    monkeypatch.setenv("PYVERDEX_TEST_RUN_LABEL", " ci ")
+    procenv.declare_passthrough(["PYVERDEX_TEST_RUN_LABEL"])
+    (tmp_path / ".coveragerc").write_text(
+        "[run]\ncontext = ${PYVERDEX_TEST_RUN_LABEL}\n", encoding="utf-8"
+    )
+    assert adapters.target_static_context(tmp_path) == " ci "

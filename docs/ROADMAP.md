@@ -123,20 +123,20 @@ to S4 land (ADR P4).
   zero. Open, and merged with the owner's agreement:
   - a function and a method with one name share a key;
   - `m.py` and `m/__init__.py` share a module name;
-  - a static label spelled exactly like a test's full name still removes that
-    test's attribution in one corner: per-test data in which no measured
-    line ran outside a test (every import happens inside a test function);
   - the copied-in boundary detector skips files with a byte order mark or a
     non-UTF-8 encoding.
 
-- **The generator open point closed.** A generator or coroutine can be
-  entered outside a test and continued inside one, so it reads "did not run"
-  only when every line it can emit is its own; otherwise it reads unknown.
-- **Two of those open points closed.** A static label written as an
+- **Three of those open points closed.** A generator or coroutine can be
+  entered outside a test and continued inside one without a trace, so it
+  reads "did not run" only when its first line ran under no label at all;
+  entered outside a test, it reads unknown. A static label written as an
   environment reference is compared in its expanded form, expanded against
-  what the test run's process receives. Per-test data that holds the empty
-  label was recorded without the static label, so a label equal to it there
-  is read as the test it is.
+  what the test run's process receives. The engine's own per-test run stamps
+  its own mark in place of the target's static label, so which run recorded
+  the data is read from the data: a test spelled like the target's label is
+  kept, and a label from another run that was combined in is never a test.
+  The two that remain need the join key queued above; the last is in the
+  copied-in tools, whose home is the playbook pack (S0b).
 - ADR 0009 drafted (status: proposed); rulings R1 to R24 recorded.
 - Read-only audits of both sides: the older test skills against the current
   playbooks, and this code against the playbook check contract.

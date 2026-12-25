@@ -192,6 +192,11 @@ def _target_run_options(project_root: Path) -> dict[str, str]:
     return {}
 
 
+# The static label of the engine's own per-test coverage run. A test's label
+# in that data is "<mark>|<test>"; no test function is named like the mark.
+PER_TEST_MARK = "pyverdex-per-test"
+
+
 def target_static_context(project_root: Path) -> str:
     """The static coverage label the target stamps on every line of a run
     (its own ``[run] context``); ``""`` when it sets none.
@@ -209,7 +214,8 @@ def target_static_context(project_root: Path) -> str:
     from coverage.misc import substitute_variables
 
     try:
-        return substitute_variables(raw, build_child_env(extra=passthrough())).strip()
+        # not stripped: coverage records the expanded value as it is
+        return substitute_variables(raw, build_child_env(extra=passthrough()))
     except CoverageException as exc:
         # a required variable the run does not receive: coverage refuses to
         # start with this setting, so no data carries the label
@@ -244,9 +250,11 @@ def _contexts_rcfile(project_root: Path) -> Path:
     project_root = Path(project_root).resolve()
     options = _target_run_options(project_root)
     options["dynamic_context"] = "test_function"  # ours wins over any target value
-    # a static label is stamped on import-time lines too, and every line with
-    # a label is read as "a test ran this" — so the target's own is dropped
-    options.pop("context", None)
+    # The target's own static label is replaced by the engine's mark. A static
+    # label is stamped on import-time lines too, so whoever reads the data
+    # back has to take it off, and the mark says in the data itself that this
+    # run recorded per-test labels: nothing is guessed from the data's shape.
+    options["context"] = PER_TEST_MARK
     lines = ["[run]"]
     for key, value in options.items():
         lines.append(f"{key} = " + value.replace("\n", "\n    "))

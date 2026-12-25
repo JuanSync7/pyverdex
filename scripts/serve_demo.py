@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 title: serve_demo — start the pyverdex web app on the bundled demo project
-summary: Syncs the Python environment with uv, builds the web app when src/pyverdex/server/dist/index.html is absent and npm is on PATH (without npm it says the API is served alone), then serves demo/sample_app on --host and --port (default 127.0.0.1:8000) until stopped: the launcher is replaced by the server, so stopping it stops the server and its exit status is the server's. Every child gets the allowlisted environment of scripts/child_env.py, and the server alone also gets the model adapter's credential variables; PYVERDEX_* settings variables are not passed on, so a configured run is `pyverdex serve` itself. Without uv it is exit 11 before anything runs; a failed sync or build ends it with that step's status; a host or port that is not one is exit 2.
+summary: Syncs the Python environment with uv, builds the web app when src/pyverdex/server/dist/index.html is absent and npm is on PATH (without npm it says the API is served alone), then serves demo/sample_app on --host and --port (default 127.0.0.1:8000) until stopped: the launcher is replaced by the server, so stopping it stops the server and its exit status is the server's. Every child gets the allowlisted environment of scripts/child_env.py, and the server alone also gets the model adapter's credential variables; PYVERDEX_* settings variables are not passed on, so a configured run is `pyverdex serve` itself. uv is looked for on PATH and then in ~/.local/bin; without it it is exit 11 before anything runs; a failed sync or build ends it with that step's status; a host or port that is not one is exit 2.
 effect: writes
 rerun: unsafe
 """
@@ -85,16 +85,22 @@ def main(argv=None, root=None, run=_run, which=shutil.which, serve=_serve):
         host, port = _arguments(sys.argv[1:] if argv is None else list(argv))
     except _Refused as refused:
         return report(ExitCode.USAGE, "serve_demo: bad arguments", str(refused), _USAGE)
-    if which("uv") is None:
+    # uv's installer puts it in ~/.local/bin, which PATH may not hold yet
+    uv = (
+        "uv"
+        if which("uv")
+        else which("uv", path=os.path.join(os.path.expanduser("~"), ".local", "bin"))
+    )
+    if uv is None:
         return report(
             ExitCode.BACKEND_ABSENT,
             "serve_demo: uv is not installed",
-            "no uv on PATH",
+            "no uv on PATH or in ~/.local/bin",
             "install uv (https://docs.astral.sh/uv/), then run this again",
         )
 
     sys.stderr.write("[pyverdex demo] syncing the Python environment\n")
-    status = run(["uv", "sync"], root)
+    status = run([uv, "sync"], root)
     if status != 0:
         return passthrough(status)
 
@@ -119,7 +125,7 @@ def main(argv=None, root=None, run=_run, which=shutil.which, serve=_serve):
         "[pyverdex demo] http://%s:%s (project: %s)\n" % (host, port, _PROJECT)
     )
     command = [
-        "uv",
+        uv,
         "run",
         "pyverdex",
         "serve",

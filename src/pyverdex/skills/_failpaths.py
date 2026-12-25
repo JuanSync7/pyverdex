@@ -184,7 +184,8 @@ def failure_path_report(
             # a handler counts only when a named test ran a line that only
             # its body can emit; lines that ran at import carry no test
             mod_ctx = contexts.get(module, {})
-            verdicts = [judge(h, mod_ctx) for h in handlers]
+            ran_lines = (executed or {}).get(module, set())
+            verdicts = [judge(h, mod_ctx, ran_lines) for h in handlers]
             forcing: set[str] = set()
             for _, tests in verdicts:
                 forcing.update(tests)

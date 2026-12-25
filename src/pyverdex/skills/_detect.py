@@ -288,6 +288,7 @@ def detect_app_factories(
                         # the line a call always emits first, when it is one of
                         # those; None -> "not executed" cannot be claimed
                         "entry_line": anchors.entry,
+                        "resumable": anchors.resumable,
                         "reason": (
                             f"constructs:{constructed}"
                             if constructed

@@ -56,6 +56,8 @@ def named_test(label: str, static: str) -> str:
         return ""
     if static and label.startswith(static + "|"):
         return label[len(static) + 1 :]
+    if static == adapters.PER_TEST_MARK:
+        return ""  # the engine's own data: a test always follows the mark
     return label
 
 
@@ -86,13 +88,15 @@ def read_test_contexts(
     # A DB with no test label (toggle off / old run) holds only "" and, when
     # the target sets one, its static label — that is "no attribution
     # available", not "no test covered anything" and not "a test ran it".
-    static = adapters.target_static_context(Path(project_root))
-    if "" in data.measured_contexts():
-        # A static label replaces the empty one on every line, so data that
-        # holds the empty label was recorded without it (the engine's own
-        # per-test run leaves the target's label out). A label equal to it
-        # here is then a test that happens to be spelled the same.
-        static = ""
+    mark = adapters.PER_TEST_MARK
+    if any(c == mark or c.startswith(mark + "|") for c in data.measured_contexts()):
+        # The engine's own per-test run recorded this: it stamps its mark in
+        # place of the target's static label, so a test is exactly a label
+        # that follows the mark. Anything else in the data came from another
+        # run that was combined in, and names no test of this one.
+        static = mark
+    else:
+        static = adapters.target_static_context(Path(project_root))
     if not any(named_test(c, static) for c in data.measured_contexts()):
         return None
     src = Path(source_root).resolve()

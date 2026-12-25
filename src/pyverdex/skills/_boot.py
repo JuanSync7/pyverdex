@@ -70,8 +70,18 @@ def boot_report(project_root: Path, source_root: Path) -> dict[str, Any]:
             # of measurement: unknown
             record.update({"executed": None, "tests": []})
         else:
-            anchors = Anchors(frozenset(f.get("body_lines", [])), f.get("entry_line"))
-            ran, tests = judge(anchors, contexts.get(f["module"], {}))
+            anchors = Anchors(
+                frozenset(f.get("body_lines", [])),
+                f.get("entry_line"),
+                # a record that does not say is read as resumable: unknown
+                # before a zero that may be false
+                bool(f.get("resumable", True)),
+            )
+            ran, tests = judge(
+                anchors,
+                contexts.get(f["module"], {}),
+                (executed or {}).get(f["module"], set()),
+            )
             record.update({"executed": ran, "tests": tests[:10]})
             if ran:
                 executed_n += 1

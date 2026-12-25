@@ -23,8 +23,9 @@ A verdict has three values (:func:`judge`):
 - ``True``  — a named test ran an anchor line;
 - ``False`` — nothing ran an anchor, *and* the first line the code emits on
   entry is an anchor, so entering it could not have gone unseen. A generator
-  or coroutine can be entered outside a test and continued inside one, so it
-  gets this verdict only when every line it can emit is an anchor;
+  or coroutine can be entered outside a test and continued inside one without
+  a trace, so it gets this verdict only when its entry line ran under no
+  label at all;
 - ``None``  — anything else. Unknown is never reported as a zero.
 
 Limit: line tables are those of the interpreter running pyverdex, which is
@@ -41,7 +42,7 @@ import warnings
 from dataclasses import dataclass
 from pathlib import Path
 from types import CodeType
-from typing import Iterator, Optional
+from typing import Collection, Iterator, Optional
 
 
 def read_source(path: Path) -> str:
@@ -60,24 +61,36 @@ class Anchors:
 
     lines: frozenset[int] = frozenset()
     entry: Optional[int] = None
+    # a generator, a coroutine or an async generator: code that can be
+    # entered outside a test and continued inside one
+    resumable: bool = False
 
 
 NO_ANCHORS = Anchors()
 
 
 def judge(
-    anchors: Anchors, labelled: dict[int, set[str]]
+    anchors: Anchors,
+    labelled: dict[int, set[str]],
+    ran: Optional[Collection[int]] = None,
 ) -> tuple[Optional[bool], list[str]]:
     """``(verdict, tests)`` for one piece of code against ``{line: {test
-    labels}}`` of its module."""
+    labels}}`` of its module. *ran* is every line of the module that ran
+    under any label, a test's or none; it is what lets resumable code be
+    given a measured zero, and without it such code reads unknown."""
     tests: set[str] = set()
     for line in anchors.lines:
         tests.update(labelled.get(line, ()))
     if tests:
         return True, sorted(tests)
-    if anchors.entry is not None:
-        return False, []
-    return None, []
+    if anchors.entry is None:
+        return None, []
+    if anchors.resumable and (ran is None or anchors.entry in ran):
+        # Entered outside any test. A test may have continued it without a
+        # trace: on lines that are not its own, or with no line event at all
+        # (two yields on one line). Only code nothing ever entered is a zero.
+        return None, []
+    return False, []
 
 
 def _code_objects(code: CodeType) -> Iterator[CodeType]:
@@ -118,21 +131,6 @@ _RESUMABLE = (
     | inspect.CO_ASYNC_GENERATOR
     | inspect.CO_ITERABLE_COROUTINE
 )
-
-
-def _after_entry(code: CodeType) -> set[int]:
-    """Lines the code emits once it has started: everything after its opening
-    RESUME. The lines before it (the ``def`` line a generator's set-up is
-    filed under) are not lines a later continuation can land on."""
-    found: set[int] = set()
-    started = False
-    for opname, line in _instruction_lines(code):
-        if not started:
-            started = opname == "RESUME"
-            continue
-        if line is not None:
-            found.add(line)
-    return found
 
 
 def _resumable(code: CodeType) -> bool:
@@ -176,12 +174,9 @@ class ModuleCode:
             return NO_ANCHORS
         lines = self._only_here(code)
         entry = _entry_line(code)
-        if _resumable(code) and not _after_entry(code) <= lines:
-            # A test can continue it on a line that is not its own, having
-            # never run its first line: "the first line ran under no test"
-            # then proves nothing, so there is no measured zero to give.
-            entry = None
-        return Anchors(frozenset(lines), entry if entry in lines else None)
+        return Anchors(
+            frozenset(lines), entry if entry in lines else None, _resumable(code)
+        )
 
     def handler_anchors(
         self, fn: ast.FunctionDef | ast.AsyncFunctionDef, handler: ast.ExceptHandler
@@ -210,14 +205,9 @@ class ModuleCode:
             if line is not None and start <= line <= end:
                 entry = line
                 break
-        in_body = {
-            line
-            for line in _after_entry(code)
-            if start <= line <= end and not handler.lineno <= line <= header_end
-        }
-        if _resumable(code) and not in_body <= lines:
-            entry = None  # as in function_anchors: it can be continued mid-body
-        return Anchors(frozenset(lines), entry if entry in lines else None)
+        return Anchors(
+            frozenset(lines), entry if entry in lines else None, _resumable(code)
+        )
 
 
 __all__ = ["Anchors", "NO_ANCHORS", "ModuleCode", "judge"]

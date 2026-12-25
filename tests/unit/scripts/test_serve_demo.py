@@ -37,8 +37,13 @@ class _Runner:
         return self._statuses.get(argv[1] if argv[0] != "npm" else "npm", 0)
 
 
-def _which(present):
-    return lambda name: ("/bin/" + name) if name in present else None
+def _which(present, in_home=()):
+    def which(name, path=None):
+        if path is None:
+            return ("/bin/" + name) if name in present else None
+        return (path + "/" + name) if name in in_home else None
+
+    return which
 
 
 def _built(root: Path) -> None:
@@ -197,3 +202,16 @@ def test_the_real_runner_hands_the_server_the_model_key_and_nothing_undeclared(
     assert "ANTHROPIC_API_KEY" in with_adapter
     assert "ANTHROPIC_API_KEY" not in without
     assert "UNDECLARED_FOR_THIS_TEST" not in with_adapter
+
+
+def test_uv_installed_only_under_the_home_directory_is_found(tmp_path, monkeypatch):
+    """uv's installer puts it in ~/.local/bin, which a fresh shell's PATH may
+    not hold yet; the shell script this replaces looked there too."""
+    monkeypatch.setenv("HOME", "/home/demo")
+    _built(tmp_path)
+    run = _Runner()
+    result = serve_demo.main(
+        [], root=str(tmp_path), run=run, serve=run.serve, which=_which(set(), {"uv"})
+    )
+    assert isinstance(result, PassedThrough)
+    assert [c[0][0] for c in run.calls] == ["/home/demo/.local/bin/uv"] * 2
