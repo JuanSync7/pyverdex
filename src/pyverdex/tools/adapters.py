@@ -20,6 +20,7 @@ from __future__ import annotations
 import configparser
 import contextlib
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -33,6 +34,8 @@ from pydantic import BaseModel
 from pyverdex.childenv import build_child_env
 
 from ..procenv import passthrough
+
+_log = logging.getLogger(__name__)
 
 _VENDORED = "pyverdex.tools.vendored"
 
@@ -164,7 +167,8 @@ def _target_run_options(project_root: Path) -> dict[str, str]:
         cp = configparser.RawConfigParser()
         try:
             cp.read(path, encoding="utf-8")
-        except configparser.Error:
+        except configparser.Error as exc:
+            _log.warning("%s: unreadable coverage settings, not applied: %s", path, exc)
             continue
         if name == ".coveragerc":  # used whenever present, even without [run]
             return dict(cp.items(section)) if cp.has_section(section) else {}
@@ -174,7 +178,12 @@ def _target_run_options(project_root: Path) -> dict[str, str]:
     if pyproject.exists():
         try:
             doc = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-        except (tomllib.TOMLDecodeError, OSError):
+        except (tomllib.TOMLDecodeError, OSError) as exc:
+            _log.warning(
+                "%s: unreadable, so its coverage settings are not applied: %s",
+                pyproject,
+                exc,
+            )
             return {}
         coverage_cfg = doc.get("tool", {}).get("coverage")
         if isinstance(coverage_cfg, dict):
@@ -248,7 +257,12 @@ class PytestRunner:
             try:
                 rcfile = _contexts_rcfile(project_root)
                 cmd.insert(4, f"--rcfile={rcfile}")
-            except OSError:
+            except OSError as exc:
+                _log.warning(
+                    "per-test contexts are off for this run: the coverage "
+                    "settings file could not be written: %s",
+                    exc,
+                )
                 rcfile = None
         try:
             proc = subprocess.run(
@@ -268,7 +282,7 @@ class PytestRunner:
             )
         finally:
             if rcfile is not None:
-                with contextlib.suppress(OSError):
+                with contextlib.suppress(OSError):  # noqa: DROP002 -- removing a scratch settings file; a leftover changes no result
                     rcfile.unlink()
         # pytest rc: 0 pass, 1 tests failed, 5 no tests collected — all leave a
         # usable .coverage file, so treat anything but a hard error as runnable.
@@ -299,7 +313,7 @@ class PytestRunner:
                 text=True,
                 timeout=timeout,
             )
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired:  # noqa: DROP001 -- the failure is returned: False with the reason
             return False, "green-run timed out"
         except OSError as exc:  # e.g. cwd gone, interpreter/pytest missing
             return False, f"green-run could not start: {exc}"

@@ -32,7 +32,7 @@ def valid_python(code: str) -> bool:
     try:
         ast.parse(code)
         return True
-    except SyntaxError:
+    except SyntaxError:  # noqa: DROP001 -- the answer to "does it parse" is the return value
         return False
 
 

@@ -62,8 +62,8 @@ def _assertion_weakness(code: str, min_assertions: int) -> str:
     could plausibly be strong."""
     try:
         tree = ast.parse(code)
-    except SyntaxError:
-        return ""  # handled by _valid_python upstream
+    except SyntaxError:  # noqa: DROP001 -- valid_python refuses unparseable code before this screen runs
+        return ""
     asserts = [n for n in ast.walk(tree) if isinstance(n, ast.Assert)]
     if len(asserts) < min_assertions:
         return (

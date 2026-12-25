@@ -223,7 +223,7 @@ def _executed_lines_by_module(
     """{module: {executed line numbers}} from ``.coverage``; None if unavailable."""
     try:
         import coverage as coverage_lib
-    except ImportError:  # pragma: no cover - coverage is a hard dep
+    except ImportError:  # pragma: no cover - coverage is a hard dep  # noqa: DROP001 -- None is this function's documented "no data" answer, which the audit logs as unavailable
         return None
     data_path = Path(project_root) / ".coverage"
     if not data_path.exists():

@@ -99,7 +99,10 @@ def _pyproject_overrides(root: Path) -> dict[str, Any]:
         return {}
     try:
         data = tomllib.loads(pp.read_text(encoding="utf-8"))
-    except (tomllib.TOMLDecodeError, OSError):
+    except (tomllib.TOMLDecodeError, OSError) as exc:
+        _log.warning(
+            "%s: unreadable, so its [tool.pyverdex] is not applied: %s", pp, exc
+        )
         return {}
     return data.get("tool", {}).get("pyverdex", {}) or {}
 

@@ -145,7 +145,7 @@ def test_terminal_websocket_echo_with_token():
         for _ in range(30):
             try:
                 got += ws.receive_bytes().decode(errors="ignore")
-            except WebSocketDisconnect:
+            except WebSocketDisconnect:  # noqa: DROP001 -- the loop ends and the assertion below judges what arrived
                 break
             if "PYVERDEX_WS_OK" in got:
                 break

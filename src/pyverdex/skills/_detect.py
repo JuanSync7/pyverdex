@@ -175,7 +175,7 @@ def detect_boundary(module: str, source_root: Path) -> Optional[tuple[str, str]]
         return None
     try:
         tree = ast.parse(path.read_text(encoding="utf-8"))
-    except (SyntaxError, OSError, UnicodeDecodeError, ValueError):
+    except (SyntaxError, OSError, UnicodeDecodeError, ValueError):  # noqa: DROP001 -- None sends the caller to its filename heuristic; the edge map names the unreadable file in the report
         return None
     imported = _imported_names(tree)
     for category, tells in _FRAMEWORK_SIGNS:

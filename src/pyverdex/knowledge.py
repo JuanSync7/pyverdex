@@ -13,10 +13,13 @@ the original skill's constraints without re-encoding them by hand.
 
 from __future__ import annotations
 
+import logging
 from functools import (
     lru_cache,  # noqa: TID251 -- product code cannot import the tests/ helper the rule names; these caches are keyed by the fixed set of knowledge files
 )
 from pathlib import Path
+
+_log = logging.getLogger(__name__)
 
 KNOWLEDGE_DIR = Path(__file__).resolve().parent / "knowledge"
 SKILLS_DIR = KNOWLEDGE_DIR / "skills"
@@ -40,7 +43,10 @@ def _read(path: Path) -> str:
         # strip stray NUL bytes (some upstream docs carry them; they break
         # subprocess argv and prompt encoding)
         return path.read_text(encoding="utf-8", errors="replace").replace("\x00", "")
-    except OSError:
+    except OSError as exc:
+        _log.warning(
+            "knowledge file %s is unreadable and left out of the prompt: %s", path, exc
+        )
         return ""
 
 

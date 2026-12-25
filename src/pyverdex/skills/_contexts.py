@@ -48,7 +48,7 @@ def read_test_contexts(
     the DB is absent, unreadable, empty, or holds no per-test contexts."""
     try:
         import coverage as coverage_lib
-    except ImportError:  # pragma: no cover - coverage is a hard dep
+    except ImportError:  # pragma: no cover - coverage is a hard dep  # noqa: DROP001 -- None is this function's documented "no data" answer, which the audit logs as unavailable
         return None
     data_path = Path(project_root) / ".coverage"
     if not data_path.exists():
@@ -76,7 +76,7 @@ def read_test_contexts(
             resolved = p.resolve()
             if not resolved.is_relative_to(src):
                 continue
-        except OSError:
+        except OSError:  # noqa: DROP001 -- a measured path that no longer resolves cannot be under the source root, so it has no line to attribute
             continue
         by_line: dict[int, set[str]] = {}
         for line, ctxs in data.contexts_by_lineno(fpath).items():
