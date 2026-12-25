@@ -22,7 +22,9 @@ A verdict has three values (:func:`judge`):
 
 - ``True``  — a named test ran an anchor line;
 - ``False`` — nothing ran an anchor, *and* the first line the code emits on
-  entry is an anchor, so entering it could not have gone unseen;
+  entry is an anchor, so entering it could not have gone unseen. A generator
+  or coroutine can be entered outside a test and continued inside one, so it
+  gets this verdict only when every line it can emit is an anchor;
 - ``None``  — anything else. Unknown is never reported as a zero.
 
 Limit: line tables are those of the interpreter running pyverdex, which is
@@ -33,6 +35,7 @@ from __future__ import annotations
 
 import ast
 import dis
+import inspect
 import tokenize
 import warnings
 from dataclasses import dataclass
@@ -107,6 +110,35 @@ def _entry_line(code: CodeType) -> Optional[int]:
     return None
 
 
+# Code that can stop and be continued later: a generator, a coroutine, an
+# async generator. It can be entered outside a test and continued inside one.
+_RESUMABLE = (
+    inspect.CO_GENERATOR
+    | inspect.CO_COROUTINE
+    | inspect.CO_ASYNC_GENERATOR
+    | inspect.CO_ITERABLE_COROUTINE
+)
+
+
+def _after_entry(code: CodeType) -> set[int]:
+    """Lines the code emits once it has started: everything after its opening
+    RESUME. The lines before it (the ``def`` line a generator's set-up is
+    filed under) are not lines a later continuation can land on."""
+    found: set[int] = set()
+    started = False
+    for opname, line in _instruction_lines(code):
+        if not started:
+            started = opname == "RESUME"
+            continue
+        if line is not None:
+            found.add(line)
+    return found
+
+
+def _resumable(code: CodeType) -> bool:
+    return bool(code.co_flags & _RESUMABLE)
+
+
 class ModuleCode:
     """The compiled line tables of one module's source."""
 
@@ -144,6 +176,11 @@ class ModuleCode:
             return NO_ANCHORS
         lines = self._only_here(code)
         entry = _entry_line(code)
+        if _resumable(code) and not _after_entry(code) <= lines:
+            # A test can continue it on a line that is not its own, having
+            # never run its first line: "the first line ran under no test"
+            # then proves nothing, so there is no measured zero to give.
+            entry = None
         return Anchors(frozenset(lines), entry if entry in lines else None)
 
     def handler_anchors(
@@ -173,6 +210,13 @@ class ModuleCode:
             if line is not None and start <= line <= end:
                 entry = line
                 break
+        in_body = {
+            line
+            for line in _after_entry(code)
+            if start <= line <= end and not handler.lineno <= line <= header_end
+        }
+        if _resumable(code) and not in_body <= lines:
+            entry = None  # as in function_anchors: it can be continued mid-body
         return Anchors(frozenset(lines), entry if entry in lines else None)
 
 

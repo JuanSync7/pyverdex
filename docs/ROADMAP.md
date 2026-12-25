@@ -121,7 +121,6 @@ to S4 land (ADR P4).
   label is no longer credited as a test, source with a byte order mark or a
   coding line is read, and an unmeasured count is exported as unknown, not
   zero. Open, and merged with the owner's agreement:
-  - a generator body a test resumes reads as a measured zero;
   - a function and a method with one name share a key;
   - `m.py` and `m/__init__.py` share a module name;
   - a static label spelled exactly like a test's full name still removes that
@@ -130,6 +129,9 @@ to S4 land (ADR P4).
   - the copied-in boundary detector skips files with a byte order mark or a
     non-UTF-8 encoding.
 
+- **The generator open point closed.** A generator or coroutine can be
+  entered outside a test and continued inside one, so it reads "did not run"
+  only when every line it can emit is its own; otherwise it reads unknown.
 - **Two of those open points closed.** A static label written as an
   environment reference is compared in its expanded form, expanded against
   what the test run's process receives. Per-test data that holds the empty
