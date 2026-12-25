@@ -197,8 +197,29 @@ def target_static_context(project_root: Path) -> str:
     (its own ``[run] context``); ``""`` when it sets none.
 
     Such a label says which run a line belongs to, not which test ran it, so
-    whoever reads per-test labels back has to take it off first."""
-    return _target_run_options(Path(project_root).resolve()).get("context", "").strip()
+    whoever reads per-test labels back has to take it off first. A label
+    written as an environment reference comes back expanded, as recorded."""
+    raw = _target_run_options(Path(project_root).resolve()).get("context", "").strip()
+    if "$" not in raw:
+        return raw
+    # coverage expands environment references when it reads its settings, in
+    # the process that runs the tests, so the recorded label is the expanded
+    # one: expand the same way, against what that process receives
+    from coverage.exceptions import CoverageException
+    from coverage.misc import substitute_variables
+
+    try:
+        return substitute_variables(raw, build_child_env(extra=passthrough())).strip()
+    except CoverageException as exc:
+        # a required variable the run does not receive: coverage refuses to
+        # start with this setting, so no data carries the label
+        _log.warning(
+            "%s: static coverage label %r cannot be expanded: %s",
+            project_root,
+            raw,
+            exc,
+        )
+        return ""
 
 
 def _toml_to_ini(value: Any) -> str:

@@ -87,6 +87,12 @@ def read_test_contexts(
     # the target sets one, its static label — that is "no attribution
     # available", not "no test covered anything" and not "a test ran it".
     static = adapters.target_static_context(Path(project_root))
+    if "" in data.measured_contexts():
+        # A static label replaces the empty one on every line, so data that
+        # holds the empty label was recorded without it (the engine's own
+        # per-test run leaves the target's label out). A label equal to it
+        # here is then a test that happens to be spelled the same.
+        static = ""
     if not any(named_test(c, static) for c in data.measured_contexts()):
         return None
     src = Path(source_root).resolve()

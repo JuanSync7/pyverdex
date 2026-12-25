@@ -124,13 +124,17 @@ to S4 land (ADR P4).
   - a generator body a test resumes reads as a measured zero;
   - a function and a method with one name share a key;
   - `m.py` and `m/__init__.py` share a module name;
-  - a static label written as an environment reference is compared
-    unexpanded, so with per-test contexts off it is still credited;
-  - a static label spelled exactly like a test's full name removes that
-    test's attribution;
+  - a static label spelled exactly like a test's full name still removes that
+    test's attribution in one corner: per-test data in which no measured
+    line ran outside a test (every import happens inside a test function);
   - the copied-in boundary detector skips files with a byte order mark or a
     non-UTF-8 encoding.
 
+- **Two of those open points closed.** A static label written as an
+  environment reference is compared in its expanded form, expanded against
+  what the test run's process receives. Per-test data that holds the empty
+  label was recorded without the static label, so a label equal to it there
+  is read as the test it is.
 - ADR 0009 drafted (status: proposed); rulings R1 to R24 recorded.
 - Read-only audits of both sides: the older test skills against the current
   playbooks, and this code against the playbook check contract.
