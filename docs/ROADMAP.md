@@ -109,10 +109,16 @@ to S4 land (ADR P4).
 - **Keel adoption (Q9), on its branch, not merged.** The template is applied
   at its current head and the tree follows it: structure check, lint, format,
   types, traceability, evals and the project's own tests pass. Not done,
-  because `make verify` has not run green end to end: its first step needs
+  because `make verify` has not run green end to end. Its first step needs
   the pinned secret scanner installed (`make secrets-install`, a download the
-  owner starts), and the template's full test suite has not been run to the
-  end on this branch. `config/gate-baseline.json` records what the gates
+  owner starts). The template's own test suite, run in parts on this branch,
+  still fails in four places, each a fault in the template that its
+  maintainer session reproduced and has not yet released a fix for: the
+  manifest-refusal cases for `config/project.json` (they count this project's
+  process starts as extra errors), the gRPC case of the environment check (it
+  reads this project's dependencies) and the `make unit` effect proof that
+  runs it, and the settings-reference check for environment reads (it does
+  not use the baseline). `config/gate-baseline.json` records what the gates
   still find and turns each into a failure on the date
   `config/project.json` `expiring_tier.expires` holds: the environment and
   pattern findings in the helper copy the template itself generates under

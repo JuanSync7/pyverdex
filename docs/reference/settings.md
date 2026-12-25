@@ -530,6 +530,8 @@ source of a literal default; `—` means the flag has no default.
 | `scripts/refactor_practice.py --json` | switch | — | `true` when given | `scripts/refactor_practice.py` | Emit the report as JSON. | documents: `scripts/doc_review.py` | always |
 | `scripts/run_evals.py --mode` | string | `'replay'` | `replay` or `live` | `scripts/run_evals.py` | `live` sends every case to `evals.live.model` under `evals.live.max_calls` and writes candidates; `replay` judges the recorded responses with no model call. | the threshold: `evals.threshold` | always |
 | `scripts/run_evals.py --root` | string | `None` | any | `scripts/run_evals.py` | project root (default: this file's repo) | moving the dataset: `evals.dataset_dir` | always |
+| `scripts/serve_demo.py --host` | string | `_HOST` | any | `scripts/serve_demo.py` | the address the demo server binds | serving another project: `pyverdex serve <path> --host` | always |
+| `scripts/serve_demo.py --port` | string | `str(_PORT)` | a whole number from 1 to 65535 | `scripts/serve_demo.py` | the TCP port the demo server listens on | serving another project: `pyverdex serve <path> --port` | always |
 | `scripts/trace_requirements.py --root` | string | `None` | any | `scripts/trace_requirements.py` | project root (default: this file's repo) | moving the specs: `traceability.specs_root` | always |
 | `scripts/run_make_target.py target` | positional string | — | any | `scripts/run_make_target.py` | Make target (e.g. verify, check, lint, test). | listing targets: `scripts/make_help.py` | always |
 | `scripts/run_make_target.py --json` | switch | — | `true` when given | `scripts/run_make_target.py` | Emit the result as JSON. | listing targets: `scripts/make_help.py` | always |

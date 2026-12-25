@@ -213,7 +213,7 @@
       "release"
     ],
     "scope_chars": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./,-",
-    "adoption_boundary": "bbd39755f4d13283dcbcf41abebb5cae80589075"
+    "adoption_boundary": "ea1e5f707d5883317411371f775d17e7dc0c2ef8"
   },
   "work_naming": {
     "_comment": "How a campaign and a slice are named (CONVENTIONS section 20). campaign_id and slice_id are the id templates: <n> is the campaign number and <m> the slice number, each a positive integer with no leading zero, and slice_id is campaign_id plus a literal separator. A plan doc is a Markdown document whose frontmatter kind is in plan_kinds and that holds a table whose first header cell is slice_column. A cross-repository reference prefixes an id with the other project's `name` and a colon. A delivering commit carries one slice_trailer trailer with a bare slice id and may carry a backlog_trailer trailer whose value matches the backlog_id pattern. adoption_boundary is a commit before which trailers are not judged (null: every commit). scripts/check_structure.py check_Z holds the plan docs' Slice cells, campaign headings, slice order and prose mentions to this block; tests/integration/test_work_trailers.py holds commit trailers to it; a missing block is an error once the tree has a plan doc, and a malformed one always is.",

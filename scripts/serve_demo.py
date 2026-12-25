@@ -18,6 +18,7 @@ _ROOT = os.path.dirname(_HERE)
 sys.path.insert(0, _HERE)
 import config_loader  # noqa: E402
 from child_env import ChildEnvError, build_child_env  # noqa: E402
+from child_env_entry import child_env_errors  # noqa: E402
 from exit_codes import ExitCode, finish, passthrough, report  # noqa: E402
 
 del sys.path[0]
@@ -79,6 +80,7 @@ def _arguments(argv):
     return args.host, args.port
 
 
+@child_env_errors
 def main(argv=None, root=None, run=_run, which=shutil.which, serve=_serve):
     """Sync, build when needed, then serve the demo project."""
     root = _ROOT if root is None else root
