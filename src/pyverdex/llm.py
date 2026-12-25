@@ -13,7 +13,9 @@ docs (see :mod:`pyverdex.knowledge`).
 from __future__ import annotations
 
 import os
-from functools import lru_cache
+from functools import (
+    lru_cache,  # noqa: TID251 -- product code cannot import the tests/ helper the rule names; the one cache here has maxsize=4
+)
 from typing import TYPE_CHECKING, Optional, TypeVar
 
 from pydantic import BaseModel

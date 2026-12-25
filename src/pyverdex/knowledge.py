@@ -13,7 +13,9 @@ the original skill's constraints without re-encoding them by hand.
 
 from __future__ import annotations
 
-from functools import lru_cache
+from functools import (
+    lru_cache,  # noqa: TID251 -- product code cannot import the tests/ helper the rule names; these caches are keyed by the fixed set of knowledge files
+)
 from pathlib import Path
 
 KNOWLEDGE_DIR = Path(__file__).resolve().parent / "knowledge"
