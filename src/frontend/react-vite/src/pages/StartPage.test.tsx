@@ -25,7 +25,7 @@ describe("StartPage", () => {
 
   it("documents the vendored-tools sync step", () => {
     renderPage();
-    expect(screen.getByText(/sync-vendor/)).toBeInTheDocument();
+    expect(screen.getByText(/sync_vendor/)).toBeInTheDocument();
   });
 
   it("shows how to serve the dashboard", () => {

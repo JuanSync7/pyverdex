@@ -81,8 +81,7 @@ of a separate repo (`juansync-synapse`)** and are intentionally *not* committed
 here. Populate them from your own checkout before running the engine:
 
 ```bash
-./scripts/sync-vendor.sh /path/to/juansync-synapse
-# or: PYVERDEX_JUANSYNC_ROOT=/path/to/juansync-synapse ./scripts/sync-vendor.sh
+python3 scripts/sync_vendor.py /path/to/juansync-synapse
 ```
 
 `import pyverdex` works without them; running the engine (and the test suite)
@@ -110,7 +109,7 @@ Outputs land in `<project>/project/coverage/report/coverage-report.{html,json}`
 ### Web app + demo
 
 ```bash
-./demo/run_demo.sh                       # builds the UI, serves the demo on :8000
+python3 scripts/serve_demo.py             # builds the UI, serves the demo on :8000
 uv run pyverdex serve /path/to/project   # or point it at your own project
 ```
 

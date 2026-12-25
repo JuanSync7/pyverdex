@@ -228,7 +228,7 @@ of truth for labeling and the directory taxonomy. Each directory's own
   template's suite, which judges the gates themselves.
 - **Never commit or edit the vendored trees.** `src/pyverdex/tools/vendored/`
   and `src/pyverdex/knowledge/` are git-ignored checkouts of another repository,
-  filled by `scripts/sync-vendor.sh`. A fix to a vendored tool belongs in that
+  filled by `scripts/sync_vendor.py`. A fix to a vendored tool belongs in that
   repository, not here.
 - **Python runs through `uv` with Python 3.11**, not the host's system python:
   `uv sync --extra dev`, then `uv run` or `.venv/bin/python`.

@@ -155,7 +155,7 @@ export function App() {
         <div className="notice">
           Static showcase (GitHub Pages) — rendering a bundled sample report.
           Interactive runs and the web terminal need the pyverdex backend. Run
-          <code>pyverdex serve</code> (or <code>./demo/run_demo.sh</code>) and paste its URL below to go live.
+          <code>pyverdex serve</code> (or <code>python3 scripts/serve_demo.py</code>) and paste its URL below to go live.
         </div>
       )}
 

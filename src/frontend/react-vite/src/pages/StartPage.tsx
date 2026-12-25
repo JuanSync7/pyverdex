@@ -24,7 +24,7 @@ uv sync          # installs LangGraph + the analysis toolchain`}</code>
         vendored measurement tools once from your own checkout of the upstream toolkit:
       </p>
       <pre>
-        <code>{`./scripts/sync-vendor.sh /path/to/juansync-synapse`}</code>
+        <code>{`python3 scripts/sync_vendor.py /path/to/juansync-synapse`}</code>
       </pre>
       <div className="callout">
         <span className="callout-label">why</span>
@@ -66,7 +66,7 @@ uv run pyverdex run /path/to/project --yes`}</code>
 
       <h2>4. Open the dashboard</h2>
       <pre>
-        <code>{`./demo/run_demo.sh                       # builds the UI, serves the demo on :8000
+        <code>{`python3 scripts/serve_demo.py             # builds the UI, serves the demo on :8000
 uv run pyverdex serve /path/to/project   # or point it at your own project`}</code>
       </pre>
       <p>

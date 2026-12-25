@@ -318,7 +318,7 @@ disallow_any_generics = false
 
 [[tool.mypy.overrides]]
 # src/pyverdex/tools/vendored/ is a git-ignored checkout of another repo's tools
-# (scripts/sync-vendor.sh): it is not this repo's code, it is never committed and
+# (scripts/sync_vendor.py): it is not this repo's code, it is never committed and
 # it must not be edited here. It sits under src/, so mypy reads it whenever it is
 # on disk; without this block a machine that has the checkout would fail and a
 # fresh clone would pass.
