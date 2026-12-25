@@ -62,6 +62,8 @@ class EngineState(TypedDict, total=False):
     ]  # per-test mock/fake/in_process/real tiers (Phase H2)
     # files the last audit could not read: {path, stage, reason} each
     skipped_inputs: list[dict[str, str]]
+    failure_path_report: Optional[dict[str, Any]]  # boundary except-handler coverage (Phase I)
+    boot_report: Optional[dict[str, Any]]  # app-factory executed-by-test signal (Phase I)
     assertion_report: dict[str, Any]
     log_contract_report: dict[str, Any]
     smoke_report: dict[str, Any]  # import-sweep health {total, imported, failures}
