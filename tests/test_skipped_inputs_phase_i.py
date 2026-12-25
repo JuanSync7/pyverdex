@@ -5,7 +5,9 @@ summary: Checks that a source file the failure-path and boot-smoke measurements 
 
 from pathlib import Path
 
+from pyverdex.config import Config, GateMode, StageConfig, StageName
 from pyverdex.skills import boot, failpaths
+from pyverdex.skills.audit import build_audit_graph
 
 _BROKEN = "def broken(:\n"
 
@@ -63,3 +65,50 @@ def test_failure_path_report_with_every_file_readable_skips_nothing(tmp_path):
     report = failpaths.failure_path_report(tmp_path, tmp_path / "src", boundaries)
 
     assert report["skipped_files"] == []
+
+
+def _audit(root: Path) -> dict:
+    cfg = Config()
+    cfg.project_root = str(root)
+    cfg.paths.source_root = "src"
+    cfg.paths.test_root = "tests"
+    cfg.stages = {
+        n: StageConfig(enabled=(n == StageName.audit), gate=GateMode.auto)
+        for n in StageName
+    }
+    cfg.ensure_dirs()
+    return build_audit_graph(cfg).invoke(
+        {
+            "project_root": str(root),
+            "source_root": str(root / "src"),
+            "test_root": str(root / "tests"),
+        }
+    )
+
+
+def test_the_audit_lists_what_both_phase_i_measurements_skipped(tmp_path, monkeypatch):
+    pkg = _package(tmp_path)
+    (pkg / "bad.py").write_text(_BROKEN, encoding="utf-8")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_ok.py").write_text(
+        "def test_ok():\n    assert True\n", encoding="utf-8"
+    )
+    (tmp_path / "pytest.ini").write_text(
+        "[pytest]\npythonpath = src\n", encoding="utf-8"
+    )
+    real = failpaths.failure_path_report
+
+    def with_a_skip(*args, **kwargs):
+        report = real(*args, **kwargs)
+        report["skipped_files"] = [
+            {"path": "src/svc/gone.py", "stage": "failure paths", "reason": "planted"}
+        ]
+        return report
+
+    monkeypatch.setattr(failpaths, "failure_path_report", with_a_skip)
+
+    state = _audit(tmp_path)
+
+    found = {(Path(s["path"]).name, s["stage"]) for s in state["skipped_inputs"]}
+    assert ("bad.py", "boot smoke") in found
+    assert ("gone.py", "failure paths") in found

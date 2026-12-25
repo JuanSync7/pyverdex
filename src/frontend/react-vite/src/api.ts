@@ -116,14 +116,14 @@ export function systemLabel(r: Report): string | null {
  * boundaries. Null when nothing was mapped; "mapped" form when unmeasured. */
 export function failurePathLabel(r: Report): string | null {
   if (r.failure_paths_total <= 0 && r.boundaries_unprotected <= 0) return null;
-  const unprot = r.boundaries_unprotected > 0 ? `, ${r.boundaries_unprotected} unprotected` : "";
+  const unprot = r.boundaries_unprotected > 0 ? `, ${String(r.boundaries_unprotected)} unprotected` : "";
   if (r.failure_path_coverage_pct === null) {
-    return `fail-paths ${r.failure_paths_total} mapped${unprot}`;
+    return `fail-paths ${String(r.failure_paths_total)} mapped${unprot}`;
   }
   // the fraction has the percentage's denominator: boundaries that could be measured
   const unmeasurable = r.failure_paths_unmeasurable ?? 0;
-  const notMeasurable = unmeasurable > 0 ? `, ${unmeasurable} not measurable` : "";
-  return `fail-paths ${r.failure_path_coverage_pct}% (${r.failure_paths_covered ?? 0}/${r.failure_paths_total - unmeasurable}${notMeasurable}${unprot})`;
+  const notMeasurable = unmeasurable > 0 ? `, ${String(unmeasurable)} not measurable` : "";
+  return `fail-paths ${String(r.failure_path_coverage_pct)}% (${String(r.failure_paths_covered ?? 0)}/${String(r.failure_paths_total - unmeasurable)}${notMeasurable}${unprot})`;
 }
 
 // Static-demo build (GitHub Pages): no backend, render a bundled sample report.

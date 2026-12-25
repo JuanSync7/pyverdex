@@ -173,10 +173,14 @@ def build_audit_graph(config: Config) -> EngineGraph:
         # mapped: audit is re-entered and a key left out keeps its old value.
         out["failure_path_report"] = None
         out["boot_report"] = None
+        # kept apart from the two reports: a file that could not be read may be
+        # the very reason nothing was mapped, and then no report is written
+        unread: _skips.Skipped = []
         if config.audit.failure_paths and source.exists():
             fp = _failpaths.failure_path_report(
                 root, source, (out.get("boundary_report") or {}).get("boundaries")
             )
+            _skips.merge(unread, fp.get("skipped_files"))
             # only when something was mapped -> report + dimension (like boot)
             if fp["total"] or fp["unprotected_total"]:
                 out["failure_path_report"] = fp
@@ -195,6 +199,7 @@ def build_audit_graph(config: Config) -> EngineGraph:
         # boot smoke: is the composition root constructed by any test?
         if config.audit.boot_smoke and source.exists():
             br = _boot.boot_report(root, source)
+            _skips.merge(unread, br.get("skipped_files"))
             if br["total"]:
                 out["boot_report"] = br
                 if br["have_coverage"]:
@@ -234,14 +239,9 @@ def build_audit_graph(config: Config) -> EngineGraph:
         # every file a scan could not read, named once per stage: a report over
         # part of a project says which part it left out
         skipped: _skips.Skipped = []
-        for key in (
-            "edge_coverage",
-            "test_attribution",
-            "realness_report",
-            "failure_path_report",
-            "boot_report",
-        ):
+        for key in ("edge_coverage", "test_attribution", "realness_report"):
             _skips.merge(skipped, (out.get(key) or {}).get("skipped_files"))
+        _skips.merge(skipped, unread)
         out["skipped_inputs"] = skipped
         for item in skipped:
             out["log"].append(
