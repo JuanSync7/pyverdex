@@ -25,7 +25,6 @@ tokens.
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
 import time
@@ -35,6 +34,7 @@ from typing import Callable, Optional
 from pyverdex.childenv import build_child_env
 
 from .config import Config, ModelConfig
+from .llm import llm_available
 from .procenv import passthrough
 
 # The adapter whose credential names the claude CLI child receives
@@ -185,7 +185,7 @@ def backend_available(config: Config) -> bool:
     """Return True when the configured model provider can be used: an API key, the claude binary, or the fake provider."""
     provider = config.model.provider
     if provider == "anthropic":
-        return bool(os.environ.get("ANTHROPIC_API_KEY"))
+        return llm_available()
     if provider == "claude-code":
         return shutil.which("claude") is not None
     return provider == "fake"

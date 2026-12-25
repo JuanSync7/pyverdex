@@ -713,6 +713,7 @@
       "agents/practice_refactor/_brain.py": "opens the practices registry under the corpus root its caller hands it, not this project's; it stays until a loader test covers a root an agent is handed",
       "scripts/jobs/declare_no_app.py": "rewrites the manifest's text in place, so it reads the file as text to edit, not as configuration",
       "scripts/jobs/restamp_docs.py": "reads the manifest's raw bytes to find a merge-conflict marker before anything parses it, not a configured value",
+      "src/pyverdex/llm.py": "llm_available asks only whether ANTHROPIC_API_KEY is set, to choose between calling the model and the logged pass-through; the installed product cannot import scripts/config_loader.py, and the key's value is read by the Anthropic client, not here",
       "src/backend/shared/__init__.py": "opens the manifest for the project name at import time; through the loader, a read at import would write a default line in every process that imports the package, and whether it should is not decided"
     }
   },
