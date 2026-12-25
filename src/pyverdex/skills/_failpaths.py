@@ -1,4 +1,9 @@
-"""Failure-path coverage for boundary functions (Phase I).
+"""
+title: Failure-path coverage
+summary: Counts the except-handler bodies of each boundary function and reports which of them a test executed, the tests that forced them, and the boundaries that have no handler at all.
+layer: n/a
+
+Failure-path coverage for boundary functions (Phase I).
 
 The expensive integration bugs live on the *unhappy* path — the dependency
 times out, the connection resets, the write half-commits — yet nothing
@@ -43,6 +48,7 @@ from ._contexts import measured_modules, read_test_contexts
 from ._detect import _module_file
 from ._edges import _executed_lines_by_module
 from ._lines import Anchors, ModuleCode, judge, read_source
+from ._skips import Skipped, note
 
 # Cap worklists embedded in state/report (same rationale as _edges._UNCOVERED_CAP)
 _SAMPLE_CAP = 50
@@ -83,7 +89,10 @@ def boundary_verdict(handlers: list[Optional[bool]]) -> Optional[bool]:
 
 
 def boundary_handlers(
-    source_root: Path, boundaries: list[dict[str, Any]],
+    source_root: Path,
+    boundaries: list[dict[str, Any]],
+    *,
+    skipped: Optional[Skipped] = None,
 ) -> dict[tuple[str, str], list[Anchors]]:
     """``{(module, function_name): [anchors per handler]}`` for each boundary.
 
@@ -103,9 +112,13 @@ def boundary_handlers(
             path = _module_file(Path(source_root), module)
             try:
                 source = read_source(path) if path else None
-                parsed[module] = ((ast.parse(source), ModuleCode(source))
-                                  if source is not None else None)
-            except (SyntaxError, OSError, ValueError):
+                parsed[module] = (
+                    (ast.parse(source), ModuleCode(source))
+                    if source is not None
+                    else None
+                )
+            except (SyntaxError, OSError, ValueError) as exc:
+                note(skipped, path or Path(module), "failure paths", exc)
                 parsed[module] = None
         entry = parsed[module]
         if entry is None:
@@ -113,16 +126,18 @@ def boundary_handlers(
         tree, code = entry
         handlers: list[Anchors] = []
         for node in ast.walk(tree):
-            if (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-                    and node.name == fn_name):
-                handlers.extend(code.handler_anchors(node, h)
-                                for h in _handlers(node))
+            if (
+                isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and node.name == fn_name
+            ):
+                handlers.extend(code.handler_anchors(node, h) for h in _handlers(node))
         out[key] = handlers
     return out
 
 
 def failure_path_report(
-    project_root: Path, source_root: Path,
+    project_root: Path,
+    source_root: Path,
     boundaries: Optional[list[dict[str, Any]]],
 ) -> dict[str, Any]:
     """JSON-serializable payload for ``state["failure_path_report"]``.
@@ -132,15 +147,21 @@ def failure_path_report(
     mapped, not measured, never fake zeros.
     """
     bnd_list = boundaries or []
-    handlers_by_key = boundary_handlers(Path(source_root), bnd_list)
+    skipped: Skipped = []
+    handlers_by_key = boundary_handlers(Path(source_root), bnd_list, skipped=skipped)
     executed = _executed_lines_by_module(Path(project_root), Path(source_root))
-    contexts = (read_test_contexts(Path(project_root), Path(source_root))
-                if executed is not None else None)
+    contexts = (
+        read_test_contexts(Path(project_root), Path(source_root))
+        if executed is not None
+        else None
+    )
 
-    in_data = (measured_modules(Path(project_root), Path(source_root))
-               if contexts is not None else None)
-    measured = (executed is not None and contexts is not None
-                and in_data is not None)
+    in_data = (
+        measured_modules(Path(project_root), Path(source_root))
+        if contexts is not None
+        else None
+    )
+    measured = executed is not None and contexts is not None and in_data is not None
     protected: list[dict[str, Any]] = []
     unprotected: list[dict[str, str]] = []
     for key, handlers in handlers_by_key.items():
@@ -149,15 +170,16 @@ def failure_path_report(
             unprotected.append({"module": module, "function_name": fn_name})
             continue
         record: dict[str, Any] = {
-            "module": module, "function_name": fn_name,
+            "module": module,
+            "function_name": fn_name,
             "handlers_total": len(handlers),
         }
-        if (not measured or contexts is None or in_data is None
-                or module not in in_data):
+        if not measured or contexts is None or in_data is None or module not in in_data:
             # no per-test data at all, or the target leaves this module out
             # of measurement: unknown
-            record.update({"handlers_covered": None, "covered": None,
-                           "forcing_tests": []})
+            record.update(
+                {"handlers_covered": None, "covered": None, "forcing_tests": []}
+            )
         else:
             # a handler counts only when a named test ran a line that only
             # its body can emit; lines that ran at import carry no test
@@ -166,12 +188,14 @@ def failure_path_report(
             forcing: set[str] = set()
             for _, tests in verdicts:
                 forcing.update(tests)
-            record.update({
-                "handlers_covered": sum(1 for v, _ in verdicts if v is True),
-                "handlers_unmeasurable": sum(1 for v, _ in verdicts if v is None),
-                "covered": boundary_verdict([v for v, _ in verdicts]),
-                "forcing_tests": sorted(forcing)[:10],
-            })
+            record.update(
+                {
+                    "handlers_covered": sum(1 for v, _ in verdicts if v is True),
+                    "handlers_unmeasurable": sum(1 for v, _ in verdicts if v is None),
+                    "covered": boundary_verdict([v for v, _ in verdicts]),
+                    "forcing_tests": sorted(forcing)[:10],
+                }
+            )
         protected.append(record)
 
     # `is True`, not truthy: unmeasured records carry covered=None, which must
@@ -185,6 +209,7 @@ def failure_path_report(
         "unprotected_total": len(unprotected),
         "total": len(protected),
         "covered": covered_n if measured else None,
+        "skipped_files": skipped,
     }
 
 

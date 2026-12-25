@@ -1,13 +1,15 @@
 ---
+schema: keel-doc/1
 title: Roadmap — pyverdex as the Python verification frontend
 kind: doc
+form: reference
 layer: cross-cutting
 status: draft
 owner: Juan.Kok
 summary: The ordered slices, open owner questions and found gaps for turning pyverdex into playbooks plus a deterministic measure-judge-loop layer (ADR 0009).
 id: roadmap
 created: 2026-11-24
-updated: 2026-11-26
+updated: 2026-12-25
 visibility: public
 canonical: true
 ---

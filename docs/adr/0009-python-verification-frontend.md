@@ -1,5 +1,6 @@
 ---
-title: pyverdex as the Python verification frontend over packaged playbooks
+schema: keel-doc/1
+title: "ADR-0009: pyverdex as the Python verification frontend over packaged playbooks"
 kind: adr
 layer: cross-cutting
 status: proposed
@@ -7,7 +8,7 @@ owner: Juan.Kok
 summary: pyverdex becomes playbooks (procedure + rules) plus a deterministic code layer (measurement, checks, a goal-driven loop runner); self-contained and runner-agnostic.
 id: adr-0009
 created: 2026-11-24
-updated: 2026-11-24
+updated: 2026-12-25
 visibility: public
 canonical: true
 ---

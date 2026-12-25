@@ -502,48 +502,11 @@ def _fast_flakiness(monkeypatch):
     monkeypatch.setattr(adapters, "run_flakiness", _stable)
 
 
-# What a run leaves in the project it audits; never part of the example.
-_SAMPLE_LEFTOVERS = {".coverage", "project", "__pycache__", ".pytest_cache"}
-
-
-def _copy_sample(dest: Path) -> Path:
-    """A private copy of the example project's files under *dest*, at their
-    repository path. -> the copied project's root. A run writes into the
-    project it audits (`.coverage`, the coverage rcfile, `project/`), so a
-    test that runs one gets a copy and the tracked tree stays as it was.
-
-    tests/integration/test_script_copy.py reads the list of files as written
-    in the call, so it is kept by hand there; a list the tree on disk has
-    moved away from is refused."""
-    import script_copy
-
-    written = script_copy.copy_with_imports(
-        dest,
-        REPO,
-        [
-            "examples/sample_project/pytest.ini",
-            "examples/sample_project/src/sample/__init__.py",
-            "examples/sample_project/src/sample/calc.py",
-            "examples/sample_project/tests/test_calc.py",
-        ],
-    )
-    on_disk = sorted(
-        path.relative_to(REPO).as_posix()
-        for path in SAMPLE.rglob("*")
-        if path.is_file()
-        and not _SAMPLE_LEFTOVERS.intersection(path.relative_to(SAMPLE).parts)
-        and not path.name.startswith(".pyverdex-covrc-")
-    )
-    assert on_disk == written, (
-        "tests/conftest.py _copy_sample no longer lists the example project: "
-        "on disk %s, copied %s" % (on_disk, written)
-    )
-    return dest / SAMPLE.relative_to(REPO)
-
-
 @pytest.fixture
 def sample_root(tmp_path) -> Path:
-    return _copy_sample(tmp_path / "sample_copy")
+    import sample_copy
+
+    return sample_copy.copy_sample(tmp_path / "sample_copy")
 
 
 @pytest.fixture

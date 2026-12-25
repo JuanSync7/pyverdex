@@ -1,5 +1,6 @@
 ---
-title: Failure-path coverage + boot smoke
+schema: keel-doc/1
+title: "ADR-0008: Failure-path coverage + boot smoke"
 kind: adr
 layer: backend
 status: accepted
@@ -7,7 +8,7 @@ owner: Juan.Kok
 summary: measure whether each boundary's except-handlers are ever exercised (handler-body lines executed; forcing test named via contexts; handler-less boundaries surfaced as an unprotected worklist) and whether the composition root is ever constructed by a test (factory body lines executed, import-time def lines excluded).
 id: adr-0008
 created: 2026-07-19
-updated: 2026-07-19
+updated: 2026-12-25
 visibility: public
 canonical: true
 ---

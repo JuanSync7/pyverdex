@@ -55,7 +55,7 @@ def named_test(label: str, static: str) -> str:
     if static and label == static:
         return ""
     if static and label.startswith(static + "|"):
-        return label[len(static) + 1:]
+        return label[len(static) + 1 :]
     return label
 
 
@@ -120,7 +120,7 @@ def measured_modules(project_root: Path, source_root: Path) -> Optional[set[str]
     as measured with nothing executed."""
     try:
         import coverage as coverage_lib
-    except ImportError:  # pragma: no cover - coverage is a hard dep
+    except ImportError:  # pragma: no cover - coverage is a hard dep  # noqa: DROP001 -- None is this function's documented "no data" answer
         return None
     data_path = Path(project_root) / ".coverage"
     if not data_path.exists():
@@ -128,7 +128,7 @@ def measured_modules(project_root: Path, source_root: Path) -> Optional[set[str]
     cov = coverage_lib.Coverage(data_file=str(data_path))
     try:
         cov.load()
-    except Exception:
+    except Exception:  # noqa: BLE001 -- any failure to load is "no data", as in read_test_contexts
         return None
     src = Path(source_root).resolve()
     modules: set[str] = set()
@@ -137,7 +137,7 @@ def measured_modules(project_root: Path, source_root: Path) -> Optional[set[str]
             resolved = Path(fpath).resolve()
             if resolved.is_relative_to(src):
                 modules.add(_module_name(resolved, src))
-        except OSError:
+        except OSError:  # noqa: DROP001 -- a measured path that no longer resolves cannot be under the source root
             continue
     return modules or None
 

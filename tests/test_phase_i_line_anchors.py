@@ -1,4 +1,8 @@
-"""Phase I — which lines prove a factory or a handler ran.
+"""
+title: Phase I tests — line anchors
+summary: Checks the rule for which lines prove a factory or a handler ran against a real tracer over many generated bodies.
+
+Phase I — which lines prove a factory or a handler ran.
 
 The two Phase I measurements read "a named test ran this" off line numbers.
 That is only sound when the line can be emitted by that code and no other,
@@ -14,6 +18,7 @@ bodies, instead of against the cases someone already thought of:
 from __future__ import annotations
 
 import ast
+import contextlib
 import itertools
 import sys
 import textwrap
@@ -22,7 +27,8 @@ from typing import Callable, Optional
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from pyverdex.skills import _failpaths, _lines
+from pyverdex.skills import failpaths as _failpaths
+from pyverdex.skills import lines as _lines
 
 LABEL = "test_mod.test_x"
 
@@ -74,8 +80,14 @@ FRAGMENTS: list[str] = [
 
 FACTORY_FORMS = ["block", "signature", "decorated", "inline", "signature_inline"]
 FACTORY_MODES = ["called", "deferred", "idle"]
-HANDLER_FORMS = ["block", "as", "multiline", "inline", "multiline_inline",
-                 "inline_wrapped"]
+HANDLER_FORMS = [
+    "block",
+    "as",
+    "multiline",
+    "inline",
+    "multiline_inline",
+    "inline_wrapped",
+]
 SIBLINGS = ["none", "block", "inline"]
 HANDLER_MODES = ["hit", "sibling", "miss", "deferred", "idle"]
 
@@ -90,9 +102,11 @@ def factory_source(form: str, frags: list[int]) -> str:
         return PRELUDE + "def create_app(): return calls.append(1)\n"
     if form == "signature_inline":
         return PRELUDE + "def create_app(\n    value=1,\n): return calls.append(1)\n"
-    head = {"block": "def create_app():\n",
-            "signature": "def create_app(\n    value=1,\n):\n",
-            "decorated": "@deco\ndef create_app():\n"}[form]
+    head = {
+        "block": "def create_app():\n",
+        "signature": "def create_app(\n    value=1,\n):\n",
+        "decorated": "@deco\ndef create_app():\n",
+    }[form]
     return PRELUDE + head + _body(frags, 4)
 
 
@@ -105,13 +119,17 @@ def handler_source(form: str, sibling: str, frags: list[int]) -> str:
     elif form == "inline_wrapped":
         first = "    except KeyError: return (\n        0)\n"
     else:
-        header = {"block": "    except KeyError:\n",
-                  "as": "    except KeyError as e:\n",
-                  "multiline": "    except (\n        KeyError\n    ):\n"}[form]
+        header = {
+            "block": "    except KeyError:\n",
+            "as": "    except KeyError as e:\n",
+            "multiline": "    except (\n        KeyError\n    ):\n",
+        }[form]
         first = header + _body(frags, 8)
-    second = {"none": "",
-              "block": "    except TypeError:\n        return 2\n",
-              "inline": "    except TypeError: return 2\n"}[sibling]
+    second = {
+        "none": "",
+        "block": "    except TypeError:\n        return 2\n",
+        "inline": "    except TypeError: return 2\n",
+    }[sibling]
     return PRELUDE + head + first + second
 
 
@@ -119,14 +137,13 @@ _counter = itertools.count()
 
 
 def _quiet(fn: Callable, *args) -> None:
-    try:
+    with contextlib.suppress(Exception):  # noqa: DROP002 -- the generated bodies raise on purpose; only the lines they ran are judged
         fn(*args)
-    except Exception:  # the bodies raise on purpose
-        pass
 
 
-def run_traced(src: str, at_import: Callable[[dict], None],
-               in_test: Callable[[dict], None]):
+def run_traced(
+    src: str, at_import: Callable[[dict], None], in_test: Callable[[dict], None]
+):
     """Execute ``src``, then run ``in_test`` under a tracer.
 
     Returns ``(env, labelled, called)``: the line -> labels data the code
@@ -162,8 +179,11 @@ def _run_deferred(env: dict) -> None:
 
 
 def _fn_node(src: str, name: str) -> ast.FunctionDef:
-    return next(n for n in ast.parse(src).body
-                if isinstance(n, ast.FunctionDef) and n.name == name)
+    return next(
+        n
+        for n in ast.parse(src).body
+        if isinstance(n, ast.FunctionDef) and n.name == name
+    )
 
 
 def factory_verdict(src: str, labelled: dict[int, set[str]]) -> Optional[bool]:
@@ -175,12 +195,15 @@ def handler_verdicts(src: str, labelled: dict[int, set[str]]) -> list[Optional[b
     fn = _fn_node(src, "f")
     module = _lines.ModuleCode(src)
     try_node = next(n for n in fn.body if isinstance(n, ast.Try))
-    return [_lines.judge(module.handler_anchors(fn, h), labelled)[0]
-            for h in try_node.handlers]
+    return [
+        _lines.judge(module.handler_anchors(fn, h), labelled)[0]
+        for h in try_node.handlers
+    ]
 
 
-def check_factory(form: str, frags: list[int], mode: str,
-                  verdict: Callable = factory_verdict) -> Optional[bool]:
+def check_factory(
+    form: str, frags: list[int], mode: str, verdict: Callable = factory_verdict
+) -> Optional[bool]:
     src = factory_source(form, frags)
     if mode == "called":
         at_import, in_test = (lambda e: None), (lambda e: _quiet(e["create_app"]))
@@ -199,8 +222,13 @@ def check_factory(form: str, frags: list[int], mode: str,
     return got
 
 
-def check_handler(form: str, sibling: str, frags: list[int], mode: str,
-                  verdicts: Callable = handler_verdicts) -> list[Optional[bool]]:
+def check_handler(
+    form: str,
+    sibling: str,
+    frags: list[int],
+    mode: str,
+    verdicts: Callable = handler_verdicts,
+) -> list[Optional[bool]]:
     src = handler_source(form, sibling, frags)
     kind = {"hit": KeyError, "sibling": TypeError, "miss": ValueError}.get(mode)
     if kind is not None:
@@ -215,7 +243,7 @@ def check_handler(form: str, sibling: str, frags: list[int], mode: str,
         entered.append(mode == "sibling")
     got = verdicts(src, labelled)
     assert len(got) == len(entered)
-    for one, truth in zip(got, entered):
+    for one, truth in zip(got, entered, strict=True):
         if truth:
             assert one is not False, f"handler ran but read as not run:\n{src}"
         else:
@@ -229,20 +257,26 @@ def check_handler(form: str, sibling: str, frags: list[int], mode: str,
 
 
 _frags = st.lists(st.integers(0, len(FRAGMENTS) - 1), min_size=1, max_size=4)
-_settings = settings(max_examples=400, derandomize=True, deadline=None,
-                     database=None)
+_settings = settings(max_examples=400, derandomize=True, deadline=None, database=None)
 
 
 @_settings
-@given(form=st.sampled_from(FACTORY_FORMS), frags=_frags,
-       mode=st.sampled_from(FACTORY_MODES))
+@given(
+    form=st.sampled_from(FACTORY_FORMS),
+    frags=_frags,
+    mode=st.sampled_from(FACTORY_MODES),
+)
 def test_factory_verdict_never_contradicts_the_tracer(form, frags, mode):
     check_factory(form, frags, mode)
 
 
 @_settings
-@given(form=st.sampled_from(HANDLER_FORMS), sibling=st.sampled_from(SIBLINGS),
-       frags=_frags, mode=st.sampled_from(HANDLER_MODES))
+@given(
+    form=st.sampled_from(HANDLER_FORMS),
+    sibling=st.sampled_from(SIBLINGS),
+    frags=_frags,
+    mode=st.sampled_from(HANDLER_MODES),
+)
 def test_handler_verdict_never_contradicts_the_tracer(form, sibling, frags, mode):
     check_handler(form, sibling, frags, mode)
 
@@ -322,7 +356,11 @@ def test_body_without_a_line_of_its_own_is_unknown():
 
 
 def test_lambda_default_of_a_nested_helper_does_not_credit_the_enclosing_code():
-    helper = [FRAGMENTS.index("def helper(cb=lambda: 1):\n    return cb\nout.append(helper())")]
+    helper = [
+        FRAGMENTS.index(
+            "def helper(cb=lambda: 1):\n    return cb\nout.append(helper())"
+        )
+    ]
     assert check_factory("block", helper, "deferred") is not True
     assert check_handler("block", "none", helper, "deferred") != [True]
 
@@ -334,16 +372,16 @@ def test_first_line_that_raises_is_not_read_as_not_run():
 
 def test_anchor_lines_leave_out_every_shared_line():
     src = (
-        "def create_app(xs):\n"          # 1
-        "    a = 1\n"                    # 2  only the factory can emit it
-        "    g = (x for x in xs)\n"      # 3  shared with the generator
-        "    h = lambda: a\n"            # 4  shared with the lambda
-        "    def inner():\n"             # 5  shared: inner's own first line
-        "        return a\n"             # 6  inner's
-        "    def one(): return a\n"      # 7  shared
-        "    if a:\n"                    # 8
-        "        a = 2\n"                # 9
-        "    return inner\n"             # 10
+        "def create_app(xs):\n"  # 1
+        "    a = 1\n"  # 2  only the factory can emit it
+        "    g = (x for x in xs)\n"  # 3  shared with the generator
+        "    h = lambda: a\n"  # 4  shared with the lambda
+        "    def inner():\n"  # 5  shared: inner's own first line
+        "        return a\n"  # 6  inner's
+        "    def one(): return a\n"  # 7  shared
+        "    if a:\n"  # 8
+        "        a = 2\n"  # 9
+        "    return inner\n"  # 10
     )
     anchors = _lines.ModuleCode(src).function_anchors(_fn_node(src, "create_app"))
     assert anchors.lines == {2, 8, 9, 10}

@@ -1,4 +1,9 @@
-"""Which lines prove a piece of code ran (Phase I).
+"""
+title: Line anchors
+summary: Decides which line numbers prove that one piece of code ran, from the compiled code objects, so a line shared by two code objects is never credited to the wrong one.
+layer: n/a
+
+Which lines prove a piece of code ran (Phase I).
 
 Coverage data says "this line ran under this test". It does not say *which
 code* ran it: ``def helper(cb=lambda: 1):`` is one line that the enclosing
@@ -57,8 +62,9 @@ class Anchors:
 NO_ANCHORS = Anchors()
 
 
-def judge(anchors: Anchors,
-          labelled: dict[int, set[str]]) -> tuple[Optional[bool], list[str]]:
+def judge(
+    anchors: Anchors, labelled: dict[int, set[str]]
+) -> tuple[Optional[bool], list[str]]:
     """``(verdict, tests)`` for one piece of code against ``{line: {test
     labels}}`` of its module."""
     tests: set[str] = set()
@@ -110,18 +116,19 @@ class ModuleCode:
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                top = compile(source, "<pyverdex-lines>", "exec",
-                              dont_inherit=True)
-        except (SyntaxError, ValueError, RecursionError, MemoryError):
+                top = compile(source, "<pyverdex-lines>", "exec", dont_inherit=True)
+        except (SyntaxError, ValueError, RecursionError, MemoryError):  # noqa: DROP001 -- no line tables means no anchors, so every verdict reads unknown, which the report shows as unknown
             return  # no tables -> no anchors -> every verdict is unknown
         for code in _code_objects(top):
-            self._by_start.setdefault(
-                (code.co_name, code.co_firstlineno), []).append(code)
+            self._by_start.setdefault((code.co_name, code.co_firstlineno), []).append(
+                code
+            )
             for line in _emitted(code):
                 self._emitters[line] = self._emitters.get(line, 0) + 1
 
-    def _code_for(self, fn: ast.FunctionDef | ast.AsyncFunctionDef
-                  ) -> Optional[CodeType]:
+    def _code_for(
+        self, fn: ast.FunctionDef | ast.AsyncFunctionDef
+    ) -> Optional[CodeType]:
         # a decorated function's code starts at its first decorator
         start = min([fn.lineno] + [d.lineno for d in fn.decorator_list])
         found = self._by_start.get((fn.name, start), [])
@@ -130,8 +137,7 @@ class ModuleCode:
     def _only_here(self, code: CodeType) -> set[int]:
         return {line for line in _emitted(code) if self._emitters.get(line) == 1}
 
-    def function_anchors(self, fn: ast.FunctionDef | ast.AsyncFunctionDef
-                         ) -> Anchors:
+    def function_anchors(self, fn: ast.FunctionDef | ast.AsyncFunctionDef) -> Anchors:
         """Anchors proving the function's own body ran."""
         code = self._code_for(fn)
         if code is None:
@@ -140,8 +146,9 @@ class ModuleCode:
         entry = _entry_line(code)
         return Anchors(frozenset(lines), entry if entry in lines else None)
 
-    def handler_anchors(self, fn: ast.FunctionDef | ast.AsyncFunctionDef,
-                        handler: ast.ExceptHandler) -> Anchors:
+    def handler_anchors(
+        self, fn: ast.FunctionDef | ast.AsyncFunctionDef, handler: ast.ExceptHandler
+    ) -> Anchors:
         """Anchors proving this except-handler's *body* ran. Header lines are
         left out (the type test runs them without entering the body), however
         many lines the header spans."""
@@ -149,14 +156,17 @@ class ModuleCode:
         if code is None or not handler.body:
             return NO_ANCHORS
         start = handler.body[0].lineno
-        end = max(int(getattr(s, "end_lineno", None) or s.lineno)
-                  for s in handler.body)
+        end = max(int(getattr(s, "end_lineno", None) or s.lineno) for s in handler.body)
         header_end = handler.lineno
         if handler.type is not None:
-            header_end = int(getattr(handler.type, "end_lineno", None)
-                             or handler.lineno)
-        lines = {line for line in self._only_here(code)
-                 if start <= line <= end and not handler.lineno <= line <= header_end}
+            header_end = int(
+                getattr(handler.type, "end_lineno", None) or handler.lineno
+            )
+        lines = {
+            line
+            for line in self._only_here(code)
+            if start <= line <= end and not handler.lineno <= line <= header_end
+        }
         # the first instruction, in bytecode order, that belongs to the body
         entry: Optional[int] = None
         for _, line in _instruction_lines(code):

@@ -175,7 +175,8 @@ def build_audit_graph(config: Config) -> EngineGraph:
         out["boot_report"] = None
         if config.audit.failure_paths and source.exists():
             fp = _failpaths.failure_path_report(
-                root, source, (out.get("boundary_report") or {}).get("boundaries"))
+                root, source, (out.get("boundary_report") or {}).get("boundaries")
+            )
             # only when something was mapped -> report + dimension (like boot)
             if fp["total"] or fp["unprotected_total"]:
                 out["failure_path_report"] = fp
@@ -183,11 +184,13 @@ def build_audit_graph(config: Config) -> EngineGraph:
                     out["log"].append(
                         f"audit/snapshot: failure paths {fp['covered']}/{fp['total']} "
                         f"handled boundaries exercised; {fp['unprotected_total']} "
-                        "boundaries have no error handling")
+                        "boundaries have no error handling"
+                    )
                 else:
                     out["log"].append(
                         f"audit/snapshot: {fp['total']} handled boundaries mapped "
-                        "(no per-test coverage data for failure paths)")
+                        "(no per-test coverage data for failure paths)"
+                    )
 
         # boot smoke: is the composition root constructed by any test?
         if config.audit.boot_smoke and source.exists():
@@ -197,11 +200,13 @@ def build_audit_graph(config: Config) -> EngineGraph:
                 if br["have_coverage"]:
                     out["log"].append(
                         f"audit/snapshot: boot — {br['executed']}/{br['total']} "
-                        "app factories executed by tests")
+                        "app factories executed by tests"
+                    )
                 else:
                     out["log"].append(
                         f"audit/snapshot: {br['total']} app factories mapped "
-                        "(no per-test coverage data)")
+                        "(no per-test coverage data)"
+                    )
 
         if test.exists():
             aq = adapters.run_assertion_quality(
@@ -229,7 +234,13 @@ def build_audit_graph(config: Config) -> EngineGraph:
         # every file a scan could not read, named once per stage: a report over
         # part of a project says which part it left out
         skipped: _skips.Skipped = []
-        for key in ("edge_coverage", "test_attribution", "realness_report"):
+        for key in (
+            "edge_coverage",
+            "test_attribution",
+            "realness_report",
+            "failure_path_report",
+            "boot_report",
+        ):
             _skips.merge(skipped, (out.get(key) or {}).get("skipped_files"))
         out["skipped_inputs"] = skipped
         for item in skipped:
