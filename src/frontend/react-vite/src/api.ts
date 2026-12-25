@@ -37,6 +37,11 @@ export interface Report {
   total_functions: number;
   functions_with_line_gaps: number;
   boundary_gaps: number;
+  // files the audit could not read; the numbers leave them out. Optional so a
+  // report written before the field existed still loads.
+  skipped_inputs?: { path: string; stage: string; reason: string }[];
+  // variables the run added to its child processes' allowlisted environment
+  env_passthrough?: string[];
   // whole-codebase coverage (the honest headline); overall_line_coverage_pct is
   // the legacy average over gap functions only, kept as a labelled secondary stat.
   whole_line_coverage_pct: number | null;

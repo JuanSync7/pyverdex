@@ -449,6 +449,8 @@ button.primary { background: var(--accent); color: var(--on-accent); border-colo
 .filelists { display: flex; gap: 2rem; margin-top: 0.5rem; }
 .filelists ul { margin: 0.3rem 0; padding-left: 1.1rem; color: var(--muted); font-family: var(--mono); font-size: 0.8rem; }
 .filelists h4 { margin: 0; }
+.skipped-inputs { border: 1px solid var(--fail, #cf222e); border-radius: 6px; padding: 0.8rem 1rem; margin-bottom: 1rem; font-size: 0.9rem; }
+.skipped-inputs ul { margin: 0.5rem 0 0; padding-left: 1.2rem; font-family: var(--mono); font-size: 0.8rem; }
 .verdict-row { display: flex; gap: 1.2rem; align-items: center; flex-wrap: wrap; margin-bottom: 1rem; color: var(--muted); font-family: var(--mono); font-size: 0.85rem; }
 .verdict { color: var(--on-accent); font-weight: 500; padding: 0.3rem 0.9rem; border-radius: var(--r-pill); letter-spacing: 0.05em; }
 .dims { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0.8rem; margin-bottom: 1rem; }

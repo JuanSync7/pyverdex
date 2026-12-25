@@ -108,6 +108,7 @@ export function renderStepsMarkdown(variant: StepsDocVariant = "doc"): string {
   ].join("\n");
 
   return `---
+schema: keel-doc/1
 title: The seven steps${isCopy ? " (the copy the web app offers for download)" : ""}
 kind: doc
 form: explanation

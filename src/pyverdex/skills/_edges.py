@@ -29,6 +29,8 @@ import ast
 from pathlib import Path
 from typing import Any, Optional
 
+from ._skips import Skipped, note
+
 # Cap the "what to test next" worklist embedded in state/report so a large
 # codebase can't bloat the JSON; the full total is always reported alongside.
 _UNCOVERED_CAP = 50
@@ -137,7 +139,9 @@ class _CallVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
 
-def build_function_edges(source_root: Path) -> list[dict[str, Any]]:
+def build_function_edges(
+    source_root: Path, *, skipped: Optional[Skipped] = None
+) -> list[dict[str, Any]]:
     """Static function->function call edges to internal top-level functions.
 
     Two passes: gather every module's top-level function set (the resolvable
@@ -151,7 +155,8 @@ def build_function_edges(source_root: Path) -> list[dict[str, Any]]:
     for py in sorted(source_root.rglob("*.py")):
         try:
             tree = ast.parse(py.read_text(encoding="utf-8"), filename=str(py))
-        except (SyntaxError, OSError, ValueError):
+        except (SyntaxError, OSError, ValueError) as exc:
+            note(skipped, py, "edge map", exc)
             continue
         mod = _module_name(py, source_root)
         parsed[mod] = (
@@ -252,10 +257,12 @@ def _executed_lines_by_module(
 def edge_coverage(project_root: Path, source_root: Path) -> dict[str, Any]:
     """Function-edge coverage for a project. JSON-serializable; degrades to
     ``exercised=None, pct=None`` (just the mapped total) with no coverage data."""
-    edges = build_function_edges(Path(source_root))
+    skipped: Skipped = []
+    edges = build_function_edges(Path(source_root), skipped=skipped)
     executed = _executed_lines_by_module(Path(project_root), Path(source_root))
     if executed is None:
         return {
+            "skipped_files": skipped,
             "total": len(edges),
             "exercised": None,
             "pct": None,
@@ -263,7 +270,7 @@ def edge_coverage(project_root: Path, source_root: Path) -> dict[str, Any]:
             "uncovered": edges[:_UNCOVERED_CAP],
             "have_coverage": False,
         }
-    return compute_edge_coverage(edges, executed)
+    return {**compute_edge_coverage(edges, executed), "skipped_files": skipped}
 
 
 __all__ = ["build_function_edges", "compute_edge_coverage", "edge_coverage"]

@@ -36,7 +36,7 @@ from ..models import AuditGapReport, CoverageGapRecord, CoverageState, ModuleCov
 from ..procenv import declare_passthrough
 from ..state import EngineGraph, EngineState
 from ..tools import adapters
-from . import _contexts, _edges, _realness
+from . import _contexts, _edges, _realness, _skips
 
 
 def build_audit_graph(config: Config) -> EngineGraph:
@@ -190,6 +190,18 @@ def build_audit_graph(config: Config) -> EngineGraph:
             lc = adapters.run_log_contract(source)
             if lc.ok and lc.data is not None:
                 out["log_contract_report"] = lc.data
+
+        # every file a scan could not read, named once per stage: a report over
+        # part of a project says which part it left out
+        skipped: _skips.Skipped = []
+        for key in ("edge_coverage", "test_attribution", "realness_report"):
+            _skips.merge(skipped, (out.get(key) or {}).get("skipped_files"))
+        out["skipped_inputs"] = skipped
+        for item in skipped:
+            out["log"].append(
+                f"audit/snapshot: skipped {item['path']} "
+                f"({item['stage']}: {item['reason']})"
+            )
         return out
 
     def score(state: EngineState) -> dict[str, Any]:

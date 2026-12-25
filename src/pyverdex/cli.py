@@ -94,6 +94,14 @@ def _print_summary(state: dict[str, Any]) -> None:
         s = d["status"]
         table.add_row(d["name"], f"[{colour.get(s, 'white')}]{s}[/]", d["headline"])
     console.print(table)
+    skipped = uc.get("skipped_inputs") or []
+    if skipped:
+        console.print(
+            f"[yellow]{len(skipped)} file(s) could not be read and are left out "
+            "of the measurements:[/yellow]"
+        )
+        for item in skipped:
+            console.print(f"  [yellow]![/yellow] {item['path']} ({item['stage']})")
     console.print(
         f"Overall: [bold]{uc.get('overall_status')}[/bold]  "
         f"· report: {state.get('report_path')}"

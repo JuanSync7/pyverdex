@@ -3,6 +3,7 @@ import {
   api, Dimension, edgeLabel, fetchSession, FunctionCoverage, getApiBase, ProjectInfo,
   Report, sampleReportUrl, setApiBase, STATIC_DEMO, systemLabel,
 } from "./api";
+import { SkippedInputs } from "./SkippedInputs";
 import { Terminal } from "./Terminal";
 
 const STATUS_COLOR: Record<string, string> = {
@@ -212,6 +213,7 @@ export function App() {
 
       {report && (
         <>
+          <SkippedInputs items={report.skipped_inputs ?? []} />
           <section className="verdict-row">
             <span className="verdict" style={{ background: STATUS_COLOR[report.overall_status] ?? "#6e7781" }}>
               {report.overall_status.toUpperCase()}

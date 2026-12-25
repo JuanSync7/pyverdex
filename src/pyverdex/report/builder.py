@@ -26,6 +26,7 @@ from ..models import (
     DimensionStatus,
     EdgeRecord,
     FunctionCoverage,
+    SkippedInput,
     TestLevel,
     TestQualityRecord,
     UnifiedCoverageReport,
@@ -623,6 +624,7 @@ def build_unified_report(state: EngineState, config: Config) -> UnifiedCoverageR
         test_root=state["test_root"],
         generated_at=datetime.now(tz=timezone.utc),
         env_passthrough=list(config.child_env_passthrough),
+        skipped_inputs=[SkippedInput(**s) for s in state.get("skipped_inputs") or []],
         functions=sorted(
             funcs.values(), key=lambda f: (f.line_coverage_pct or 101, f.module)
         ),

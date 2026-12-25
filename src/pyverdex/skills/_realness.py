@@ -49,6 +49,8 @@ import ast
 from pathlib import Path
 from typing import Any, Iterator, Optional
 
+from ._skips import Skipped, note
+
 TIER_RANK = {"mock": 0, "fake": 1, "in_process": 2, "real": 3}
 
 # Dependency-replacing libraries, keyed by their import roots. Anything not
@@ -215,13 +217,16 @@ class _Classifier:
         # dependency-replacing signals contributed by autouse fixtures — a
         # suite-level caveat, not per-test tier evidence (see classify_file)
         self.autouse_replacements: set[str] = set()
+        # files this classifier could not read, each named once
+        self.skipped: Skipped = []
 
     def _module(self, path: Path) -> Optional[_Module]:
         if path not in self._modules:
             try:
                 tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
                 self._modules[path] = _Module(path, tree)
-            except (SyntaxError, OSError, ValueError):
+            except (SyntaxError, OSError, ValueError) as exc:
+                note(self.skipped, path, "test realness", exc)
                 self._modules[path] = None
         return self._modules[path]
 
@@ -339,6 +344,7 @@ def classify_tests(test_root: Path, project_root: Path) -> dict[str, Any]:
         # ambient replacement the suite applies to EVERY test (autouse) —
         # surfaced so "real" grades are read with this caveat in mind
         "autouse_replacements": sorted(clf.autouse_replacements),
+        "skipped_files": clf.skipped,
     }
 
 

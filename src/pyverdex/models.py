@@ -300,6 +300,14 @@ class DimensionRollup(BaseModel):
     detail: dict[str, Any] = Field(default_factory=dict)
 
 
+class SkippedInput(BaseModel):
+    """A file a scan could not read: the measurements leave it out."""
+
+    path: str
+    stage: str
+    reason: str
+
+
 class UnifiedCoverageReport(BaseModel):
     """The merged, multi-dimensional coverage view — the tool's headline output."""
 
@@ -311,6 +319,8 @@ class UnifiedCoverageReport(BaseModel):
     # variables the run added to the allowlisted environment of its child
     # processes (config child_env_passthrough); names only, never values
     env_passthrough: list[str] = Field(default_factory=list)
+    # files the audit could not read; empty means every file was read
+    skipped_inputs: list[SkippedInput] = Field(default_factory=list)
 
     functions: list[FunctionCoverage] = Field(default_factory=list)
     edges: list[EdgeRecord] = Field(default_factory=list)
@@ -374,6 +384,7 @@ class UnifiedCoverageReport(BaseModel):
 
 
 __all__ = [
+    "SkippedInput",
     "BoundaryTier",
     "BoundaryCategory",
     "LifecyclePattern",

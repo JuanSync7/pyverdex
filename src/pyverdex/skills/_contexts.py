@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ._edges import _module_name
+from ._skips import Skipped, note
 
 
 def read_test_contexts(
@@ -87,7 +88,9 @@ def read_test_contexts(
     return result or None
 
 
-def function_spans(source_root: Path) -> dict[tuple[str, str], list[tuple[int, int]]]:
+def function_spans(
+    source_root: Path, *, skipped: Optional[Skipped] = None
+) -> dict[tuple[str, str], list[tuple[int, int]]]:
     """``{(module, function_name): [(line_start, line_end), ...]}`` for every
     function *and method* in the source tree.
 
@@ -101,7 +104,8 @@ def function_spans(source_root: Path) -> dict[tuple[str, str], list[tuple[int, i
     for py in sorted(root.rglob("*.py")):
         try:
             tree = ast.parse(py.read_text(encoding="utf-8"), filename=str(py))
-        except (SyntaxError, OSError, ValueError):
+        except (SyntaxError, OSError, ValueError) as exc:
+            note(skipped, py, "test attribution", exc)
             continue
         mod = _module_name(py, root)
         for node in ast.walk(tree):
@@ -151,14 +155,20 @@ def test_attribution(
     for by_line in contexts.values():
         for ctxs in by_line.values():
             all_tests.update(ctxs)
+    skipped: Skipped = []
     attrib = boundary_test_attribution(
-        boundaries or [], contexts, function_spans(Path(source_root))
+        boundaries or [], contexts, function_spans(Path(source_root), skipped=skipped)
     )
     records = [
         {"module": m, "function_name": f, "covering_tests": tests}
         for (m, f), tests in sorted(attrib.items())
     ]
-    return {"have_contexts": True, "boundaries": records, "tests_seen": len(all_tests)}
+    return {
+        "have_contexts": True,
+        "boundaries": records,
+        "tests_seen": len(all_tests),
+        "skipped_files": skipped,
+    }
 
 
 __all__ = [
