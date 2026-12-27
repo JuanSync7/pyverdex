@@ -1873,7 +1873,7 @@ requires-dist = [
     { name = "anthropic", specifier = ">=0.111.0" },
     { name = "bandit", specifier = ">=1.9.4" },
     { name = "copier", marker = "extra == 'template'", specifier = ">=9.3" },
-    { name = "coverage", specifier = ">=7.14.2" },
+    { name = "coverage", specifier = ">=7.14.2,<7.18" },
     { name = "detect-secrets", specifier = ">=1.5.0" },
     { name = "fastapi", specifier = ">=0.138.0" },
     { name = "fastapi", marker = "extra == 'transport'", specifier = ">=0.115" },
