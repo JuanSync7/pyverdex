@@ -532,7 +532,7 @@
     "dotenv_files": [".env", ".env.*"],
     "json_files": ["*.json"],
     "scanner": {
-      "exclusions": {},
+      "exclusions": {"config/shipped-targets.json": {"generic-api-key": "the file records a content hash for each make target, and the scanner reads the hash beside the target name secret-scan as a key; it is a hash of the Makefile recipe, written by scripts/jobs/record_shipped_targets.py, not a credential"}},
       "download_max_bytes": 104857600,
       "download_timeout_seconds": 60,
       "history_log_opts": ["--all"],
