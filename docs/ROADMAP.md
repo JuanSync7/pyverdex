@@ -9,7 +9,7 @@ owner: Juan.Kok
 summary: The ordered slices, open owner questions and found gaps for turning pyverdex into playbooks plus a deterministic measure-judge-loop layer (ADR 0009).
 id: roadmap
 created: 2026-11-24
-updated: 2026-12-25
+updated: 2026-12-27
 visibility: public
 canonical: true
 ---
@@ -107,29 +107,26 @@ to S4 land (ADR P4).
 ## In progress
 
 - **Keel adoption (Q9), on its branch, not merged.** The template is applied
-  at its current head and the tree follows it: structure check, lint, format,
-  types, traceability, evals and the project's own tests pass. Not done,
-  because `make verify` has not run green end to end. Its first step needs
-  the pinned secret scanner installed (`make secrets-install`, a download the
-  owner starts). The template's own test suite, run in parts on this branch,
-  still fails in four places. Three are faults in the template that its
-  maintainer session reproduced and has not yet released a fix for; the
-  fourth is partly this project's own and is an open decision for the owner
-  (the one read in `src/pyverdex/procenv.py` stays a finding even once the
-  template's copy is fixed, and the template's exception list has no room
-  for it). They are: the
-  manifest-refusal cases for `config/project.json` (they count this project's
-  process starts as extra errors), the gRPC case of the environment check (it
-  reads this project's dependencies) and the `make unit` effect proof that
-  runs it, and the settings-reference check for environment reads (it does
-  not use the baseline). `config/gate-baseline.json` records what the gates
-  still find and turns each into a failure on the date
-  `config/project.json` `expiring_tier.expires` holds: the environment and
-  pattern findings in the helper copy the template itself generates under
-  `src/pyverdex/childenv/`, the one read of operator-declared variables in
-  `src/pyverdex/procenv.py`, and the design records written before the
-  template asked for an "Alternatives considered" section (the alternatives
-  were not recorded then, and are not invented now).
+  at its current head and the tree follows it. Every step of `make verify`
+  passes except one test in `make test`:
+  `test_settings_rows_list_every_environment_variable`. It reports the
+  environment reads inside the helper copy the template itself generates under
+  `src/pyverdex/childenv/`. That copy is held byte-identical to files the
+  template already excuses, but excusing the two copied files needs two more
+  entries than the gate's limit allows, and this test does not use the
+  baseline. It is a fault in the template, reported to its maintainer; this
+  project cannot make it pass without editing a test the template owns.
+  `config/gate-baseline.json` records what the gates still find and turns
+  each into a failure on the date `config/project.json`
+  `expiring_tier.expires` holds: the environment and pattern findings in that
+  helper copy, and the design records written before the template asked for an
+  "Alternatives considered" section (the alternatives were not recorded then,
+  and are not invented now).
+- **Coverage is held below 7.18.** From that release coverage opens its data
+  file by a `file:` name, which the template's test isolation guard refuses
+  for every test that reads coverage data. The engine has not been run against
+  7.18 or later. Lifting the limit needs the guard to accept such a name, or
+  those tests to run from a scratch working folder.
 - **The sync script (R17).** It is a Python script now
   (`scripts/sync_vendor.py`), because the template's shell gates need tools
   this project has no other use for. Retiring it is still S0b.
