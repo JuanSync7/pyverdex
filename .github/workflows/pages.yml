@@ -1,0 +1,67 @@
+name: Deploy web UI to GitHub Pages
+
+# Builds the pyverdex dashboard as a static, backend-optional showcase and
+# publishes it to GitHub Pages. The live engine + web terminal need the FastAPI
+# backend; the Pages build renders a bundled sample report and lets a visitor
+# point at their own `pyverdex serve` URL.
+#
+# NOTE: VITE_BASE must match the repo name for a project site
+# (https://<user>.github.io/<repo>/). Update it if the repo is renamed.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/frontend/react-vite/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: src/frontend/react-vite
+    steps:
+      - uses: actions/checkout@v7
+      # The Node major comes from config/project.json `toolchain`, as in ci.yml.
+      - id: toolchain
+        working-directory: .
+        run: python3 scripts/check_toolchain.py versions >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "${{ steps.toolchain.outputs.node }}"
+          cache: npm
+          cache-dependency-path: src/frontend/react-vite/package-lock.json
+      - run: npm ci
+      - run: npm run build
+        env:
+          VITE_BASE: /pyverdex/
+          VITE_OUT: dist
+          VITE_STATIC_DEMO: "1"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: src/frontend/react-vite/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Only this job may publish: the build job reads the repository and no more.
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
