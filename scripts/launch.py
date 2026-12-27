@@ -3,7 +3,34 @@
 title: launch — decide where a long script runs, and say why in one line
 kind: script
 layer: n/a
-summary: The one place that decides where a long script runs, and the one that runs it, called as `launch.py [--root DIR] [--dry-run] -- <command>...`. It works out three facts from what is true now and fails closed toward the least shared harm. The host kind is `own` only when this host's lower-cased name matches an fnmatch pattern in the git-ignored file config/project.json `launcher.own_hosts_file` names; an absent, unreadable, malformed, empty or unmatched file means `shared`, and a set `inside_env` variable of the active farm adapter means `in-farm-job`. The script length comes from the launch key, argv with variable assignments and absolute paths removed and a value an option, an assignment or a header names as a secret replaced by `<hidden>`, a number of at most five digits after an option such as `--key` or `--max-tokens` kept: `long-listed` when `launcher.long_scripts` lists it, `long-recorded` when its last recorded run in `launcher.durations_file` took more than `launcher.long_after_seconds`, `short` only when its last run succeeded within that, and `unknown` otherwise, which counts as long. The farm is the `launcher.farm.adapters` entry `launcher.farm.adapter` names, behind the Farm interface: kind `none` (NoFarm) is no farm and is never asked to submit, and kind `argv` (ArgvFarm) submits through a config argv with the config env it renders. A farm job, an own host or a short script runs here; a long or unknown script on a shared host runs here limited (os.nice of `launcher.limited.niceness`, nothing else) when it is `launcher.local_only` or there is no farm, and goes to the farm otherwise. The command starts with `build_child_env` (scripts/child_env.py), given the model adapter `launcher.credentials` names for the launch key and, for a farm submission only, the adapter's rendered env; a launch whose environment would hold a credential name that key's `launcher.credentials` entry does not list is refused before anything runs. After a farm submission the status passes through, the command re-runs here limited when the farm did not allocate and the host is spare (max(load1, load5) per cpu at most `launcher.spare.max_load_per_cpu`; an unknown load is not spare), stops with ExitCode.NO_CAPACITY and runs nothing when it is not, and ends with exit 2 when the farm refused. Every decision is one stderr line naming the decision and its three reasons, never a host name or an absolute path; a fallback adds a second. An absent manifest is exit 2. A present refused manifest is exit 2 for a conflict hunk and CONFIG (14) otherwise; a config block that load_launcher_config rejects is CONFIG. Either farm status equal to an ExitCode member is a CONFIG refusal naming its key, value and member. It refuses with exit 2 a state path reached through a symlink (scripts/git_tree.py `through_symlink`), a state path git would list, and a git that ran and failed. `--dry-run` prints the decision and runs and writes nothing. A refusal it builds from configured text, a value, a list member, a key name or a state path, and a credential variable's name, shows it through scripts/config_loader.py `refusal_value` with the manifest's own child_env.credential_value_patterns, so a credential reads as its length, text holding an `@` is hidden, and a harmless member beside it still shows. A run writes the durations file whole as canonical JSON, with one entry per launch key and atomic replacement, and drops an entry whose key shows such a secret. Before startup it writes an incomplete entry with a unique launch_id and no duration, unless the previous measured duration is over launcher.long_after_seconds. After a run it records the outcome, whole seconds, status and location. Ctrl-C records interrupted; a negative child returncode, timeout status 124 and shell signal statuses 128 or above use run_outcome. These partial runs restore the previous entry only when its measured duration is over launcher.long_after_seconds and longer than the partial run, and only while this launch owns the placeholder. A killed launcher leaves the prior duration over the threshold or an incomplete entry with no duration. A refused submission or an unstartable command also restores the previous entry. A farm that did not start the command on a host with no spare compute records no-capacity, preserving an earlier measured duration over launcher.long_after_seconds so long_scripts.py still sees it. Stdlib-only and 3.6-safe, because its shebang runs it under the host python3. It is defence in depth for shared compute, not a scheduler: it neither queues, retries nor caps CPU or memory (docs/adr/keel/K-0020-shared-compute-launcher.md). load_launcher_config checks the load threshold range before math.isfinite, so an integer too large for float conversion is a named CONFIG refusal.
+summary: Decides where a long script runs (here, here at low priority, or on the compute farm), says why in one line, and runs it. Use it on a machine other people share. `--dry-run` only prints the decision.
+effect: writes
+rerun: fixed-point
+rerun_proof: template-test:tests/integration/test_idempotence_keel.py
+
+`launch.py [--root DIR] [--dry-run] -- <command>...`. Three facts decide: whether
+the host is yours, whether the script is long, and whether there is a farm. Each
+fails towards the least shared harm: a host the git-ignored
+`launcher.own_hosts_file` does not name is shared, and a script with no recorded
+successful short run counts as long. The settings are config/project.json
+`launcher`.
+
+After a farm submission that got no allocation, the command runs here only when the
+host is spare; otherwise nothing runs and the exit is NO_CAPACITY. A refused farm
+submission, an absent manifest, a conflict hunk, and a state path that is a symlink
+or that git would list exit 2. A `launcher` block it cannot use is CONFIG. A child
+whose environment would hold a credential the script's `launcher.credentials` entry
+does not list is refused before anything runs.
+
+Each run records its duration under a file lock, so two
+launches cannot lose each other's record. A partial run never replaces a longer
+measured one. The decision line names no host and no absolute path, and hides values
+that read as secrets.
+
+It neither queues, retries nor caps CPU or memory
+(docs/adr/keel/K-0020-shared-compute-launcher.md). Stdlib-only and 3.6-safe, because
+its shebang runs it under the host's python3.
+
 Each duration update holds an exclusive flock across the read and atomic
 replacement, using a persistent lock in `.launch/` named by the resolved record
 path digest. The lock gets the state-path ignore and symlink checks, requires no
@@ -14,9 +41,6 @@ Placeholder preservation reads and decides under that same lock. Restoration
 replaces only its own placeholder, preserving a newer concurrent record.
 _LOCK_WAIT_S and _LOCK_POLL_S are module timing constants, not config keys.
 A dry run takes no lock and creates nothing.
-effect: writes
-rerun: fixed-point
-rerun_proof: test:tests/integration/test_idempotence.py
 """
 
 # NB: stdlib only, no `from __future__ import annotations`, no f-strings, no

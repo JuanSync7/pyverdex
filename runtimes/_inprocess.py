@@ -2,7 +2,11 @@
 title: In-process runtime
 layer: backend
 public_api: no
-summary: The default zero-dependency Plan executor; reference semantics for the dry-run guard, durability, HIL, fan-out, and streaming. A run that takes more steps than its cap is a RuntimeError naming the plan and the cap; the cap is the constructor's `max_steps`, or config/project.json `runtimes.max_steps` read through scripts/config_loader.py when none is given, and a cap that is not an integer >= 1 is refused, a configured one as config_loader.WrongValue naming the key. A resume is checked against the run's `identity` before any step (runtimes/_identity.py check_resume): another request, a snapshot with no identity or a resume with none is a ResumeRefused with the snapshot kept.
+summary: The default engine that runs an agent's plan, with no dependency. The other engines are held to its behaviour for dry runs, resume after a crash, human approval, fan-out and streaming.
+
+A run over its step cap (`max_steps`, else config/project.json `runtimes.max_steps`)
+is a RuntimeError naming the plan. A resume for another request, or one with no
+recorded identity, is a ResumeRefused before any step, and the snapshot is kept.
 """
 
 from __future__ import annotations

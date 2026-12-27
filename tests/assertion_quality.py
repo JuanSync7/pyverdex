@@ -1,6 +1,16 @@
 """
 title: Assertion quality — a test function shows it can fail
-summary: Judges test functions without executing them: reports missing assertions, any recognised tautology in a test or reachable helper, and handlers in the test that drop errors. Folds bounded literal arithmetic, comparisons, an operand compared with itself, identity membership, stable boolean complements, walrus values and unshadowed builtin quantifiers through the AST, respecting lexical and comprehension scopes. Counts raises/warns expectations only as entered with items or callable checks, and follows every helper within the configured roots and depth, deduplicating cycle findings. Credits generator helpers when themselves iterated with the matching sync or async protocol by a test, configured consumer or known builtin consuming method, or entered as a with item; consuming their enclosing container or passing them to an unresolved consumer supplies no generator credit, coroutine helpers when awaited or handed to a call or with item, and deferred generator expressions only when consumed by iteration, unpacking, delegation, configured bare callees in their declared argument position or known builtin consuming methods; resolves TestCase receivers by single lexical bindings, instance parameters and receiver displays. Collects inherited and nested tests and TestCase assertions, and rejects empty roots, zero tests and stale exemptions; comparisons of calls remain real checks.
+summary: Judges, without running it, whether a test function can fail: it reports a test with no assertion, an assertion that is always true, and a handler that drops the error. tests/integration/test_assertion_quality_gate.py runs it over the whole suite.
+
+An assertion in a helper counts for the test that calls it, up to the configured depth
+and roots. `raises` and `warns` count only when entered as a context or given a
+callable. A comparison of two calls is a determinism check, never a tautology.
+
+A generator helper counts only when something iterates it, and a coroutine only when it
+is awaited or handed on. Putting a generator in a container, or passing it to a function
+the judge cannot resolve, earns nothing.
+
+Empty roots, zero tests and a stale exemption all fail.
 """
 
 import ast

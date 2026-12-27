@@ -2,7 +2,13 @@
 title: Eval scorers — the closed registry of deterministic judges
 layer: n/a
 public_api: no
-summary: SCORERS maps each scorer name (exact, contains, regex, json_fields) to a Scorer whose check_params refuses an unknown, missing or ill-typed parameter with ValueError and whose score(response, params) returns (passed, detail) with ScoringRefused on regex execution refusal. Regex compilation uses scripts/config_loader.py compile_pattern so syntax, depth and size faults are parameter ValueError; json_fields refuses non-JSON constants and nesting past that loader's JSON_MAX_DEPTH or the decoder budget as a failed case. It is the only place a scorer name is written in code; the case schema's scorer branches are held equal to it by tests/integration/test_evals_schema.py.
+summary: The scorers an eval case may name (exact, contains, regex, json_fields). Each checks its own parameters and says whether a response passes. This is the only place a scorer's name is written in code.
+
+An unknown or wrong parameter is a ValueError. A pattern that cannot be run on the
+response raises ScoringRefused, recorded as that case's error. json_fields fails a
+response that holds NaN or Infinity, a key twice in one object, or JSON nested past
+the loader's JSON_MAX_DEPTH.
+tests/integration/test_evals_schema.py holds the case schema equal to it.
 """
 
 from __future__ import annotations

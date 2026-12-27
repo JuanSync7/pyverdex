@@ -1,6 +1,17 @@
 """
 title: Live-server harness — the REST app as a real process on a loopback socket, and an MCP server over its real stdio
-summary: Starts the REST transport under uvicorn as its own process group on a loopback port the OS picks, waits on a readiness probe within config/project.json `e2e.server.ready_timeout_s`, drives it over HTTP with the stdlib and no proxy, and kills the whole group in a `finally` - after a startup that never became ready and after a scenario that raised too - and, while the server lives, on a SIGTERM or SIGHUP to the runner before re-raising it, since neither unwinds to that `finally`. On POSIX the child watches a pipe whose only write end stays in the harness process, so runner death before or after watcher startup stops the server even when its launching thread has ended; other children inherit no write end. A stdlib-only launcher preserves python -m uvicorn module search and import state. It walks the routes an app serves in a child (`rest_routes`, and `app_routes` for an app `e2e.apps` declares, read by `load_apps_config`, through the walker of its `kind`, the one function that names a web framework), as the installed FastAPI flattens them, marking the documentation routes FastAPI itself added, for the end-to-end gate. Also runs one JSON-RPC exchange with an MCP server over its stdio within `e2e.list_timeout_s`. Every value comes from the `e2e` block, read by key and refused by its dotted name when missing or mistyped; the port alone comes from the OS. Every child starts through scripts/child_env.py build_child_env. It writes nothing into the tree: the server's log goes to an anonymous temporary file.
+summary: Starts the REST app as a real server process on a free local port, waits until it answers, and always stops it afterwards. End-to-end tests use it to send real HTTP requests; it can also list the app's routes and talk to an MCP server.
+
+Every setting comes from config/project.json `e2e`; only the port comes from the OS. The
+server's log goes to an unnamed temporary file, so nothing is written into the tree.
+
+A `finally` does not run on SIGTERM or SIGHUP, so while the server lives those signals
+stop the group first and are then raised again. If the test runner dies outright, the
+child notices on a pipe whose only write end the runner holds.
+
+A stdlib-only launcher starts uvicorn, so that module search and import state match
+`python -m uvicorn`. Only one function names a web framework: the route walker of an
+app's `kind`.
 """
 
 import ipaddress

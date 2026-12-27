@@ -2,7 +2,11 @@
 title: Unit — model adapter options from config
 kind: tests
 layer: backend
-summary: config/project.json `models.options` maps an adapter to the `base_url` and `model` get_model builds it with, a caller's own argument winning one by one. An adapter get_model does not have, an option the adapter does not take, an option outside the two and a blank value are each a config_loader.WrongValue naming the entry, never ignored. A configured `base_url` meets the same host rule as an argument: one whose host `models.allowed_hosts` does not list is refused before any request and before the credential is read, and a listed one receives it. Every project is a scratch config; the shipped map is empty, so each adapter keeps its own defaults.
+summary: Tests config/project.json `models.options`, which sets the address and model name an adapter is built with. A caller's own argument wins, and an entry that nothing would use is refused by name rather than ignored.
+
+A configured address meets the same rule as an argument: its host must be in
+`models.allowed_hosts`, or it is refused before any request and before the credential is
+read. The shipped map is empty, so each adapter keeps its own defaults.
 """
 
 import json

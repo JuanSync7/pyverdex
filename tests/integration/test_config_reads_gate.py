@@ -2,7 +2,19 @@
 title: Integration — a configured value is read only through the config loader
 kind: tests
 layer: n/a
-summary: The config-read gate walks configured code roots and direct test helpers. It reports direct config-file reads, literal-key environment operations on declared variables, every unjudged environment reference, and shell references to config files. Environment syntax is closed: subscript load/assignment/delete, get/pop/setdefault/getenv with one literal text key and optional positional default, and literal membership. Only os/environ/getenv imported at module top under their own names or an alias bound once qualify; assignments, constants, class attributes and parameters are not followed. Unsupported references, including getattr(os, anything), byte APIs, mutators, dynamic keys and handoffs, are findings at the source reference. config_reads.allowed excuses direct reads by file and reason; config_reads.generic requires {reason, sites} and excuses only an exact count of unjudged sites. Missing, stale, unreasoned and out-of-walk exceptions fail; file and site ceilings bound the inventory. The config-file path heuristic still follows constants, imported path constants and same-module opening helpers, and cannot see dynamic paths, other modules' opening functions or subprocess/importlib reads. The loader itself is excluded. Fixture modules are excluded from the direct-helper walk. Finding tests use the expiring tier in generated projects; every finding is red in the template.
+summary: Fails code that reads a config file or a declared environment variable directly instead of through scripts/config_loader.py. It walks the configured code roots, the shell scripts there and the direct test helpers.
+
+`config_reads.allowed` excuses a file with a reason. `config_reads.generic` excuses an
+exact number of environment reads whose name the gate cannot tell. Both lists have a
+ceiling, and a stale entry fails.
+
+Only a few forms of environment access with a literal name are understood. Every other
+use of `os.environ`, a handoff to a function included, is a finding, because the gate
+cannot tell what it reads.
+
+It cannot see a file path built at run time, a file opened by another module's function,
+or a read through a subprocess or importlib. In a generated project the findings go
+through the expiring tier; in the template every one is red.
 """
 
 import io
@@ -168,9 +180,10 @@ def direct_reads(
         )
     wanted = set(variables)
     findings = {}
+    modules = {}
     for relpath in files:
         tree = st.parse(root, relpath)
-        imported = st.imported_paths(root, tree, search_roots)
+        imported = st.imported_paths(root, tree, search_roots, modules)
         found = [
             (line, "opens %s directly" % path, _FILE_FIX)
             for line, path in st.config_path_reads(tree, paths, imported)

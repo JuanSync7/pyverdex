@@ -1,6 +1,14 @@
 """
 title: Shared pytest fixtures + the test scratch root + the hermetic git environment + the isolation guard + the zero-tests guard + the expiring-tier recorder + the check_structure state guard
-summary: Selects the session scratch root before test imports. tempfile, pytest basetemp and the hermetic git directory use that root unless basetemp is supplied explicitly. Git discovery is fenced below the resolved basetemp parent, including workers and allowlisted children. A session autouse fixture directs each test-running process's child environment to its own fixed scratch directory. The fixture restores the changed environment variables at teardown. The xdist controller keeps the session root in the environment it hands its workers. The isolation guard fails tests that reach outside their tier rules. store_copy supplies private copies of listed stores. The selection guard fails runs in which zero tests ran. The expiring-tier recorder writes requested findings as canonical JSON. The state guard puts back, after every test, the scripts/check_structure.py globals run_checks rebinds, so a test that judges a temporary tree never hands a later test its root or config memo (see tests/gate_state.py for how the names are read).
+summary: Sets up every test session: a private scratch directory, a git environment free of the developer's settings, and guards that fail a test reaching outside its tier or a run in which no test ran. It also holds the shared fixtures.
+
+It picks the scratch root before any test module is imported, because tempfile and
+pytest read it early. Each process gets its own fixed scratch directory for its
+children. The xdist controller hands the session root to its workers.
+
+After every test the state guard puts back the globals that check_structure.run_checks
+rebinds. Without it, a test that judges a temporary tree would hand its root and config
+to the next test (tests/gate_state.py).
 
 Shared pytest fixtures live here.
 

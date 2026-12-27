@@ -1,6 +1,10 @@
 """
 title: Gate state — what scripts/check_structure.py's run_checks leaves behind, saved and put back around each test
-summary: run_checks rebinds module globals (ROOT, the config memo, the error and warning lists and the reported sets) and leaves them pointing at the tree it last judged, so a test that calls it on a temporary tree hands every later test in the process that tree's root and memo. `rebound_names` reads the names from run_checks' own `global` statements, so a global a later change adds is covered without a list to keep in step, and refuses a module with no run_checks, one whose source cannot be read, or one that declares no global. `snapshot` keeps each value, a list, set or dict as a shallow copy so an in-place append is undone too, and `restore` puts them back. tests/conftest.py applies the pair to every test while check_structure is imported; tests/unit/test_gate_state.py holds each case.
+summary: Saves the global state that check_structure.run_checks changes and puts it back after a test. Without this, a test that judges a temporary tree would hand that tree's root and config to every later test.
+
+The names are read from run_checks' own `global` statements, so a global added later is
+covered with no list to keep in step. A module whose names cannot be read is refused.
+Containers are copied one level deep, so an in-place append is undone too.
 """
 
 import ast

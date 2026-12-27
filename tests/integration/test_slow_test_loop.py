@@ -1,8 +1,11 @@
 """
-title: Integration — slow tests stay in the gate and durations come from config
+title: Integration — the Makefile's pytest recipes keep slow tests, take durations from config and leave no cache
 kind: tests
 layer: n/a
-summary: Uses makefile_judge to prove the real Makefile keeps slow tests and durations through verify's test hop. The duration count comes from a positive integer loader key; the slow marker is registered in both pytest twins.
+summary: Checks the pytest recipes in the Makefile: slow tests still run under `make verify`, the number of slowest tests shown comes from config, and no recipe leaves a pytest cache behind except the one that reruns failures.
+
+A recipe that sets PYTHONPATH must quote it. A project's own recipes are judged as
+keel's are.
 """
 
 from __future__ import annotations
@@ -127,3 +130,20 @@ def test_slow_marker_is_registered_in_both_pytest_twins() -> None:
     # Generated projects have no twins; their registered marker still applies.
     if twin.is_file():
         assert '"' + slow + '"' in twin.read_text("utf-8")
+
+
+def _recipe_lines() -> list[str]:
+    text = (_ROOT / "Makefile").read_text("utf-8")
+    return [line for line in text.splitlines() if line.startswith("\t")]
+
+
+def test_every_pytest_recipe_but_the_failure_only_loop_disables_the_cache() -> None:
+    recipes = [line for line in _recipe_lines() if "-m pytest" in line]
+    assert len(recipes) >= 6
+    assert all("-p no:cacheprovider" in line for line in recipes), recipes
+
+
+def test_every_pythonpath_assignment_is_quoted() -> None:
+    assignments = [line for line in _recipe_lines() if "PYTHONPATH=" in line]
+    assert assignments
+    assert all('PYTHONPATH="$(PYTHONPATH)"' in line for line in assignments)

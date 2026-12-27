@@ -2,8 +2,11 @@
 title: Integration — one helper says whether a pid a test started still runs
 kind: tests
 layer: n/a
-summary: tests/process_state.py `alive` is the only test code that builds a /proc/<pid>/stat path, as a "/proc/%d/stat" constant or an f-string from "/proc/" to "/stat". Four copies of that answer each guarded a different subset of the reaping races (a zombie, a pid reaped before the open, one reaped during the read), and the one missing the second failed a full verify on a loaded host. The check reads every module under tests/ as Python source, so a path inside a child interpreter's script text, a longer string, is not one; a pass that finds no such path in process_state.py itself is a failure.
+summary: Fails a test module that works out for itself, from /proc, whether a process still runs. tests/process_state.py `alive` is the only place for that: four copies once each missed a different race, and one of them failed a full run on a busy host.
 @covers tests/process_state.py
+
+The check reads each module as Python source, so a path inside the script text of a
+child process is not a finding. Finding no such path in process_state.py itself fails.
 """
 
 import ast

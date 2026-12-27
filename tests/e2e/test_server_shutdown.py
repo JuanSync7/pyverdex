@@ -2,7 +2,12 @@
 title: E2E — server shutdown and harness parent death
 kind: tests
 layer: backend
-summary: Each server entry point is started as a real process on loopback or its own stdio, sent SIGTERM while it serves, and must exit 0 with its shutdown owner's `<name>: stopping on SIGTERM` line and its memory-cap line on stderr - the REST transport through api/rest_fastapi/serve.py on a port the OS picks, and the MCP action server after one JSON-RPC exchange with its stdin still open. The live-server harness is also driven through startup and serving with a minimal child module: SIGKILL of its runner stops the child even with a second server suspended, and a completed launching thread leaves its server alive and answering. tests/integration/test_live_server_launcher.py covers the launcher itself with a stub server. The gRPC owner has no scenario here, since no gate generates its stubs; tests/unit/api/test_grpc_server.py drives it against a fake server.
+summary: Starts the REST and MCP servers as real processes and checks that SIGTERM ends them cleanly with exit 0. It also checks that a server started by the test harness stops when the harness itself is killed.
+
+Each server must say `<name>: stopping on SIGTERM` and print its memory-cap line. The
+gRPC server has no case here, because no gate generates its stubs;
+tests/unit/api/test_grpc_server.py drives it against a fake.
+tests/integration/test_live_server_launcher.py covers the launcher.
 """
 
 import json

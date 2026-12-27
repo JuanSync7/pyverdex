@@ -2,8 +2,29 @@
 title: conflict_guard — a job never runs over a conflicted file it reads
 kind: script
 layer: n/a
-summary: The merge-conflict marker grammar copier's inline update writes, and the guard every `after` migration runs before it imports anything from the project. copier 9.x leaves a file both sides changed with `git merge-file` markers in it, and a job that then imports that module died on a SyntaxError traceback that named neither the file nor the remedy (a project's own edit to scripts/check_structure.py stopped the restamp so, measured on two downstream projects); a job whose module then read a conflicted data file died on a JSON parse error the same way. `conflict_lines` finds each hunk: an opening marker line, then a separator line, then a closing marker line, labels allowed after the outer two and a diff3 base section allowed between, so a lone separator (a Markdown setext underline) and marker characters inside a line are not conflicts. `outer_marker_lines` finds each opening and closing marker line, a half-resolved hunk's included, for the structure gate's scan of the whole tree (check_Q). `job_closure` follows `import` and `from ... import` (packages, submodules and relative imports) from an entry file through each module it resolves on a search path under the project root, never into one outside it, scanning each for hunks before parsing it. Each module in that closure may declare the fixed project files it reads in a module-level `PROJECT_READS` tuple of root-relative POSIX literals, and exempt a path literal it never opens in `PROJECT_PATHS_NOT_READ` as (path, reason) pairs; `declared_reads` collects the first by AST, never by import, and raises GuardConfigError, naming the module and line, on a declaration it cannot read. `conflicted_inputs` names each conflicted module and each conflicted declared read with its hunk lines, skipping an absent read; `exit_if_conflicted` writes the job, each file and line, and the command to rerun on stderr in one line built on `REFUSAL` and exits 2, with no traceback, and exits 2 naming the declaration when it cannot check. A config/project.json that exists and cannot be opened holds no hunk, so it exits 14 (CONFIG) without importing config_loader, which may itself be the conflicted module or off the path; a hunk found anywhere in the closure or its reads exits 2 first, and a readable manifest's hunk is a conflicted read like any other. The exit goes through scripts/exit_codes.py, imported only at that moment; when that file is itself the conflicted one, the line is still written, naming it, and the helper's import error then ends the process with status 1 and a traceback, because no other code may choose an exit status. Under an update a job is run with `--finish-with PYTHON` (`finish_with_arg`), and its rerun is the command that finishes the update (`finish_rerun`, scripts/jobs/finish_update.py), because copier stops at the first failed migration; `next_run(finish_with, plain)` is that same choice for a job's own failure: "run `<finish command>`" under an update, else the job's plain words; `read_refusals` parses the line back, which is how scripts/audit_project.py tells a migration's refusal from any other failed update. It imports nothing from the project until it refuses, so its own import cannot be the one that fails, and it spawns nothing; scripts/jobs/resolve_stamp_conflicts.py reads its marker constants from here, and tests/integration/test_copier_job_conflict_refusal.py proves every job's declarations complete. The union is over every module the job imports, so a job imports only a module whose code it runs: one kept for a constant hands the job each of its reads (restamp_docs importing check_structure was refused over a conflicted Makefile it never opens), and the same test fails a job's closure that holds a reading module from which nothing but literals is taken.
+summary: Finds merge-conflict markers, and stops a migration job from running over a conflicted file: before it imports anything from the project, the job asks here and exits 2 naming each file, its line and the command to rerun.
 effect: read-only
+
+copier leaves a file both sides changed with markers in it. A job that then imported
+or read that file died on a traceback that named neither the file nor the remedy
+(seen on two downstream projects).
+
+The guard covers each module the job imports, transitively, and each project file
+those modules declare in `PROJECT_READS`. A job therefore imports only a module
+whose code it runs: one imported for a constant hands the job all of its reads.
+tests/integration/test_copier_job_conflict_refusal.py holds the declarations
+complete.
+
+Under an update the rerun command is the one that finishes the update
+(scripts/jobs/finish_update.py), because copier stops at the first failed migration.
+scripts/audit_project.py reads the refusal back with `read_refusals`.
+
+A manifest it cannot open exits 14. When scripts/exit_codes.py is itself the
+conflicted file, the line is still written and the import error then ends the
+process with status 1, because no other code may choose an exit status.
+
+It imports nothing from the project until it refuses, so its own import cannot be
+the one that fails.
 """
 
 # 3.6-safe and stdlib-only on purpose: copier runs the jobs that import this
@@ -85,7 +106,9 @@ REFUSAL = "cannot run while files it reads are conflicted"
 # file: `<what failed>: <on which input>; <what to do next>`.
 _LINE = "%s: %s; %s\n"
 _REFUSAL_LINE = re.compile(
-    r"^(?P<job>[\w.-]+): "
+    # exit_codes.fail puts the refusal on the process's last line, after
+    # `<prog>: exit <code> <NAME>: `; the fallback of _refuse writes it alone.
+    r"^(?:\S+: exit \d+ [A-Z_]+: )?(?P<job>[\w.-]+): "
     + re.escape(REFUSAL)
     + r": (?P<items>.+); resolve them, then run `(?P<rerun>[^`]+)`$",
     re.MULTILINE,

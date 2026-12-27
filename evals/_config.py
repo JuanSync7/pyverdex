@@ -2,7 +2,15 @@
 title: Eval configuration — the evals block of config/project.json, checked
 layer: n/a
 public_api: no
-summary: parse_config turns the config/project.json `evals` block into a frozen EvalConfig and reads each schema's version from its `properties.schema_version.const`, the only owner of that number; load_config reads the files for it. It is a typed view over scripts/config_loader.py, not a second loader: load_config reads the manifest through `read`, and parse_config resolves the block's keys through `resolve` against that module's KEYS rows, which hold each key's type and bound (a threshold with 0 < t <= 1, an integer call cap >= 0, a null or non-empty model name, object model options, and a path that is non-empty, not absolute and with no `..` part), so every key that is missing or ill-typed is named in one refusal, one loader line each, written to stderr. Schema nesting past scripts/config_loader.py JSON_MAX_DEPTH or the decoder budget is a ConfigError naming the schema. The spend_basis row accepts an adapter map of billed, notional or unknown, defaults its * fallback to unknown, and refuses invalid declarations even for an unselected adapter. It adds what a row cannot say: a key the block or `evals.live` does not know is refused by its dotted name. A key name, a schema path or an error's text that quotes one is shown through scripts/config_loader.py `shown`, hidden when it holds an `@`. Each refusal here is a ConfigError carrying the loader's `lines` and `in_config`, true when an edit to config/project.json clears it and false, the default, for a schema file that cannot be read or has no positive integer version. A ConfigError from parse_config carries `evals.report_dir` whenever that key alone is still a safe relative path, so the caller can remove an earlier report rather than leave it standing.
+summary: Reads and checks the `evals` settings of config/project.json: thresholds, the live model, the call cap and the report folder. Every missing or wrong key is named in one refusal.
+
+It is a typed view over scripts/config_loader.py, not a second loader. Each schema's
+version comes from its `properties.schema_version.const`, the only owner of that
+number. A key the block does not know is refused, and a wrong `spend_basis` even for
+an adapter that is not selected.
+
+A refusal carries `evals.report_dir` whenever that key alone is still a safe path,
+so the caller can remove an earlier report rather than leave it standing.
 """
 
 from __future__ import annotations

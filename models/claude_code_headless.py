@@ -2,7 +2,18 @@
 title: Claude Code headless backend
 layer: backend
 public_api: no
-summary: Runs a prompt, given on stdin, via the Claude Code CLI in headless mode, text-only by construction: the argv disables every built-in tool (`--tools ""`), ignores user, project and local settings files (`--restricted`), hooks, plugins, skills and CLAUDE.md (`--safe-mode`) and MCP servers (`--strict-mcp-config`), denies any permission prompt (`--permission-prompts none`) and saves no session, and the child's working directory is an empty temporary directory removed after the call, so what the model may do is decided here and never by the settings the CLI finds; the CLI's help documents no flag that caps turns, and with no tool a call is one turn. The credential value the child was handed is replaced by `<hidden>` in its stderr and stdout before either leaves (models/redaction.py). A stderr carrying a house credential shape on any line (scripts/child_env.py carries_credential with the loaded policy, judged line by line) is hidden whole before the error takes its first 500 characters. It runs through scripts/resource_limits.py run_bounded, with the allowlisted environment plus the credential names config/project.json `models.credential_env` declares for this adapter (scripts/child_env.py). The CLI runs in a session of its own for at most `models.timeout_seconds.claude-code-headless` seconds, with at most `models.max_reply_bytes` bytes on each stream (models/limits.py); past either its whole session is sent SIGKILL and the call is ChildTimedOut or ChildOutputTooLarge, both RuntimeError naming the key. An explicitly relative binary is resolved against the caller's directory before changing cwd; a bare name uses PATH. Non-text stdout is refused by type name only. A missing binary, or one this user may not run, is ModelUnavailable (absent); a path through a file is absent too; other start errors raise public ModelStartError with the error code; a non-zero exit is RuntimeError (broken); a broken allowlist is ChildEnvError, never ModelUnavailable.
+summary: Asks a model through the Claude Code command line in headless mode, text in and text out. Every tool, hook, plugin, MCP server and settings file is switched off, so what the model may do is decided here and never by the settings the CLI finds.
+
+The CLI runs in an empty temporary directory, in its own session, within
+`models.timeout_seconds` and `models.max_reply_bytes`. Its help documents no flag
+that caps turns; with no tool a call is one turn.
+
+A missing binary, or one this user may not run, is ModelUnavailable (absent).
+Another start error is ModelStartError, and a non-zero exit is a RuntimeError
+(broken). A broken allowlist is ChildEnvError and never ModelUnavailable.
+
+The credential the CLI was handed is hidden in its output and errors. An error text
+that looks like it holds any credential is hidden whole.
 """
 
 from __future__ import annotations

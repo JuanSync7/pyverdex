@@ -2,7 +2,10 @@
 title: Unit — the triage doer runs on an injected backend
 kind: tests
 layer: n/a
-summary: triage(payload, execute=True, backend=b) sends the real triage prompt (its preamble and the payload) to b and returns b's reply, which is how evals replay and live drive the shipped prompt; passing both model= and backend= is a ValueError, and the default dry run returns the rendered prompt without calling either. An execute run on a named model needs max_model_calls (ValueError without), and is held to it, so a count of 0 makes no call.
+summary: Tests the agent that triages an event, with an injected model: a dry run returns the prompt and calls nothing, and a real run on a named model needs an approved number of calls and stops at it.
+
+Evals drive the shipped prompt through `backend=`. Passing both `model=` and `backend=`
+is a ValueError.
 """
 
 import sys

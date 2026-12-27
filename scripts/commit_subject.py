@@ -3,8 +3,12 @@
 title: Commit subjects — one policy matcher for history and message files
 kind: script
 layer: n/a
-summary: Judges a subject against commit_subject policy through one pure matcher. The message-file CLI reads config through config_loader from the current project directory, skips leading blank and comment lines, exempts git merges and autosquash subjects only in message-file mode, and refuses findings with FAILED, unreadable input with USAGE and malformed policy with CONFIG. Stdlib-only and 3.6-safe for the host hook interpreter; it starts no process and writes no file.
+summary: Checks a commit subject against config/project.json `commit_subject`. The commit-message hook runs it on the message file, and the history check uses the same matcher.
 effect: read-only
+
+Merges and autosquash subjects are exempt only in the message-file mode. A finding
+is FAILED, a file it cannot read USAGE and a bad policy CONFIG. 3.6-safe, for the
+host's hook interpreter.
 """
 
 import argparse

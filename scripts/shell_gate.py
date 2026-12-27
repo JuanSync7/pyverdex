@@ -3,10 +3,24 @@
 title: shell_gate — the shell scripts' lint, format and test gates
 kind: script
 layer: n/a
-summary: The one adapter between keel's shell targets and the tools that judge shell, so a make target names a role and never a vendor. `lint` runs config/project.json `shell.linter`, `format-check` and `format` run `shell.formatter` (reporting a difference, and rewriting the files in place), and `test` runs `shell.test_runner`; each name must be one this module has an adapter for (shellcheck, shfmt and bats), or every mode is CONFIG before anything runs, because the flags are the tool's own. The files judged are what a commit could carry (scripts/git_tree.py candidate_files) that are regular files and not symlinks, a deleted tracked path left out, never the generated helper `HELPER_SH` (scripts/exit_codes.sh, which `make check-exit-codes` judges, so it needs no entry), and none that a `shell.excluded_paths` entry covers (a path, itself and everything under it, such as a vendored script; an entry that covers no such file is CONFIG): a shell script ends in a `shell.script_suffixes` suffix or opens with a shebang whose interpreter, after `env` and its options, is one of `shell.shebang_shells`, and a `shell.test_suffixes` file is a test, which only the test mode runs; a `.jinja` file (copier.yml `_templates_suffix`) is a template's source and never either. That rule is public (`HELPER_SH`, `settings`, `kind`, `classify`, `excluded_by`, `shebang_interpreter`, in `__all__`), so another gate imports it rather than copies it. The tool is looked up in the running interpreter's directory first, where a virtual environment installs one, then on PATH; one on neither is BACKEND_ABSENT naming it and its role, never a skip. It runs under the allowlisted environment (scripts/child_env.py) and its status is passed through, so a finding is the tool's own status. The test mode first asks the runner to count the tests: zero is NOTHING_JUDGED, and a count that is not a whole number, or a counting run that fails, is BACKEND_ABSENT, because the runner gave no verdict. Shell scripts with no test file are NOTHING_JUDGED, because a pass over zero tests proves nothing. With no shell script and no test file every mode is NOTHING_JUDGED, unless `shell.no_scripts` states the reason the project has none, which it prints on stdout before it exits 0 having run no tool; a reason left in place once a shell file exists is CONFIG naming the files, so it cannot outlive its truth. With `shell.enabled` false (the copier answer `shell`) every mode says why on stdout and exits 0 having run no tool. No repository is NOTHING_JUDGED, a git or file read that fails is USAGE, and a malformed shell block or child_env block is CONFIG. A tool name, the `no_scripts` reason and an excluded path are shown through scripts/config_loader.py `quoted` and `shown`, hidden when they hold an `@`; a file the tree holds is named as written.
+summary: Lints, formats and tests the project's shell scripts: `make lint-sh`, `fmt-check-sh`, `fmt-sh` and `test-sh` run it. The tools are the ones config/project.json `shell` names; each needs an adapter here (shellcheck, shfmt and bats have one).
 effect: writes
 rerun: fixed-point
 rerun_proof: make:fmt-check-sh
+
+The files judged are the shell scripts and tests a commit could carry. The generated
+scripts/exit_codes.sh, a `.jinja` source and a `shell.excluded_paths` entry are left
+out; an entry that covers no file is CONFIG. `kind` and `classify` are public, so
+another gate imports the rule rather than copies it.
+
+A missing tool is BACKEND_ABSENT, never a skip; the running interpreter's directory
+is searched before PATH. A finding ends with the tool's own status. Shell scripts
+with no test, or a runner that counts zero, are NOTHING_JUDGED, because a pass over
+zero tests proves nothing.
+
+A project with no shell scripts states why in `shell.no_scripts` and exits 0; the
+reason is CONFIG once a script exists, so it cannot outlive its truth. With
+`shell.enabled` false every mode says so and exits 0.
 """
 
 import argparse

@@ -1,6 +1,9 @@
 """
 title: bounded cache — a cache holds at most the configured number of entries
-summary: `bounded(root)` is the one way a test module caches a function: functools.lru_cache with its maximum read from config/project.json `tests.cache_max_entries` under *root*, through scripts/config_loader.py, so the maximum is neither absent nor typed into code (R-CODE-24). Past the maximum the least recently used entry is dropped and its call runs again. `max_entries(root)` is that read; an absent key takes `DEFAULT`, the KEYS row's default, and the loader's `[using default]` line says so, and a value below 1 or not an integer raises config_loader.ConfigError naming the key. pyproject.toml's ruff TID251 bans `functools.cache` and `functools.lru_cache` everywhere else. A cache lives as long as the process; it is never written to disk.
+summary: Gives test modules one way to cache a function: `bounded(root)`, whose size limit comes from config/project.json `tests.cache_max_entries`. ruff bans functools.cache and lru_cache elsewhere, because an unlimited cache grows for the life of the process.
+
+Past the limit the least recently used entry is dropped and its call runs again. A limit
+below 1, or one that is no whole number, raises ConfigError naming the key.
 """
 
 import functools

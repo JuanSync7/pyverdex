@@ -2,8 +2,16 @@
 title: commit_hooks — the pre-commit adapter's install verdict: every hook type the project declares is installed
 kind: script
 layer: n/a
-summary: The one place that knows what an installed pre-commit hook looks like. `hook_types` reads `default_install_hook_types` from .pre-commit-config.yaml (pre-commit's own default, `pre-commit` alone, when the key is absent; none when the project has no such file). `check_install` is OK when each type's hook file, at the path git answers for this checkout (`core.hooksPath` and a linked worktree's shared directory included), was written by pre-commit for that type, is executable and names an interpreter that still exists; otherwise it is FAILED with one line naming each hook and why, and the install command. `foreign` lists the types whose file another tool wrote, which scripts/setup_machine.py leaves alone. It installs nothing and runs no hook. The config is read by line, not with a YAML reader, because scripts/doctor.py runs before any package is installed; a spelling of the key it cannot read is FAILED naming the key, never a pass. Raises git_tree's NoGitError or GitFailedError, or OSError. Stdlib-only and 3.6-safe.
+summary: Checks that the git commit hooks .pre-commit-config.yaml asks for are really installed, and names each one that is not, why, and the install command. `make doctor` and `make setup` ask it. It installs nothing.
 effect: read-only
+
+The hook file is looked up where git runs it, `core.hooksPath` and a linked worktree
+included. It must be pre-commit's own, executable, and name an interpreter that
+still exists.
+
+The config is read by line and not with a YAML reader, because scripts/doctor.py
+runs before any package is installed. A spelling of the key it cannot read is FAILED
+naming the key, never a pass. 3.6-safe.
 """
 
 import os

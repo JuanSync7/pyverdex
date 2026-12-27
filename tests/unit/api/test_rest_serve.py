@@ -2,7 +2,10 @@
 title: Unit — the REST transport's serve entry
 kind: tests
 layer: backend
-summary: api/rest_fastapi/serve.py hands uvicorn the app, the host and port it was given and config/project.json `transports.serve.shutdown_grace_seconds`, caps memory at `transports.serve.memory_cap_mb` first, serves inside a shutdown owner, and returns CONFIG for a limit out of its bound or a refused `transports.rest.cors_origins` before anything serves. uvicorn and the memory cap are fakes here, so no socket opens and the test process keeps its own limits; tests/e2e/test_server_shutdown.py starts the real server.
+summary: Tests the command that starts the REST server: it caps memory first, passes the address and shutdown grace on to uvicorn, and ends as CONFIG for a refused setting before anything serves.
+
+uvicorn and the memory cap are fakes, so no socket opens and the test process keeps its
+own limits. tests/e2e/test_server_shutdown.py starts the real server.
 """
 
 import importlib.util

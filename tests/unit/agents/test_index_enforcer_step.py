@@ -2,7 +2,7 @@
 title: Unit — the index enforcer's model step runs on an injected backend
 kind: tests
 layer: n/a
-summary: index_enforcer.summarize_gap(node, backend=b) sends b the agent's real gap prompt (its prompt.md preamble, the one-sentence task and the node's title, path and text excerpt) and returns b's reply stripped; the plan's fill step calls the same function, so the eval harness judges the code enforce() runs.
+summary: Tests the step of the index agent that asks the model for a missing summary, with an injected model. It sends the agent's real prompt and strips the reply. The plan calls the same function, so evals judge the code enforce() runs.
 """
 
 import json

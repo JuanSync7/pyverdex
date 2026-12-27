@@ -2,10 +2,26 @@
 title: child_env_copy — write and verify the packaged copy of the child-environment helper
 kind: script
 layer: n/a
-summary: A project whose src/ code starts a child process cannot import scripts/child_env.py once it is installed, so it declares one directory D in config/project.json packaged_child_env.path (a relative path inside a search root of import_layers.search_roots; the empty string, the default, declares none) and this script writes, under D, exactly six files: a generated __init__.py and scripts/__init__.py, the live scripts/child_env.py, scripts/config_loader.py and scripts/module_identity.py byte for byte, and config/project.json holding only what the allowlist policy reads (child_env without its _comment, make_targets unattended_vars and gate_vars, models available, credential_env and allowed_hosts) as canonical JSON. The import name is derived, never declared: D relative to the longest search root that prefixes it, slashes to dots. The declaration is refused when it is not a relative path of identifiers in the form Python normalises them to (NFKC), stands beside a search root that is absolute or has a .. part, equals or holds a search root (each root read as written with its dot parts folded and by its real location, so a link counts for where it leads), sits under tests/ or scripts/, would import, below any search root that holds it, under a name keel's own code imports (scripts, or child_env, config_loader or module_identity, bare or under scripts.), or has a second home (the same relative path, or its first name, found under another search root that Python would reach first or instead). Running with no argument writes only what differs and never deletes: an entry in D the six files do not name is refused by name, and a link is refused before the first write. --check writes nothing and exits 1 for a missing, edited, extra or stale file, a symbolic link anywhere the copy reads or writes (any component of D below the checkout, a folder under D, or one of the six files), a refused declaration, or a frozen file whose child_env_policy differs from the live manifest's; check_structure check_X calls the same inspect and accepts the derived import names only when it returns no fault. A folder of the copy that can be reached but not listed is named as unreadable before writing, with advice to restore read access. With no path declared it says so and returns success. Not for adding to an installed product's allowlist, which stays the one it was built with, and not a general import resolver. Stdlib-only apart from its sibling scripts, Python 3.6-safe because check_structure imports it under the hook interpreter.
+summary: Writes a copy of the child-environment helper into an installable package, for a project whose src/ code starts programs and cannot import scripts/ once installed. `make child-env-copy` writes it, and `--check` fails when it is missing, edited or stale.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-child-env-copy
+
+config/project.json `packaged_child_env.path` names the folder; the empty default
+declares none and the script says so. The copy is six files: two `__init__.py`,
+three scripts byte for byte, and a config/project.json that holds only what the
+allowlist reads. The import name is derived from the path, never declared.
+The folder must lie inside an `import_layers.search_roots` entry and not under tests/
+or scripts/, and nothing else may answer to its import name;
+docs/reference/settings.md lists every path that is refused. A copy whose allowlist
+differs from the project's own is refused too.
+
+It never deletes: a file in the folder that is not one of the six is refused by
+name, and so is a link. check_X accepts the copy's import name only when `inspect`
+finds no fault.
+
+The copy freezes the allowlist. An installed product keeps the one it was built
+with. 3.6-safe because check_structure imports it.
 """
 
 import argparse

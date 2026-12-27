@@ -2,7 +2,7 @@
 title: Integration — the model adapter and the environment's proxy
 kind: tests
 layer: backend
-summary: models/openai_compatible.py is loaded with a loopback listener planted as the proxy of every scheme. An http endpoint is reached without it, so the credential never leaves the machine in clear text; an https endpoint is reached through its CONNECT tunnel, a request that names the host and port and never holds the key. No network beyond loopback.
+summary: Tests how the model adapter treats a proxy set in the environment. A plain http address is reached without it, so the credential never leaves the machine in clear text; an https address goes through its tunnel, which sees only the host and port.
 """
 
 import contextlib

@@ -2,7 +2,15 @@
 title: Stub model server — a canned chat-completions endpoint on a loopback socket
 kind: tests
 layer: n/a
-summary: stub_chat_server(root, replies) serves the OpenAI-style chat-completions route from a stdlib ThreadingHTTPServer bound to config/project.json `e2e.server.host` on a port the OS assigns, so models/openai_compatible.py is driven over a real socket with no paid call. Each POST to /chat/completions (with or without a /v1 prefix) is recorded with its parsed JSON body and answered from the reply queue: a string is a 200 completion carrying that text, an int is that HTTP status, a Redirect(status, location) is that status with that `Location` header and no body, and an empty queue is a 500. Every request it receives, by any method and on any path, except its own readiness probe, is also recorded in the yielded `.seen` list as (method, path, whether an Authorization header was present), never with the header's value, so a test can show a credential did not arrive. It waits until GET /health answers 200 through tests/live_server.py's proxy-free opener within `e2e.server.ready_timeout_s`, and its `finally` shuts the server down and joins the thread within `e2e.server.stop_timeout_s`, raising LiveServerError if the thread outlives that, so no server is left behind. It writes nothing.
+summary: Runs a small local server that answers like an OpenAI-style chat endpoint with replies the test supplies. Tests use it to drive the real HTTP adapter with no paid call. It writes nothing and is always stopped at the end.
+
+A reply is a text, an HTTP status or a Redirect; an empty queue answers 500. Every
+request except its own readiness probe is listed in `.seen`, with whether it carried an
+Authorization header but never the value, so a test can show that a credential did not
+arrive.
+
+The host and time limits come from config/project.json `e2e.server`. A server thread
+that outlives its stop limit raises LiveServerError.
 """
 
 import collections

@@ -2,7 +2,13 @@
 title: Serve the REST API
 kind: script
 layer: backend
-summary: The REST transport's entry, run by `make run-api`. It caps its address space at config/project.json `transports.serve.memory_cap_mb` (scripts/resource_limits.py cap_memory) and serves the app under uvicorn, which drains the connections in flight for `transports.serve.shutdown_grace_seconds` on the first SIGTERM or SIGINT; scripts/resource_limits.py shutdown_owner, installed around it, takes the signal uvicorn raises again once it has stopped, so a stop exits 0 with `REST server: stopping on <signal>` on stderr rather than dying by the signal. Under --reload uvicorn's reload supervisor owns the signals instead and the owner line is not written. A manifest hunk is USAGE (2); other loader refusals, a refused `transports.rest.cors_origins` included, and IdentityUnreadable are CONFIG (14), checked before the server or reload supervisor starts.
+summary: `make run-api`: serves the REST API with uvicorn. Memory is capped, and the first SIGTERM or Ctrl-C lets open requests finish within config/project.json `transports.serve.shutdown_grace_seconds` before it exits 0.
+
+uvicorn raises the signal again once it has stopped; scripts/resource_limits.py
+shutdown_owner takes it, so the process does not die by the signal. Under `--reload`
+uvicorn's supervisor owns the signals and the stop line is not written. A refused
+setting, `transports.rest.cors_origins` included, is CONFIG before anything starts,
+or USAGE for a conflict hunk.
 """
 
 import argparse

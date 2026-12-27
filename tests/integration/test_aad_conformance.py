@@ -1,6 +1,6 @@
 """
 title: Integration — AAD reference agent conformance
-summary: Runs the reference agent in-process and checks the committed schema itself, lists all descriptor validation errors, and proves the served descriptor validates against that schema, its ask operationId resolves against the agent's own OpenAPI, and the resolved endpoint answers with the declared field names.
+summary: Tests the example agent service: the description it serves matches the committed schema, and the address it gives for asking questions exists and answers with the fields it promised.
 
 Integration: the AAD reference agent is conformant and self-consistent.
 

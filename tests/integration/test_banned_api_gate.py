@@ -2,7 +2,10 @@
 title: Integration — literal reflection cannot bypass the banned API policy
 kind: tests
 layer: n/a
-summary: Walks every Python file tests/source_tree.py lists, using the structure gate's walk and ignored directories. Literal getattr calls on imported modules and wildcard imports cannot expose pyproject.toml banned APIs unless a TID251 suppression supplies a reason. Dynamic names and unrelated objects are outside this check; ruff owns ordinary imports and attribute access. An empty policy or tree fails loudly.
+summary: Fails code that gets round the banned functions listed in pyproject.toml by using getattr with a literal name or a wildcard import. ruff already covers ordinary imports and attribute access.
+
+A `TID251` suppression with a reason is accepted. Names built at run time and unrelated
+objects are not judged. An empty policy or tree fails.
 """
 
 import ast

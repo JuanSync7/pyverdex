@@ -2,7 +2,11 @@
 title: Unit — credential redaction at the model adapter boundary
 kind: tests
 layer: backend
-summary: Mirrors models/redaction.py. `redact` replaces every occurrence of each secret with `<hidden>`, longest first so one value inside another leaves no remainder, ignores an empty secret, and returns text with no secret in it unchanged; `declared_secrets` is the value of each variable config/project.json `models.credential_env` declares for an adapter, read through scripts/config_loader.py `env`, and nothing for an adapter that declares none or a variable that is unset; short non-empty declared secrets are refused, while names ending _DIR, _PATH or _FILE accept paths of any length and exclude their values from redaction. Percent-encoded and standard/urlsafe base64 forms are redacted; a replacement returns the string subclass RedactedText, which a second redaction preserves.
+summary: Tests that a credential's value is replaced by `<hidden>` in any text a model adapter returns, in its percent-encoded and base64 forms too. A credential shorter than eight characters is refused by its variable name.
+
+The longest secret is replaced first, so one value inside another leaves no remainder. A
+variable whose name ends in _DIR, _PATH or _FILE holds a path, so it may be short and is
+not hidden. A changed text comes back as RedactedText, which a second pass keeps.
 """
 
 import sys

@@ -2,7 +2,9 @@
 title: Unit — the doc reviewer's model step runs on an injected backend
 kind: tests
 layer: n/a
-summary: doc_reviewer.propose(rules, chunk, backend=b) sends b the agent's real per-chunk prompt (its prompt.md preamble, the guide's rules and the chunk's kind, path, line, finding and text) and returns the reply parsed into a bounded edit spec, or None for a decline, an unparseable reply or a reply that names its own gate; it is built from the same prompt builder and parser the plan's propose step calls.
+summary: Tests the one step of the document reviewer that asks the model for an edit, with an injected model. The step sends the agent's real prompt and returns one bounded edit, or None when the reply cannot be used or names its own gate.
+
+The plan's propose step uses the same prompt builder and parser.
 """
 
 import json

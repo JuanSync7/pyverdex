@@ -10,7 +10,7 @@ tags: [copier, generate, update, migrations, adoption, guide]
 summary: How a project is generated from keel, what arrives and what never does, what `make new` refuses, how to adopt keel into an existing repository, and how `copier update` pulls template changes — with checklist rows for public tasks and migrations an update runs, how to finish an update a migration stopped, and how keel's release canary proves a fresh project and an updated one pass their own `make verify`.
 id: docs-guides-generate-and-upgrade
 created: 2026-10-09
-updated: 2026-12-25
+updated: 2026-12-27
 visibility: internal
 canonical: true
 ---
@@ -19,7 +19,7 @@ canonical: true
 
 A keel project is made by `copier` from the keel template and kept current by
 `copier update`. This guide covers both, in the order you meet them.
-`tests/integration/test_doc_drift.py` holds the template's source guide to
+`tests/integration/test_doc_drift_proof.py` holds the template's source guide to
 `copier.yml`: its exclusion table names every `_exclude` entry; its update checklist gives every
 `_tasks` and every `_migrations` entry a row of its own, in the order copier
 runs them, with each script's exit codes; and the copier version floor below is
@@ -33,7 +33,7 @@ renders anything.
 
 ```bash
 pipx install copier
-copier copy --trust gh:JuanSync7/project-keel my-project
+copier copy --trust --vcs-ref HEAD gh:JuanSync7/project-keel my-project
 ```
 
 copier asks for the project name, whether to keep the bundled showcase demo
@@ -48,7 +48,7 @@ optional transports (`grpc`, `edge_nginx`), the optional surfaces
 `--data name=value` answers one question on the command line:
 
 ```bash
-copier copy --trust --defaults --data project_name=my_service --data frontend_stack=none gh:JuanSync7/project-keel my-project
+copier copy --trust --vcs-ref HEAD --defaults --data project_name=my_service --data frontend_stack=none gh:JuanSync7/project-keel my-project
 ```
 
 `--trust` is required. The template runs a task as it renders: it stamps
@@ -57,6 +57,10 @@ own freshness gate on its first commit, and copier refuses a template that runs
 a task unless you pass `--trust`
 ([ADR-K-0010](../adr/keel/K-0010-generation-needs-trust-to-stamp-docs.md)).
 copier accepts any git URL or local path in place of `gh:JuanSync7/project-keel`.
+
+`--vcs-ref HEAD` takes keel's current `main`. The newest release, v0.3.0, lacks
+`make setup` and other targets this guide runs; without the flag copier renders that
+release, and `copier update` needs the flag too until the next one is tagged.
 
 Commit the project, then run `make setup`: it installs what this machine is
 missing, the steps under "Set up a machine by hand", and ends with
@@ -151,7 +155,7 @@ when the answer matches it.
 `tests/integration/test_copier_shipping.py` holds the template's source table
 to what copier does. It judges every file git tracks, and every untracked file git does not
 ignore, with copier's own path matcher under each answer set
-`tests/integration/test_reference_drift.py` enumerates: both values of a yes/no
+`tests/integration/test_reference_drift_proof.py` enumerates: both values of a yes/no
 question, each choice of a select, no choice, each choice alone and every
 choice of a multiselect, and the default of a free-text question, kept where
 `copier.yml`'s validators accept the combination. A file left out of a project
@@ -188,21 +192,27 @@ exactly the files this judgment says arrive.
 | `tests/integration/test_copier_*.py` | never | tests of the template itself |
 | `tests/integration/test_template_python_floor.py` | never | validates questions in copier.yml, which generated projects do not carry |
 | `tests/render_cache.py` | never | serves only a test of the template itself |
-| `tests/unit/test_render_cache.py` | never | its test |
 | `tests/fixtures/campaign-plans.json` | never | the template's campaign ids and queue rows, read only by a test of the template itself |
 | `tests/fixtures/changelog-migration` | never | keel's changelog before and after its conversion to entry files, read only by a test of the template itself |
 | `tests/integration/test_changelog_fragments.py` | never | renders the template and requires its unreleased entry sources |
 | `tests/integration/test_reference_fragments.py` | never | renders the template and reads its fragment folders; `make check-fragments` still runs the assembler in a project |
+| `tests/unit/scripts` `tests/unit/test_*.py` | never | the tests of keel's own scripts and of its test helpers, which keel's suite ran at the `_commit` you record; both places are yours for tests of your own, and "Tests of keel's own tools" below shows how to copy one |
+| `tests/integration/test_check_twins_gate.py` `tests/integration/test_advisories.py` `tests/integration/test_check_structure_manifest_refusal.py` `tests/integration/test_excluded_trees_walkers.py` `tests/integration/test_gate_scan_work.py` `tests/integration/test_config_loader_read.py` `tests/integration/test_root_config_discovery.py` | never | the tests of keel's structure checks and advisors; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
+| `tests/integration/test_doc_restamp.py` `tests/integration/test_edited_retired_files.py` `tests/integration/test_exit_codes_cli.py` `tests/integration/test_exit_codes_through_make.py` `tests/integration/test_finish_update.py` `tests/integration/test_launcher.py` `tests/integration/test_refactor_doers.py` `tests/integration/test_refactor_refusals.py` `tests/integration/test_secret_scan.py` `tests/integration/test_setup_and_doctor.py` `tests/integration/test_stamp_conflicts.py` `tests/integration/test_update_without_app.py` `tests/integration/test_requirement_traceability.py` | never | the tests of keel's jobs and command-line scripts; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
+| `tests/integration/test_changed_tests_loop.py` `tests/integration/test_fast_selection.py` `tests/integration/test_gate_evidence_record.py` `tests/integration/test_local_recipe_guards.py` `tests/integration/test_preflight.py` `tests/integration/test_write_guard.py` | never | the tests of the recipes keel's Makefile ships; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
+| `tests/integration/test_child_process_environment.py` `tests/integration/test_hermetic_git_clone.py` `tests/integration/test_isolation_gate.py` `tests/integration/test_live_server.py` `tests/integration/test_live_server_launcher.py` `tests/integration/test_makefile_copy.py` `tests/integration/test_scratch_root_gate.py` `tests/integration/test_script_copy.py` | never | the tests of keel's test helpers and of its pytest guards; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
+| `tests/integration/test_atomic_write_gate.py` `tests/integration/test_doc_index.py` `tests/integration/test_edit_policy_docs.py` `tests/integration/test_isolation_docs.py` `tests/integration/test_shell_style_sample.py` | never | hold keel's own documents and writers to keel's own code; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
+| `tests/integration/test_idempotence_keel.py` | never | the second runs of keel's own writers; `tests/integration/test_idempotence.py` arrives, for yours |
+| `tests/integration/test_*_proof.py` | never | the planted faults that prove a gate which arrives: `test_<name>.py` judges your files, and `test_<name>_proof.py` proves that gate in keel's suite, with the tests that read what only the template has |
+| `tests/copier_collection.py` `tests/doc_stamps.py` `tests/fixtures/isolation` `tests/requirement_fixture.py` `tests/root_config_cli.py` | never | read only by tests that stay in the template |
 | `scripts/audit_project.py` | never | runs from a template checkout only |
-| `tests/unit/scripts/test_audit_project.py` | never | its test |
 | `scripts/canary.py` | never | renders the template checkout, so it runs from one only |
 | `scripts/template_snapshot.py` | never | serves only the audit and the canary |
-| `tests/unit/scripts/test_canary.py` | never | its test |
-| `tests/unit/scripts/test_template_snapshot.py` | never | its test |
 | `tests/integration/test_canary_wiring.py` | never | a test of the template itself |
 | `.github/workflows/canary.yml` | never | runs `make canary`, which a project answers with a stub |
 | `.github/workflows/runtimes.yml` | never | keel's own check of the optional engine it ships |
 | `tests/integration/test_runtimes_workflow.py` | never | a test of that workflow |
+| `tests/integration/test_corpus_ranking.py` | never | asks keel's own corpus questions about keel |
 | `src/frontend/react-vite` | only when `frontend_stack` is `react-vite` | the stack you did not choose |
 | `src/frontend/astro` | only when `frontend_stack` is `astro` | the stack you did not choose |
 | `src/frontend` | not when `frontend_stack` is `none` | no frontend |
@@ -223,8 +233,6 @@ exactly the files this judgment says arrive.
 | `tests/integration/test_showcase_repo.py` | only with `showcase` | the showcase demo |
 | `tests/integration/test_showcase_api.py` | only with `showcase` | the showcase demo |
 | `tests/integration/test_showcase_live_levels.py` | only with `showcase` | the showcase demo |
-| `tests/unit/scripts/test_export_showcase_static.py` | only with `showcase` | the showcase demo |
-| `tests/unit/scripts/test_build_llms_txt.py` | only with `showcase` | the showcase demo |
 | `tests/e2e/test_showcase_journey.py` | only with `showcase` | the showcase demo |
 | `docs/guides/showcase-site.md` | only with `showcase` | the showcase demo |
 
@@ -235,7 +243,7 @@ each twin to its plain file:
 - `pyproject.toml`, `config/project.json`, `README.md`,
   `docs/guides/README.md`, `scripts/jobs/README.md` and `scripts/README.md`
   differ from keel's only in templated lines;
-- `.gitignore` and `CHANGELOG.md` differ by design;
+- `.gitignore` and `docs/internals/CHANGELOG.md` differ by design;
 - `.copier-answers.yml` is generated: it records your answers and the template
   commit, and `copier update` reads it.
 
@@ -394,6 +402,73 @@ update: it runs a real `copier update` on a scratch copy of the project, judges
 the result, never writes the project, and names each edited file the update
 would delete. Inside a project, `make audit-project` prints that command.
 
+### Tests of keel's own tools
+
+Tests that prove a tool keel ships stay in the template: `tests/unit/scripts/`,
+the tests of the test helpers directly under `tests/unit/`, and the modules the
+table above names under `tests/integration/`
+([ADR-K-0033](../adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md)).
+keel's suite runs them on every version, so a project that left the tools alone
+learns nothing from a second run. A test that judges a file you write still
+arrives.
+
+The update that crosses this change removes each one you never changed. It keeps
+and names one you did change. No later update reaches that file, so remove it
+with `git rm`, or own it. A kept test may import a helper or a test that left
+with the others, such as `tests/root_config_cli.py`; copy that as shown below.
+
+A gate that judges your files arrives without the cases that prove it.
+`test_<name>.py` holds the tests over your tree, and keel's
+`test_<name>_proof.py` plants each fault that test must catch, and holds the tests
+that read `copier.yml` or a `.jinja` twin, which a project has not. The update that
+splits a gate takes those cases out of your copy when you changed none of them.
+A change you made to a test that stayed merges. A change to a case that left, or a
+test you added at the end of the file, is one conflict: your side holds the old
+cases, and the `after updating` side is empty. Delete keel's cases and the
+markers, and move a test of your own to a file with its own name.
+
+The places are yours: put the tests of your own scripts and helpers there.
+`make test` runs them, and no update touches or names them. A case you added to
+`tests/integration/test_idempotence.py` stays where it is, because that file
+still arrives, without keel's own cases.
+
+If you edit a tool keel ships and want its test, copy the test from the version
+you run. `<template>` is a git clone of `_src_path`, and `<commit>` is
+`_commit`, both in `.copier-answers.yml`:
+
+```bash
+git -C <template> show <commit>:tests/unit/scripts/test_atomic_write.py > tests/unit/scripts/test_atomic_write.py
+```
+
+- `_commit` may read `v0.3.0-12-gabc1234`; git takes that form as it stands.
+- Create the directory first if the project has none.
+- A test that imports `re` needs its row in `config/project.json`
+  `pattern_allowlist.allowed`. Copy the row from `config/project.json` at the
+  same commit. A changed test the update kept needs its row put back the same way.
+- The copy is yours. After an update that changes the tool, copy the test
+  again or change it.
+
+### Your changelog moves to `docs/internals/`
+
+The update moves `CHANGELOG.md` from the repository root to
+`docs/internals/CHANGELOG.md`, the path `config/project.json` `changelog.path`
+names. One you never edited is replaced by the new render there. One you
+edited is moved with every line you wrote as you wrote it, and stderr names
+both paths; a line both you and the template changed is left as a conflict.
+Commit the removal and the new file together, so git follows the rename.
+
+Three things are left for you, and check_Q names each with its file and line:
+
+- a relative link inside your changelog now starts from `docs/internals/`,
+  because the move changes no byte of yours;
+- a link to `CHANGELOG.md` in a document of your own names the old path;
+- a list item above the changelog's preamble belongs under `[Unreleased]`.
+
+A project that already holds its own `docs/internals/CHANGELOG.md` keeps both
+texts: the root file stays, and stderr says to merge the two by hand. A root
+`CHANGELOG.md` then fails check_Q until it is gone
+(`tests/integration/test_copier_changelog_move.py` in the template).
+
 ### Your own scripts end through the exit helper
 
 `tests/integration/test_exit_gate.py`, part of `make test`, reads every Python
@@ -439,9 +514,15 @@ script is moved:
 7. Run `make exit-codes` when `make verify` runs the script, so the generated
    table gains its row.
 
-The last stderr line of a failure is now `<what failed>: <on which input>;
-<what to do next>`, so a caller of yours that matched the old text of a keel
-script must match the new. To exit with a code the list does not hold, add a
+The last stderr line of every keel script is now `<prog>: exit <code> <NAME>:
+<meaning>`, on a success too. On a failure the meaning is `<what failed>: <on
+which input>; <what to do next>`. So a caller of yours that matched the old text
+of a keel script at the start of that line, or that took an empty stderr for a
+success, must match the new line or read the exit status. stdout is unchanged. A
+shell script of yours that sources `scripts/exit_codes.sh` and sets its own
+`EXIT` trap is a finding of `tests/integration/test_exit_gate.py` until the
+trap's action starts with `exit_line "$?"`, because the helper prints the line
+from that trap. To exit with a code the list does not hold, add a
 member to `ExitCode` in `scripts/exit_codes.py` and run `make exit-codes`. A
 later update that changes the same lines conflicts in that file, and
 `limits-and-troubleshooting.md` has the row for what you then see.
@@ -803,6 +884,28 @@ the top of `ci.yml`. You may meet the change three ways.
    conflicted, yours above copier's `=======` line and keel's below it
    (measured with copier 9.19), so resolve it as you would any conflict.
 
+### The comments in `config/project.json` are one line each
+
+Each long `_comment` in `config/project.json` is one sentence that names its
+rows in [settings.md](../reference/settings.md). What the comments said is in
+those rows, and no setting's value changes. The file a default project receives
+is about half its former size.
+
+- **You edited no comment.** The new comments replace the old ones. A value you
+  changed merges as before.
+- **You edited one of keel's comments.** That line conflicts, once. Take the
+  template's comment, and keep a note of your own in a document of yours or in
+  a `_comment` of a block you added, because the next change to that comment
+  conflicts again.
+- **You changed the setting on the line straight after a comment.** v0.3.0 and
+  earlier put no blank line between the two, so git reads both changes as one
+  and that setting can conflict. Keep your value and take the template's comment.
+- **You edited `docs/reference/settings.md`.** Many of its rows grew, so an
+  edited row can conflict. Take the template's row, then make your edit again.
+
+A conflict in `config/project.json` stops the migrations. "Finish an update that
+stopped" says how to go on.
+
 ## Update checklist
 
 An update runs the public steps below in this order; it also retires an old
@@ -819,6 +922,11 @@ sibling; a twin that cannot render keeps the file.
 The job does not evaluate old exclusions: a project-made file identical in
 bytes and mode to what the template would render is removed too, even if an
 old answer excluded it. It can be restored from the template.
+With `--unshipped`, each `--prune` path is a place that stays yours. The job
+reads copier.yml `_exclude` at `--from` and in the version being applied, and
+judges only what the second lists there and the first did not, so a file you
+copied back stays. An entry an answer decides is passed over. A file the
+template never held is yours and is not named.
 A file with no blob at HEAD is kept because its git mode cannot be judged.
 For a top-level directory, `--prune` judges every file before removing anything.
 It removes direct `README.md`, `AGENTS.md` and `CLAUDE.md` labels last, only
@@ -838,7 +946,8 @@ after a failed child listing is reported too.
 | Step | When | Effect | Exit | Recovery |
 |------|------|--------|------|----------|
 | task: `scripts/jobs/restamp_docs.py` | every generation and every update | stamps with the day the `updated:` of every document git would commit (every document where there is no git), in each copy copier renders | 0, 1, 2, 14 | `make restamp-docs`; on 14, repair config/project.json and rerun |
-| `scripts/jobs/keep_edited_retired.py` | every update | keeps an edited copy of a template file the update retires, and names it on stderr; when the template renamed the file (`--carry AGENT.md:AGENTS.md`), merges your edit into the new file instead, with the version you generated from as the base, leaves a conflict on a line both changed, and names both files; when `ci_pipeline` declines an adapter (`.github/workflows/ci.yml` for `gitlab`, `.gitlab-ci.yml` for `github`), removes it only when its bytes and HEAD's git mode match what keel would render (discounting the frontmatter `updated:` value), and otherwise keeps it and names it on stderr with what to do; each `--prune` row below is judged the same way: a path's file is removed only when its bytes and HEAD's git mode match what the template would render (discounting `updated:`), and every other readable file stays, named on stderr; file-read or directory listing errors are failures, exit 2, naming the path and the finish-update command, with the unreadable file left in place | 0, 2, 14 | on 2, resolve each file it names, then run the command it prints, which finishes the update; `git checkout -- <path>` brings back an adapter it removed; on 14, repair config/project.json and rerun |
+| task: `scripts/jobs/record_shipped_targets.py` | every generation and every update | writes `config/shipped-targets.json`, what keel shipped behind each make target, so the effect proof runs only the targets you changed ([which ones](deterministic-checks.md#which-targets-a-project-proves-again)); it depends on the template version alone, so an update replaces it without a conflict | 0, 1, 2 | make the file it names readable or writable, then run the same copier command again; without the record every target runs |
+| `scripts/jobs/keep_edited_retired.py` | every update | keeps an edited copy of a template file the update retires, and names it on stderr; when the template renamed the file (`--carry AGENT.md:AGENTS.md`) or moved it (`--carry CHANGELOG.md:docs/internals/CHANGELOG.md`), merges your edit into the new file instead, with the version you generated from as the base, leaves a conflict on a line both changed, and names both files; when `ci_pipeline` declines an adapter (`.github/workflows/ci.yml` for `gitlab`, `.gitlab-ci.yml` for `github`), removes it only when its bytes and HEAD's git mode match what keel would render (discounting the frontmatter `updated:` value), and otherwise keeps it and names it on stderr with what to do; each `--prune` row below is judged the same way: a path's file is removed only when its bytes and HEAD's git mode match what the template would render (discounting `updated:`), and every other readable file stays, named on stderr; file-read or directory listing errors are failures, exit 2, naming the path and the finish-update command, with the unreadable file left in place | 0, 2, 14 | on 2, resolve each file it names, then run the command it prints, which finishes the update; `git checkout -- <path>` brings back an adapter it removed; on 14, repair config/project.json and rerun |
 | `scripts/jobs/keep_edited_retired.py --prune src/frontend/react-vite` | `frontend_stack` is not `react-vite` | removes the stack's files matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- src/frontend/react-vite` |
 | `scripts/jobs/keep_edited_retired.py --prune src/frontend/astro` | `frontend_stack` is not `astro` | removes the stack's files matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- src/frontend/astro` |
 | `scripts/jobs/keep_edited_retired.py --prune src/frontend` | `frontend_stack` is `none` | removes the frontend's files matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- src/frontend` |
@@ -849,13 +958,14 @@ after a failed child listing is reported too.
 | `scripts/jobs/keep_edited_retired.py --prune api/edge_nginx` | `transports` lacks `edge_nginx` | removes the transport's files matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- api/edge_nginx` |
 | `scripts/jobs/keep_edited_retired.py --prune containers` | `optional_surfaces` lacks `containers` | removes template-owned files matching the old render in bytes and HEAD git mode, discounting `updated:`, and keeps and names edited or project-authored files plus direct labels when any file stays, restoring missing HEAD labels without overwriting existing paths; labels are removed last, after all other removals succeed; read or restoration errors fail with exit 2 | 0, 2, 14 | `git checkout -- containers` for removed files; review files it keeps |
 | `scripts/jobs/keep_edited_retired.py --prune src/backend/showcase` | `showcase` is off | removes the read model's files matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- src/backend/showcase` |
-| `scripts/jobs/keep_edited_retired.py --prune api/rest_fastapi/showcase_api.py` `scripts/jobs/export_showcase_static.py` `scripts/jobs/build_llms_txt.py` `tests/unit/backend/test_showcase.py` `tests/integration/test_showcase_content_scan.py` `tests/integration/test_showcase_repo.py` `tests/integration/test_showcase_api.py` `tests/integration/test_showcase_live_levels.py` `tests/unit/scripts/test_export_showcase_static.py` `tests/unit/scripts/test_build_llms_txt.py` `tests/e2e/test_showcase_journey.py` `docs/guides/showcase-site.md` | `showcase` is off | removes each showcase file matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- <path>` |
+| `scripts/jobs/keep_edited_retired.py --prune api/rest_fastapi/showcase_api.py` `scripts/jobs/export_showcase_static.py` `scripts/jobs/build_llms_txt.py` `tests/unit/backend/test_showcase.py` `tests/integration/test_showcase_content_scan.py` `tests/integration/test_showcase_repo.py` `tests/integration/test_showcase_api.py` `tests/integration/test_showcase_live_levels.py` `tests/e2e/test_showcase_journey.py` `docs/guides/showcase-site.md` | `showcase` is off | removes each showcase file matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- <path>` |
 | `scripts/jobs/keep_edited_retired.py --prune wiki/llms.txt` `wiki/llms-full.txt` | `showcase` is off | keeps and names each file: the template never held them, a project builds them | 0, 2, 14 | `git rm <path>` for each file it names |
 | `scripts/jobs/keep_edited_retired.py --prune tests/integration/test_copier_generation.py` `tests/integration/test_copier_generator_contract.py` `tests/integration/test_copier_update.py` | every update | removes each of the template's tests that a project generated before they were excluded still has, unless the project changed it, and names a file it keeps | 0, 2, 14 | `git rm <path>` for a file it names |
 | `scripts/jobs/keep_edited_retired.py --prune playbooks` | every update | the template no longer ships `playbooks/`: keeps and names each playbook copy and lock a project synced there, and keeps the directory's labels beside them; a project with no copy has nothing left | 0, 2, 14 | `git rm -r playbooks`, or add `playbooks` to config/project.json `structure.extra_toplevel` to keep the directory |
+| `scripts/jobs/keep_edited_retired.py --unshipped --prune tests` | every update; it acts on the one that comes from a version that still shipped a file below `tests` that this one leaves out | removes each test of keel's own tools, and each helper only they use, that matches the template render in bytes and HEAD git mode, keeps and names one you changed, and leaves your own tests alone, unnamed; a test you copy back later is never removed | 0, 2, 14 | `git checkout -- <path>` for a removed file; for one it names, "Tests of keel's own tools" |
 | `scripts/jobs/declare_no_app.py` | every update | when the update introduces `layers.app` for a composition root the project removed, sets it to `null` and declares the smoke marker and run target that need it | 0, 1, 2, 14 | on 1, make the edits its message names by hand; on 2 over a conflicted file, resolve each file it names, then run the command it prints, which finishes the update; on 2 otherwise, git could not read the pre-update manifest; on 14, repair config/project.json and rerun |
-| `scripts/jobs/keep_edited_retired.py --carry AGENT.md:AGENTS.md --list-carried` | every update | writes nothing; names on stderr each file the first row carried to its new name, and whether that file holds a conflict, so the names stand beside the conflicts the next rows list | 0, 2, 14 | on 0, resolve each conflict it names; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
-| `scripts/jobs/stamp_docs.py` | every update | gives each governed document of the project that has no `schema:` line the stamp the template ships, as the first frontmatter key, and names a document it cannot stamp (another `schema:` value, no frontmatter block, a conflict hunk) on stderr | 0, 1, 2, 14 | on 1, correct the `schema:` line it names, then `python3 scripts/jobs/stamp_docs.py`; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
+| `scripts/jobs/keep_edited_retired.py --carry AGENT.md:AGENTS.md --carry CHANGELOG.md:docs/internals/CHANGELOG.md --list-carried` | every update | writes nothing; names on stderr each file the first row carried to its new name, and whether that file holds a conflict, so the names stand beside the conflicts the next rows list | 0, 2, 14 | on 0, resolve each conflict it names; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
+| `scripts/jobs/stamp_docs.py` | every update | gives each governed document of the project that has no `schema:` line the stamp the template ships, as the first frontmatter key, and names a document it cannot stamp (a `schema:` value check_A does not know, no frontmatter block, a conflict hunk) on stderr | 0, 1, 2, 14 | on 1, correct the `schema:` line it names, then `python3 scripts/jobs/stamp_docs.py`; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
 | `scripts/jobs/resolve_stamp_conflicts.py` | every update | settles a sole frontmatter date hunk to the later date, or inserts the template's leading schema line above the project's edited first key; rebuilt sides must match Git’s merge outputs from stages 2/1/3, retaining clean changes, and refusals are named on stderr | 0, 2, 14 | on 0, resolve each conflict it names; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
 | `scripts/jobs/restamp_docs.py` | every update | restamps the documents the update changed | 0, 1, 2, 14 | on 1, fix each stamp it names, then `make restamp-docs`; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
 
@@ -944,7 +1054,7 @@ renders anything.
    `copier update --conflict inline` to the snapshot with the set's answers
    given again, committed, so a question the tag did not ask takes the set's
    answer and not its default. The previous release is the newest dated
-   `## [X.Y.Z]` heading of `CHANGELOG.md` whose tag exists and is a strict
+   `## [X.Y.Z]` heading of `docs/internals/CHANGELOG.md` whose tag exists and is a strict
    ancestor of `HEAD`, so a run on a commit that already carries the new tag
    updates from the release before it. With no such tag the
    canary exits 2 before it renders anything; `CANARY_FLAGS="--path fresh"`
@@ -976,7 +1086,7 @@ step says what failed:
 | `verify` | the project's own `make verify` is red; every `pass` line names this step too |
 
 A passing project is deleted. A failing one is kept at
-`<scratch root>/<run>/<set>-<path>`, named on stderr with its log beside it,
+`<scratch root>/<run>/<set>-<path>`, named on stderr with the last 60 lines of its log, the whole log beside it,
 and the run exits 1 naming each kept project. Every set runs even after one
 fails. The scratch root is config/project.json `canary.scratch_root`, `.canary`
 in the checkout, which git ignores; `KEEL_CANARY_SCRATCH` moves it, for

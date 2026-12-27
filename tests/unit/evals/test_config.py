@@ -2,7 +2,10 @@
 title: Unit — eval configuration, refused by its dotted key
 kind: tests
 layer: n/a
-summary: parse_config reads the config/project.json `evals` block from a dict and the case and report schemas through an injected reader, so no disk is touched; each bad value (a threshold outside 0 < t <= 1 or of the wrong type, a negative or non-integer max_calls, an empty or non-string model, non-object model_options, an absolute or parent-escaping path, a missing block, a missing or unknown key) is a ConfigError naming the dotted key, an int threshold of 1 is accepted, and schema_version comes from the schema's const, never from code. A refusal carries the `evals.report_dir` it could still read as a safe relative path (None when that key itself is bad), so the CLI can remove a stale report.
+summary: Tests how the `evals` settings are read: each bad value is refused with its full dotted key, and the case schema version comes from the schema file, never from code. No disk is touched, except by the cases that load through the config loader.
+
+A refusal carries the `evals.report_dir` it could still read, or None when that key
+itself is bad. The command uses it to remove a stale report.
 """
 
 import copy

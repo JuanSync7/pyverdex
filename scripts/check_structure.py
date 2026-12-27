@@ -1,7 +1,16 @@
 #!/usr/bin/env python3
 """
 title: check_structure — the deterministic conventions gate
-summary: Stdlib-only, 3.6-safe enforcement of CONVENTIONS.md — labeling, taxonomy, package boundaries, tool/agent governance, manifest and ruleset parity, twin parity and promised pyproject settings in both twins, the machine-readable module contract, Makefile help parity, cross-reference resolution, leftover merge-conflict markers, check-catalogue parity, rosters, practice mechanisms, policy reachability, writer rerun declarations, make-target effect labels, child-process environments, ADR number spaces, and work naming (checks A-Z), then the project's own checks: each top-level module in the directory config/project.json structure.project_checks names (a key the template never ships), whose check(root) findings, returned or reported through err()/warn(), are reported as project:<stem> and whose every failure, a module name that is not a readable file included, is an error naming it (docs/adr/keel/K-0014-project-owned-structure-checks.md). A finding checks A-Z build from configured text never shows a value, member, key name or path segment that holds an `@`: each passes through config_loader.shown. Shared Markdown scanning follows CommonMark containers, fence boundaries and HTML blocks of types 1 to 7; inline comments are blanked outside fences. Exit 1 on judged errors; warnings never fail the build. The CLI refuses loader-refused project or practices files with exit 2 for a conflict hunk and 14 otherwise, and practices section faults with exit 14. ADR widths are bounded by file-name byte limits before allocation; policy pattern faults are one key-naming FAILED finding without pattern or exception text. Sections fully match [0-9]{1,4} before conversion; source rerun_proof section faults stay one FAILED finding. An absent manifest keeps its finding.
+summary: `make check`: verifies that the repository follows CONVENTIONS.md. Each lettered check below covers one rule, from document frontmatter and package boundaries to module headers and make-target labels. An error fails the build, a warning does not.
+
+After checks A to Z it runs the project's own: each top-level module in the
+directory config/project.json `structure.project_checks` names, whose `check(root)`
+findings are reported as `project:<stem>`. A failure in such a module is an error
+naming it (docs/adr/keel/K-0014-project-owned-structure-checks.md).
+
+A manifest or practices file the loader refuses ends the run at once: exit 2 for a
+conflict hunk and 14 otherwise. An absent manifest stays a finding. No finding shows
+configured text that holds an `@`.
 
 check_structure.py - enforce the project conventions (see CONVENTIONS.md).
 
@@ -90,7 +99,9 @@ Checks:
      and labels the result 'authored'; an undocumented module is silently
      DROPPED from the corpus entirely (ADR-K-0008). Every shell file under
      the same roots (scripts/shell_gate.py `kind`, minus shell.excluded_paths)
-     opens with a comment block carrying the same two lines (CONVENTIONS §1)
+     opens with a comment block carrying the same two lines (CONVENTIONS §1).
+     A module summary over SUMMARY_MAX characters is an error in the template
+     and a WARN in a generated project, whose code is its own
   P. Makefile help parity (ERR): every `## `-annotated target is one the
      `help` recipe's own grep pattern lists. The pattern is read out of the
      recipe, not restated here, so the check cannot agree with a wrong one;
@@ -100,8 +111,10 @@ Checks:
      citation names a numbered section — of CONVENTIONS.md unless a document
      is named in front of it (`docs/guides/python-style.md §3`). Links inside
      fenced or inline code are illustrations and are not checked.
-     CHANGELOG.md has one title, configured release and category headings,
-     and no deeper headings; missing or headingless history is an error.
+     The changelog (`changelog.path`) has one title, configured release and
+     category headings, and no deeper headings; missing or headingless
+     history, an entry above its preamble and a CHANGELOG.md at the root are
+     errors.
      No text file a commit could carry holds a line that opens or closes a
      merge conflict (scripts/jobs/conflict_guard.py's grammar)
   R. Check catalogue parity (ERR): docs/guides/deterministic-checks.md and
@@ -354,6 +367,10 @@ IGNORE_DIRS = {
     "htmlcov",
 }
 
+# FORMS, LAYERS, VISIBILITY_ORDER and REQUIRED_KEYS are the gate's copy of the one
+# definition config/project.json `document_frontmatter.schema` names, so that
+# check_A judges a tree whose config is broken;
+# tests/unit/scripts/test_document_frontmatter_owner.py fails when they differ.
 FORMS = {"guide", "reference", "index", "explanation", "runbook"}
 LAYERS = {"frontend", "backend", "shared", "app", "cross-cutting", "n/a"}
 # The frontmatter `visibility` vocabulary, least restrictive first: the order
@@ -1763,6 +1780,25 @@ def _tool_spec_body_findings(relpath, text, tool_effect):
 
 _TOOL_SPEC_KEY = ("tool_spec", "schema")
 _TOOL_SPEC = ".".join(_TOOL_SPEC_KEY)
+_TOOL_SPEC_VERSIONS = ("keel-tool-spec/1",)
+# Where an owner file names the version of the format it defines, as one family/n
+# value (ADR-K-0028). The files written to the format carry no line of their own.
+_OWNER_VERSION_KEY = "x-format-version"
+
+
+def _owner_version_problem(schema, known):
+    """What is wrong with the format version an owner file states, as a phrase, or
+    "" for one of *known*. A file that states none was written before the version
+    was, so it is the oldest known version."""
+    stated = schema.get(_OWNER_VERSION_KEY, known[0])
+    if stated in known:
+        return ""
+    return (
+        "names format version %s in `%s`, which this check does not read "
+        "(known: %s); take the file and scripts/check_structure.py from one keel "
+        "version with `copier update`, or restore the line"
+        % (_shown(stated), _OWNER_VERSION_KEY, ", ".join(known))
+    )
 
 
 def _owner_file(manifest, key, noun):
@@ -1823,6 +1859,9 @@ def _tool_spec_policy(manifest):
     schema, schema_rel, errs = _owner_file(manifest, _TOOL_SPEC_KEY, "tool spec")
     if schema is None:
         return None, errs
+    problem = _owner_version_problem(schema, _TOOL_SPEC_VERSIONS)
+    if problem:
+        return None, ["%s: %s %s" % (_TOOL_SPEC, _shown(schema_rel), problem)]
     problem = _tool_spec_schema_problem(schema)
     if problem:
         return None, [
@@ -4584,6 +4623,7 @@ def check_M():
 
 _MODULE_HEADER_KEY = ("module_header", "schema")
 _MODULE_HEADER = ".".join(_MODULE_HEADER_KEY)
+_MODULE_HEADER_VERSIONS = ("keel-module/1",)
 # The header keys the checks read by name; the owner file must describe each, or
 # a check would judge a key its own parser never extracts.
 _HEADER_KEYS_READ = ("title", "summary", "effect", "rerun", "rerun_proof")
@@ -4629,6 +4669,9 @@ def _module_header_policy(manifest):
     )
     if schema is None:
         return None, errs
+    problem = _owner_version_problem(schema, _MODULE_HEADER_VERSIONS)
+    if problem:
+        return None, ["%s: %s %s" % (_MODULE_HEADER, _shown(schema_rel), problem)]
     problem = _header_schema_problem(schema)
     if problem:
         return None, [
@@ -4717,6 +4760,33 @@ def _module_header_findings(files, policy):
                 % (relpath, " and ".join(m + ":" for m in missing))
             )
     return errs
+
+
+# One or two plain sentences: the text a corpus search returns and an agent reads
+# to choose a file.
+SUMMARY_MAX = 300
+
+
+def _long_summary_findings(files, policy):
+    """files: {relpath: source text} -> one string per module whose `summary:`,
+    read with *policy*, is over SUMMARY_MAX characters. Pure; the walk and the
+    tier are check_O's. A module with no header or no parse is not reported
+    here: _module_header_findings and check_D do that."""
+    found = []
+    for relpath in sorted(files):
+        try:
+            doc = ast.get_docstring(_tree_of(files[relpath], relpath))
+        except UNPARSEABLE:  # noqa: DROP001 -- check_D's _parse_python reports a parse failure over the same roots
+            continue
+        length = len(_module_meta(doc or "", policy).get("summary") or "")
+        if length > SUMMARY_MAX:
+            found.append(
+                "%s: module summary is %d characters, over the limit of %d -- say "
+                "in one or two sentences what the module does and who needs it, and "
+                "move the other facts into paragraphs below the header (see "
+                "docs/guides/python-style.md)" % (relpath, length, SUMMARY_MAX)
+            )
+    return found
 
 
 def _shell_header(text):
@@ -4820,7 +4890,8 @@ def check_O():
     and labels the result 'authored', and a module with no docstring at all is
     silently dropped from the corpus — an agent's map of the project is then
     confidently incomplete, at exit 0. A shell file is held to the same two
-    lines in its opening comment block (_shell_header). The keys its parser
+    lines in its opening comment block (_shell_header). A module summary over
+    SUMMARY_MAX is an error in the template and a WARN in a project. The keys its parser
     reads come from the module header owner file, `module_header.schema`, read
     once and only when the walk meets a module; an unusable one is a single
     error and nothing is judged."""
@@ -4855,6 +4926,11 @@ def check_O():
         return
     for e_ in _module_header_findings(files, policy):
         err(e_)
+    # A project's code is its own, so an update must not fail it for a long
+    # summary; copier.yml marks the template, whose modules are ours.
+    in_template = os.path.exists(os.path.join(ROOT, "copier.yml"))
+    for text in _long_summary_findings(files, policy):
+        (err if in_template else warn)(text)
     texts = {}
     for relpath in sorted(shell):
         text = _read_text(os.path.join(ROOT, relpath), err)
@@ -5419,8 +5495,29 @@ def _crossref_findings(files, tree, scan=None):
     return errs
 
 
-def _changelog_heading_findings(files, manifest):
-    """Refuse absent history and headings outside the configured depth grammar."""
+# Where a changelog is refused, whatever `changelog.path` says.
+_ROOT_CHANGELOG = "CHANGELOG.md"
+
+
+def _entry_above_the_preamble(lines, headings):
+    """The 1-based line of a list item that opens the text above the first
+    release heading, or None. A preamble may hold a list; an entry pasted over
+    the preamble, or left with no heading at all, is under no release."""
+    depths = {line: depth for line, depth, _heading in headings}
+    for number, line in enumerate(lines[_frontmatter_end(lines) :], 1):
+        number += _frontmatter_end(lines)
+        if depths.get(number, 1) != 1:
+            return None
+        text = line.strip()
+        if not text or number in depths or _SETEXT_UNDERLINE.fullmatch(text):
+            continue
+        return number if _ITEM_START.match(text) else None
+    return None
+
+
+def _changelog_findings(files, manifest):
+    """Refuse a changelog at the root, absent history, an entry above the
+    preamble and headings outside the configured depth grammar."""
     # The rule is owed where the project declares a heading grammar or keeps a
     # changelog, as check_Z is silent with neither a work_naming block nor a
     # plan doc: a refused manifest is already an error, and a tree with neither the block
@@ -5428,18 +5525,49 @@ def _changelog_heading_findings(files, manifest):
     if manifest is _REFUSED:
         return []
     declared = isinstance(manifest, dict) and "changelog" in manifest
-    if not declared and "CHANGELOG.md" not in files:
-        return []
+    key = ("changelog", "path")
     try:
+        path = config_loader.resolve(
+            manifest,
+            config_loader.rows(key),
+            config_loader.CONFIG_FILE,
+            stream=io.StringIO(),
+        )[key]
+        at_root = sorted(
+            name for name in files if name.casefold() == _ROOT_CHANGELOG.casefold()
+        )
+        if not declared and path not in files and not at_root:
+            return []
         categories, unreleased, release = config_loader.changelog_headings(
             manifest, stream=io.StringIO()
         )
     except config_loader.ConfigError as exc:
         return list(exc.lines)
-    if "CHANGELOG.md" not in files:
-        return ["CHANGELOG.md:1: missing changelog -- restore its title and history"]
-    findings = []
-    headings = list(_markdown_headings(_unfenced_lines(files["CHANGELOG.md"])))
+    findings = [
+        "%s:1: changelog at the repository root -- %s, then rebase its "
+        "relative links"
+        % (
+            name,
+            "set changelog.path to a file below the root and move it there"
+            if path == name
+            else "merge it into %s and remove it" % path
+            if path in files
+            else "git mv it to %s" % path,
+        )
+        for name in at_root
+    ]
+    if path not in files:
+        return findings or [
+            "%s:1: missing changelog -- restore its title and history" % path
+        ]
+    lines = _unfenced_lines(files[path])
+    headings = list(_markdown_headings(lines))
+    entry = _entry_above_the_preamble(lines, headings)
+    if entry is not None:
+        findings.append(
+            "%s:%d: changelog entry above the preamble -- move it under "
+            "`## %s`" % (path, entry, unreleased)
+        )
     titles = 0
     for line, depth, heading in headings:
         if depth == 1:
@@ -5453,13 +5581,13 @@ def _changelog_heading_findings(files, manifest):
             valid = False
         if not valid:
             findings.append(
-                "CHANGELOG.md:%d: invalid depth-%d heading %s -- use one title, "
+                "%s:%d: invalid depth-%d heading %s -- use one title, "
                 "configured releases and categories, and no deeper headings "
-                "(changelog.headings)" % (line, depth, _quoted(heading))
+                "(changelog.headings)" % (path, line, depth, _quoted(heading))
             )
     if not titles:
         findings.append(
-            "CHANGELOG.md:1: expected one depth-one title -- add the changelog title"
+            "%s:1: expected one depth-one title -- add the changelog title" % path
         )
     return findings
 
@@ -5589,7 +5717,7 @@ def check_Q():
     manifest = _read_json_config(os.path.join("config", "project.json"))
     if manifest is _NO_DATA:
         manifest = {}
-    for finding in _changelog_heading_findings(files, manifest):
+    for finding in _changelog_findings(files, manifest):
         err(finding)
     for finding in _conflict_marker_findings():
         err(finding)
@@ -6139,9 +6267,17 @@ def check_S():
 # or guide section that does not exist — the cdmon lesson, applied to the
 # practices registry. ruff and mypy references are external tools' vocabularies
 # and are accepted as written (the tools themselves reject an unknown code).
+#
+# `template-test:` names a test that proves the template's own tool and stays in
+# the template. There it must exist, and tests/integration/test_copier_shipping.py
+# holds it to a path copier leaves out, so the form cannot hide a test that
+# ships. A generated project has no such file: the one `_commit` its answers file
+# records names the version that proved the claim, and nothing is fetched.
 
-_MECHANISM_RE = re.compile(r"^(check|script|test|make|doc|ruff|mypy):(.+)$")
-_MECHANISM_FORMS = "check:CHECK-<LETTER> | script:<path> | test:<path> | make:<target> | doc:<path>[ §N] | ruff:<CODE> | mypy:<flag>"
+_MECHANISM_RE = re.compile(
+    r"^(check|script|test|template-test|make|doc|ruff|mypy):(.+)$"
+)
+_MECHANISM_FORMS = "check:CHECK-<LETTER> | script:<path> | test:<path> | template-test:<path> | make:<target> | doc:<path>[ §N] | ruff:<CODE> | mypy:<flag>"
 
 
 def _registered_check_ids(path=None):
@@ -6243,6 +6379,35 @@ def _practice_mechanism_finding(pid: str, reason: str) -> str:
     )
 
 
+_ANSWERS_FILE = ".copier-answers.yml"
+
+
+def _template_test_reason(value: str, tree: Set[str]) -> Optional[str]:
+    """Why `template-test:` *value* does not resolve, or None. In the template
+    (copier.yml in *tree*) the test must exist; in a project the answers file
+    must record the one template commit that proved it. That file is read by
+    line, as record_gate_baseline.py reads it: the gate has no YAML parser."""
+    if "copier.yml" in tree:
+        if value in tree:
+            return None
+        return "claims template-test '%s', which does not exist" % _shown(value)
+    text = _optional_text(_ANSWERS_FILE) or ""
+    key = "_commit:"
+    commits = [
+        line[len(key) :].strip(" \t'\"")
+        for line in text.splitlines()
+        if line.startswith(key)
+    ]
+    if len(commits) == 1 and commits[0] not in ("", "null", "None", "~"):
+        return None
+    return (
+        "claims template-test '%s', a test that stays in the template, and %s "
+        "records no single `_commit` that says which version proved it -- "
+        "restore the line from git, or name a test in this tree with test:<path>"
+        % (_shown(value), _ANSWERS_FILE)
+    )
+
+
 def _mechanism_reason(ref, check_ids, tree, make_targets, sections_of):
     """Why `ref` does not name a real mechanism, as the clause that follows the
     claimant -- or None when it resolves. Shared with check_V so that "name the
@@ -6271,6 +6436,8 @@ def _mechanism_reason(ref, check_ids, tree, make_targets, sections_of):
     elif form in ("script", "test"):
         if value not in tree:
             return "claims %s '%s', which does not exist" % (form, _shown(value))
+    elif form == "template-test":
+        return _template_test_reason(value, tree)
     elif form == "make":
         if value not in make_targets:
             return "claims `make %s`, and the Makefile has no such target" % _shown(

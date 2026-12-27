@@ -2,7 +2,7 @@
 title: Unit — model call limits
 kind: tests
 layer: backend
-summary: models/limits.py reads an adapter's time limit from config/project.json `models.timeout_seconds`, refuses an adapter the map does not name as config_loader.NotSet naming the key and the adapter rather than leaving its call unbounded, refuses an empty map, and refuses a limit that is not a number above zero or is past threading.TIMEOUT_MAX through scripts/config_loader.py, naming the key and the adapter. `max_reply_bytes` reads `models.max_reply_bytes`, refusing a value below 1 or past sys.maxsize.
+summary: Tests that every model adapter has a time limit and a reply-size limit, read from config/project.json `models`. An adapter with no entry is refused by name rather than left to run without a limit.
 """
 
 import json

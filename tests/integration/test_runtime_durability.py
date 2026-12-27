@@ -2,7 +2,7 @@
 title: Integration — durable runs via the file checkpointer
 kind: tests
 layer: backend
-summary: FileCheckpointer survives a crash on disk; a resumed run continues from the cursor; a checkpointer names a saved run for a message, a FileCheckpointer by the file a user removes to start afresh. A key one run holds is refused to a second as runtimes.RunBusy, and is free again once the holder ends or is killed.
+summary: Tests that a run saved to disk survives a crash and continues where it stopped. A run that is in progress cannot be started a second time (RunBusy), and it is free again once its process ends or is killed.
 """
 
 import os

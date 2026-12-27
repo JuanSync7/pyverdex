@@ -1,6 +1,10 @@
 """
 title: markdown_reader — how the gates read a Markdown document
-summary: The one Markdown grammar the gate scripts share, by CommonMark containers and GitHub's anchors. It gives a document's lines with fences, HTML blocks of types 1 to 7 and closed inline comments blanked, its paragraphs, code spans, headings, anchors, numbered sections and link targets. Text goes in and values come out; it opens no file and reports no finding. scripts/check_structure.py judges what it returns and hands on its names, and scripts/jobs/review_docs.py reads prose through it: importing this module puts no check_structure read in a copier job's conflict guard. Not for tables, tool-spec sections or `§N` citations, which are check_structure's own.
+summary: Reads a Markdown document by CommonMark's containers and GitHub's anchors, for every gate that judges prose: lines with code and comments blanked, headings, anchors, numbered sections and links. It opens no file and reports no finding.
+
+scripts/jobs/review_docs.py reads prose through it and not through check_structure,
+whose file reads would join a copier job's conflict guard. Tables, tool-spec
+sections and `§N` citations are check_structure's own.
 """
 
 # 3.6-safe and stdlib-only: the pre-commit hook runs check_structure, which

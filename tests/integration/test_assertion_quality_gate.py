@@ -2,7 +2,11 @@
 title: Integration — every test function shows it can fail
 kind: tests
 layer: n/a
-summary: The assertion-quality gate. It reads every test function under config/project.json `test_quality.assertions.roots` through tests/assertion_quality.py and fails, naming file, line and function, one with no assertion (in its body or in a helper it calls, followed `test_quality.assertions.helper_depth` calls deep), with a recognised tautology, or with a handler in its body that swallows the exception. The bounded expression judge includes literal folds, walrus values, unshadowed builtin quantifiers, identity membership and stable boolean complements. A test `test_quality.assertions.exempt` names with a reason is let through, an excuse whose test the gate does not fail is red, and a run that reads no test function fails. Invalid policy values raise SourceTreeError with the loader's diagnostic lines and key names. tests/unit/test_assertion_quality.py checks each form in a temporary tree. Not a check_* letter: the letters A to Z are taken.
+summary: Fails a test function that cannot fail: one with no assertion, with an assertion that is always true, or with a handler that swallows the exception. config/project.json `test_quality.assertions` sets the folders, the helper depth and the excused tests.
+
+tests/assertion_quality.py holds the rules, and tests/unit/test_assertion_quality.py
+checks each one in a temporary tree. An excuse whose test the gate does not fail is red,
+and so is a run that reads no test.
 """
 
 import sys

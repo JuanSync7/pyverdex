@@ -2,10 +2,19 @@
 title: Test helper — copy recipe scripts and listed files with their imports
 kind: tests
 layer: n/a
-summary: copy_with_imports copies the files a fixture lists, and every literal relative .py or .sh path named by the recipes it is given, from a project root into a scratch directory, each at its own relative path, together with every project module a listed Python file imports, followed to its end; imports_closure is the list it copies, including loaded parent package initializers and their imports. An import resolves the way the copied file meets it at run time: first against the importer's own directory (a script's directory is the head of its sys.path), then against scripts/, which every tests/ helper and scripts/jobs/ module puts on its path, then against the repo root, which a module importing `from scripts import x` or `from scripts.x import y` puts on its path. An import of the project that none of these holds raises AssertionError naming the importer and the module, before anything is written, never a silent skip: an absolute import is the project's when one of those roots holds its first segment as a module or a directory, and a relative import always is. tests/source_tree.py import_edges reads the imports, so an import inside a function counts and a standard-library or installed name never resolves to a project file. A fixture that lists its entry scripts this way keeps starting when one of them begins importing a new sibling; a hand-kept list does not. A listed file that does not exist raises AssertionError naming it, before anything is written. Recipe paths are literal, including quoted paths and shell substitutions; computed recipe paths must be listed explicitly, and a recipe path with a `..` part raises AssertionError naming it, since its copy would land outside the scratch directory. It cannot see an import made through importlib or `__import__`, or one a module finds through a sys.path entry other than those three; that file stays the calling test's to list.
+summary: Copies the scripts a test needs into a scratch directory, together with every project module they import. A test that lists its files by hand breaks when a script gains an import; one that uses this does not.
 effect: writes
 rerun: fixed-point
-rerun_proof: tests/integration/test_script_copy.py
+rerun_proof: template-test:tests/integration/test_script_copy.py
+
+An import is resolved as the copied file would meet it at run time: first beside the
+importer, then in scripts/, then from the repository root. A project import that none of
+these holds, a missing listed file, or a recipe path with a `..` part raises
+AssertionError naming it, before anything is written.
+
+It cannot see an import made through importlib or `__import__`, one found through any
+other sys.path entry, or a recipe path computed at run time. The calling test lists
+those files itself.
 """
 
 import ast
@@ -14,8 +23,10 @@ import posixpath
 import re
 import shutil
 
+import bounded_cache
 import source_tree
 
+_CHECKOUT = os.path.realpath(os.path.join(os.path.dirname(__file__), os.pardir))
 _PY = ".py"
 # Every tests/ helper and scripts/jobs/ module puts scripts/ on its sys.path.
 _SHARED_ROOT = "scripts/"
@@ -26,6 +37,76 @@ _REPO_ROOT = ""
 _RECIPE_SCRIPT = re.compile(
     r"(?<![\w./-])(?:\./)?((?:[\w.-]+/)+[\w.-]+\.(?:py|sh))(?=[^\w./-]|$)"
 )
+
+
+def _loads(root, importer):
+    """Every project file that running *importer* loads, parent packages'
+    initializers included. Raises AssertionError as imports_closure does."""
+    found = []
+    own = posixpath.dirname(importer)
+    search_roots = [own + "/" if own else "", _SHARED_ROOT, _REPO_ROOT]
+    unresolved = source_tree.unresolved_imports(root, [importer], search_roots)
+    if unresolved:
+        raise AssertionError(
+            "cannot copy from %s: %s"
+            % (
+                root,
+                "; ".join(
+                    "%s:%d imports %s, which no file holds" % miss
+                    for miss in unresolved
+                ),
+            )
+        )
+    statements = {
+        node.lineno: node
+        for node in ast.walk(source_tree.parse(root, importer))
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+    }
+    for _importer, lineno, imported in source_tree.import_edges(
+        root, [importer], search_roots
+    ):
+        loaded = [imported]
+        directory = posixpath.dirname(imported)
+        # A search root is a sys.path entry, not a loaded package. Parent
+        # packages belong to execution copies, not to policy import edges.
+        statement = statements[lineno]
+        if isinstance(statement, ast.Import):
+            names = [alias.name for alias in statement.names]
+        elif not statement.level:
+            names = [statement.module or ""] + [
+                (statement.module or "") + "." + alias.name for alias in statement.names
+            ]
+        else:
+            names = []
+        anchor = ""
+        for prefix in search_roots if names else []:
+            if not imported.startswith(prefix):
+                continue
+            module = imported[len(prefix) : -len(_PY)].replace("/", ".")
+            module = module.removesuffix(".__init__")
+            if any(name == module or name.startswith(module + ".") for name in names):
+                anchor = prefix.rstrip("/")
+                break
+        while directory and directory != anchor:
+            initializer = directory + "/__init__.py"
+            if os.path.isfile(os.path.join(root, initializer)):
+                loaded.append(initializer)
+            directory = posixpath.dirname(directory)
+        found.extend(loaded)
+    return tuple(found)
+
+
+# Each scratch project a test builds asks for the same scripts again, and parsing them
+# took 84% of the traceability gate's test file.
+_checkout_loads = bounded_cache.bounded(_CHECKOUT)(_loads)
+
+
+def _loaded_by(root, importer):
+    """*_loads*, remembered for this checkout only: a scratch root is edited between
+    calls, and the checkout is not edited while its tests run."""
+    if os.path.realpath(root) == _CHECKOUT:
+        return _checkout_loads(_CHECKOUT, importer)
+    return _loads(root, importer)
 
 
 def imports_closure(root, relpaths, *, recipes=()):
@@ -56,62 +137,10 @@ def imports_closure(root, relpaths, *, recipes=()):
     todo = sorted(rel for rel in seen if rel.endswith(_PY))
     while todo:
         importer = todo.pop()
-        own = posixpath.dirname(importer)
-        search_roots = [own + "/" if own else "", _SHARED_ROOT, _REPO_ROOT]
-        unresolved = source_tree.unresolved_imports(root, [importer], search_roots)
-        if unresolved:
-            raise AssertionError(
-                "cannot copy from %s: %s"
-                % (
-                    root,
-                    "; ".join(
-                        "%s:%d imports %s, which no file holds" % miss
-                        for miss in unresolved
-                    ),
-                )
-            )
-        statements = {
-            node.lineno: node
-            for node in ast.walk(source_tree.parse(root, importer))
-            if isinstance(node, (ast.Import, ast.ImportFrom))
-        }
-        for _importer, lineno, imported in source_tree.import_edges(
-            root, [importer], search_roots
-        ):
-            loaded = [imported]
-            directory = posixpath.dirname(imported)
-            # A search root is a sys.path entry, not a loaded package. Parent
-            # packages belong to execution copies, not to policy import edges.
-            statement = statements[lineno]
-            if isinstance(statement, ast.Import):
-                names = [alias.name for alias in statement.names]
-            elif not statement.level:
-                names = [statement.module or ""] + [
-                    (statement.module or "") + "." + alias.name
-                    for alias in statement.names
-                ]
-            else:
-                names = []
-            anchor = ""
-            for prefix in search_roots if names else []:
-                if not imported.startswith(prefix):
-                    continue
-                module = imported[len(prefix) : -len(_PY)].replace("/", ".")
-                module = module.removesuffix(".__init__")
-                if any(
-                    name == module or name.startswith(module + ".") for name in names
-                ):
-                    anchor = prefix.rstrip("/")
-                    break
-            while directory and directory != anchor:
-                initializer = directory + "/__init__.py"
-                if os.path.isfile(os.path.join(root, initializer)):
-                    loaded.append(initializer)
-                directory = posixpath.dirname(directory)
-            for target in loaded:
-                if target not in seen:
-                    seen.add(target)
-                    todo.append(target)
+        for target in _loaded_by(root, importer):
+            if target not in seen:
+                seen.add(target)
+                todo.append(target)
     return sorted(seen)
 
 

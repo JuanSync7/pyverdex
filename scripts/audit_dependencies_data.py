@@ -2,8 +2,16 @@
 title: audit_dependencies_data — the closed vocabulary scripts/audit_dependencies.py keeps in prose after a secret word
 kind: script
 layer: n/a
-summary: Data, not logic (CONVENTIONS §18). In the prose clause that follows a secret word in a diagnostic npm printed, scripts/audit_dependencies.py keeps a word only when it is in this vocabulary, matched without case and without the punctuation around it, and hides every other word, so a value of a shape no one named is hidden rather than shown. `LINKING_WORDS` are the function words prose puts between a secret word and its value or its cause (`the password was set to`, `token is not`). `CAUSE_WORDS` maps each word that names a cause to the message the installed npm 11 or Node.js 24 prints that holds it, quoted from npm's source or read live from Node.js. A clause ends at a sentence's end or the line's; `CLAUSE_WORDS` is how many of its words are judged one at a time, and the rest of a longer one is hidden whole. A word added here is shown wherever it follows a secret word, so a password that is one of these words is shown: add a word only from a message npm or Node.js prints. Imports nothing, reads nothing and writes nothing.
+summary: Data, not logic (CONVENTIONS §18): the words scripts/audit_dependencies.py may show after a secret word in an npm message. Every other word there is hidden, so an unknown value is hidden rather than shown.
 effect: read-only
+
+`LINKING_WORDS` are the words prose puts between a secret word and its value or
+cause. `CAUSE_WORDS` maps each cause word to the npm 11 or Node.js 24 message that
+prints it. `CLAUSE_WORDS` is how many words are judged one at a time; the rest of a
+longer clause is hidden whole.
+
+A password that is one of these words is shown. Add a word only from a message npm
+or Node.js prints.
 """
 
 __all__ = ["CAUSE_WORDS", "CLAUSE_WORDS", "LINKING_WORDS"]

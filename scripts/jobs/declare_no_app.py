@@ -3,10 +3,23 @@
 title: declare_no_app — a project whose composition root is gone stays green across copier update
 kind: script
 layer: n/a
-summary: A copier `after` migration on `copier update`. A project generated before config/project.json carried `layers.app`, and that deleted src/app as the template then advised, receives `"app": {"path": "src/app", ...}` from the update, and check_H errors on a path that does not exist. When the declared path is absent from the tree and the pre-update manifest (`git cat-file blob HEAD:./config/project.json`, read-only, through review_docs' `git_argv` and the allowlisted environment) had no `layers.app`, this job makes the three edits src/app/README.md names for a project with no composition root: `layers.app` becomes null; each bare marker of the smoke test that needs the composition root (tests/smoke/test_app_runs.py `pytestmark`) is declared in `make_targets.empty_test_selections`; each literal Makefile target whose recipe runs scripts/run_app.py is added to `make_targets.effect_proof_skip`. Rule heads join odd trailing backslashes, but recipe comments are checked on each physical line and a final continued line is read. Nested `$(...)` and `${...}` expansions stay whole; a standalone function call does not replace the current targets. An app runner target holding an expansion is named with its Makefile line and "cannot be declared, name it by hand": the job exits 1 before writing anything, so unchanged retries refuse again. A smoke test this Python cannot parse is named with the edit to make by hand, exit 1, and nothing is written. Unescaped single-character references also require expansion; paired dollars stay literal. It names what it did on stderr. config/project.json is edited as text, so no other byte moves, and an edit that does not parse back to exactly the intended manifest is refused: nothing is written, the edits are named on stderr, exit 1; a write of the manifest that fails with an OSError is reported, exit 1, and leaves the manifest's bytes as they were, since the new text replaces it in one rename (a temporary that could not be removed is named in the report). A project that declared `layers.app` itself is left to check_H. A manifest that holds a conflict hunk is refused with conflict_guard's line, exit 2, and any other unusable manifest is refused with exit CONFIG (14); an absent manifest is left untouched; a git failure exits 2. Run as a script, it first asks scripts/jobs/conflict_guard.py whether a module it imports from the project, or a fixed project file those modules declare reading in `PROJECT_READS`, holds a conflict hunk, and if one does it names each file and the rerun command (run as a migration with `--finish-with`, the command that finishes the update) and exits 2 instead of dying on the import or the read. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links are allowed; a rewrite refuses a missing target at publication entry. Checks judge paths at call time, not a link swapped before writing.
+summary: A `copier update` migration for a project that deleted `src/app`: it records in config/project.json that the project has no app to run, so the update does not turn its checks red.
 effect: writes
 rerun: fixed-point
-rerun_proof: test:tests/integration/test_update_without_app.py
+rerun_proof: template-test:tests/integration/test_update_without_app.py
+
+A project generated before `layers.app` existed receives it from the update, and
+check_H then fails on the missing path. When the path is absent and the manifest at
+HEAD had no `layers.app`, this job makes the three edits src/app/README.md names:
+`layers.app` becomes null, the smoke test's markers go into
+`make_targets.empty_test_selections`, and each target that runs scripts/run_app.py
+goes into `make_targets.effect_proof_skip`. A project that declared `layers.app`
+itself is left to check_H.
+
+The manifest is edited as text, so no other byte moves, and only when the result
+parses to exactly the intended manifest. A case it cannot edit safely is named with
+the edit to make by hand, exits 1 and writes nothing. A git failure or a conflict
+hunk exits 2, and an unusable manifest exits 14.
 """
 
 # 3.6-safe and stdlib-only on purpose, like keep_edited_retired.py: copier runs

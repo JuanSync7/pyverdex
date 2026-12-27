@@ -2,7 +2,12 @@
 title: Integration — manifest refusals stop every discovered reader
 kind: tests
 layer: n/a
-summary: Discover Python entry points directly under scripts/, scripts/jobs/, scripts/hooks/ and evals/ by their main guard, then discover readers by auditing opens of config/project.json while running their smallest valid invocation. Readers must report one line and exit 2 for a conflict or 14 for another refusal. The invocation table supplies arguments and setup, never the reader roster; exceptions name their reason and fail when no longer discovered. The audit covers this process, not its children.
+summary: Checks that every command that reads config/project.json stops cleanly when that file is broken: one message, exit 2 for an unresolved merge conflict and 14 for any other fault. An update from the template can leave such a conflict behind.
+
+The commands are found by running each entry point and watching whether it opens the
+file, never from a list; the table here only gives their arguments. The watch covers
+this process, not its children. A generated project runs only the conflict case, because
+keel's own suite has run the others.
 """
 
 import ast
@@ -48,6 +53,7 @@ _ARGV = {
     "scripts/hooks/on_stop_triage.py": ("--execute",),
     "scripts/gate_evidence.py": ("--gate", "probe", "--", "make", "lint"),
     "scripts/install_sources.py": ("python_index",),
+    "scripts/jobs/record_shipped_targets.py": ("--template", "."),
     "scripts/jobs/keep_edited_retired.py": ("--template", ".", "--from", "HEAD"),
     "scripts/launch.py": ("--", "true"),
     "scripts/query_corpus.py": ("what",),
@@ -83,6 +89,13 @@ runpy.run_path(script, run_name="__main__")
 """
 
 
+# Each case starts every entry point once, about 20 s, so a project pays for one.
+_TEMPLATE_ONLY = pytest.mark.skipif(
+    not (_ROOT / "copier.yml").is_file(),
+    reason="template-only: a project judges its scripts on the conflict case",
+)
+
+
 def _files(root=_ROOT):
     try:
         return candidate_files(str(root))
@@ -113,7 +126,6 @@ def _entry_points(files):
 
 def _prepare(root, rel):
     # Reach reads hidden behind optional-tool and generated-project checks.
-    (root / "probe.sh").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     if rel == "scripts/record_gate_baseline.py":
         (root / "copier.yml").unlink(missing_ok=True)
         # Existing generated answers carry a real template ref; only the
@@ -131,6 +143,29 @@ def _prepare(root, rel):
         cfg.write_text("# probe\n", encoding="utf-8")
 
 
+def _copy(root, files, payload):
+    """Copy the project's files to *root* with *payload* as the manifest."""
+    for name in files:
+        src = _ROOT / name
+        if src.is_symlink() or not src.is_file() or "__pycache__" in src.parts:
+            continue
+        dest = root / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dest)
+    (root / _MANIFEST).write_text(payload, encoding="utf-8")
+    (root / "probe.sh").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+
+
+def _state(root):
+    """What tells one copy from the same copy after a write: each path's
+    inode, size, mode and change time."""
+    state = {}
+    for path in root.rglob("*"):
+        st = path.lstat()
+        state[path] = (st.st_ino, st.st_size, st.st_mode, st.st_ctime_ns)
+    return state
+
+
 def _assert_refusal(tmp_path, payload, expected):
     files = _files()
     entries = _entry_points(files)
@@ -141,17 +176,16 @@ def _assert_refusal(tmp_path, payload, expected):
     )[timeout_key]
     env = build_child_env(root=str(_ROOT), extra=hermetic_git.git_env_vars(tmp_path))
     readers, failures = [], []
+    root, clean = tmp_path / "tree", None
     for index, rel in enumerate(entries):
-        root = tmp_path / str(index)
-        for name in files:
-            src = _ROOT / name
-            if src.is_symlink() or not src.is_file() or "__pycache__" in src.parts:
-                continue
-            dest = root / name
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dest)
+        # One copy serves every entry point until a run or its preparation
+        # writes in it: a copy per entry point was most of this test's time.
+        if clean is None or _state(root) != clean:
+            if root.exists():
+                shutil.rmtree(root)
+            _copy(root, files, payload)
+            clean = _state(root)
         _prepare(root, rel)
-        (root / _MANIFEST).write_text(payload, encoding="utf-8")
         mark = tmp_path / ("opened-%d" % index)
         child_env = dict(env, PATH=str(root) + os.pathsep + env.get("PATH", ""))
         result = subprocess.run(
@@ -193,7 +227,6 @@ def _assert_refusal(tmp_path, payload, expected):
                     "%s: rc %s (wanted %s), stderr=%r"
                     % (rel, result.returncode, expected, result.stderr)
                 )
-        shutil.rmtree(root)
     assert readers, "discovered zero manifest readers"
     # Copier deliberately prunes the showcase script with its domain. In the
     # template, removing even that file must leave its excuse red.
@@ -212,10 +245,12 @@ def test_every_entry_point_that_reads_the_manifest_ends_a_conflict_hunk_at_2(tmp
     _assert_refusal(tmp_path, _HUNK, 2)
 
 
+@_TEMPLATE_ONLY
 def test_every_entry_point_that_reads_the_manifest_ends_a_duplicate_key_at_14(tmp_path):
     _assert_refusal(tmp_path, _DUPLICATE, 14)
 
 
+@_TEMPLATE_ONLY
 def test_every_entry_point_that_reads_the_manifest_ends_decoder_recursion_at_14(
     tmp_path,
 ):

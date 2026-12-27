@@ -2,7 +2,15 @@
 title: Unit — Claude Code headless backend (absent vs broken, and bounded)
 kind: tests
 layer: backend
-summary: Mirrors models/claude_code_headless.py. The adapter runs `claude -p` through scripts/resource_limits.py run_bounded with the allowlisted environment plus the credential names config/project.json `models.credential_env` declares for it, so a planted cloud credential never reaches the CLI, and gives the prompt on stdin, whole at any size and with a NUL byte, never as an argument; a binary that is not on PATH or not executable is ModelUnavailable (absent — a caller may skip), one that fails to start for another reason or a run that exits non-zero is RuntimeError (broken — a caller must not), and a clean run returns the stripped stdout. The CLI's time limit is config/project.json `models.timeout_seconds.claude-code-headless` and its output cap `models.max_reply_bytes`: a CLI past either has its session ended and is a RuntimeError naming the key, never ModelUnavailable. A broken allowlist is a ChildEnvError, never ModelUnavailable. The credential value the child was handed is replaced by `<hidden>` in the CLI's stderr and stdout before either leaves the adapter. Each stderr line, and each word of it, is judged for house credential shapes before truncation; any match hides the whole diagnostic. The CLI is a stand-in Python script written into the test's own directory; no real CLI is started.
+summary: Tests the adapter that runs the command-line model, with a stand-in script instead of the real tool. It covers a missing tool against a broken one, the time and output limits, and keeping credentials out of errors and replies.
+
+ModelUnavailable means the tool is absent, and a caller may skip. A RuntimeError means
+it is there and failed, and a caller must not skip. A broken child_env allowlist is a
+ChildEnvError, never a skip.
+
+The prompt goes in on stdin, so it may have any size and hold any byte. The child gets
+the allowlisted environment and this adapter's own credentials only. Its error output is
+checked for the shape of a credential before it is cut short; any match hides all of it.
 """
 
 import json

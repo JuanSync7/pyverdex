@@ -2,7 +2,10 @@
 title: Integration — whole-value regex checks consume the entire input
 kind: tests
 layer: n/a
-summary: Scans scripts/, src/, agents/ and models/ for match calls on literal dollar-terminated regexes, directly or through a named compiled pattern, regardless of MULTILINE flags. Synthetic modules prove the gate reports the unsafe forms and accepts fullmatch, prefix matches, escaped dollars and search/finditer scans. Dynamic patterns and cross-module bindings are outside this syntactic gate.
+summary: Fails a check of a whole value written as `match` with a pattern ending in `$`, because that accepts a trailing newline; `fullmatch` does not. It scans scripts/, src/, agents/ and models/.
+
+Prefix matches, escaped dollars and search or finditer scans are accepted. A pattern
+built at run time or imported from another module is not seen.
 """
 
 import ast

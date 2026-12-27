@@ -1,6 +1,10 @@
 """
 title: Selection guard — refuse narrowed full gates and runs with zero tests
-summary: A full gate accepts only configured harmless flag/value options in command-line tokens or shlex-parsed PYTEST_ADDOPTS; unknown tokens (including -k, -m, node ids and --deselect) and malformed environment quoting return ExitCode.USAGE, and an invalid allowlist returns ExitCode.CONFIG. The end-of-session verdict makes a run of zero tests exit 5, unless one bare marker make_targets.empty_test_selections declares is run over the configured suite with no -k or explicit path; a declared marker whose tests ran exits 1 as stale.
+summary: Stops a test run from looking complete when it was not. `make verify` refuses options that narrow the suite, such as `-k` or `-m`, and any run in which no test ran exits 5.
+
+Only the options config/project.json lists as harmless pass the full gate. Anything
+else, malformed PYTEST_ADDOPTS included, is ExitCode.USAGE, and a bad list is
+ExitCode.CONFIG. A marker declared empty whose tests ran exits 1 as stale.
 
 The Makefile runs this module before pytest so malformed PYTEST_ADDOPTS cannot
 escape as pytest's own parse error. Its --keel-full-gate option makes conftest

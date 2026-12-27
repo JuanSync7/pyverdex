@@ -2,7 +2,10 @@
 title: Integration — every format has one owner file or a written reason it has none
 kind: tests
 layer: n/a
-summary: The gate test for config/project.json `format_owners`, judged in process by scripts/format_owners.py. The closed list is the eight formats CMP-29.S3 names; each is listed under `owners` (the dotted config key that holds its owner file's path) or under `reasons` (why it has none yet), never both and never neither, and an id outside the list is refused. An owner key must resolve to a non-empty repo-relative path, the file must be readable JSON through scripts/config_loader.py, and no two formats may share a file. The unit cases pin each refusal on a made-up manifest, an empty block fails every format, and one case judges this tree. It does not judge a file's content: each owner file's own reader does that.
+summary: Checks that each of the eight file formats in config/project.json `format_owners` names the one file that defines it, or a written reason why it has none yet. A format in both lists, in neither, or sharing another's file is refused.
+
+An owner path must stay inside the repository and hold readable JSON. The gate does not
+judge what the file says: the reader of each file does that.
 """
 
 import json
@@ -190,6 +193,7 @@ def test_this_tree_lists_every_format_once_and_every_owner_file_reads():
     assert len(owners) >= 6, owners
     assert owners["module-header"] == "module_header.schema", owners
     assert "module-header" not in reasons, reasons
+    assert owners["document-frontmatter"] == "document_frontmatter.schema", owners
     assert fo.check(root) == []
 
 

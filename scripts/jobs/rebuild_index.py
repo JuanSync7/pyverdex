@@ -3,10 +3,14 @@
 title: Rebuild index job
 kind: script
 layer: n/a
-summary: Deterministic scheduled job — regenerates a doc index. No LLM. An explicit absolute output file authorizes its parent directory; relative outputs stay under the project root. Escapes exit USAGE before writing. Internal parent links are allowed and a link as the output itself is refused (USAGE); checks judge paths at call time. The index is published through scripts/atomic_write.py, so a failed write leaves the earlier file whole.
+summary: Writes a Markdown index of the documents under a folder, such as wiki/INDEX.md. Deterministic and no model.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_idempotence.py
+
+An output outside the project, or a link as the output, is USAGE before anything is
+written; an absolute output path authorizes its own folder. A failed write leaves
+the earlier file whole.
 """
 
 from __future__ import annotations

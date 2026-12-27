@@ -2,7 +2,11 @@
 title: Models public API
 layer: backend
 public_api: yes
-summary: IncompleteReply and ModelStartError are public RuntimeError subclasses for unfinished replies and process start failures; get_model(name) -> a ModelBackend the agents/app run on; choose_model(name) says which model that is and whether it was the registry default; CountedModel and ModelMeter hold a run's backend to its approved model-call count, approve_resume holds a saved run to the approved model and count and approve_same_flags to the flags it was started with, and approved_cap reads that count from config/project.json; redact and declared_secrets are the one step that keeps a credential out of any text an adapter returns or raises (HIDDEN stands where it was, and the string subclass RedactedText signals that a reply must not be scored); SessionBudget holds a long-lived caller to a total across all its runs, read by approved_session_cap, which check_session_total holds the per-run cap within.
+summary: What the agents and the app import to talk to a model: `get_model(name)` builds the configured backend, and the rest limits its calls, keeps credentials out of its replies and names its failures.
+
+`choose_model` says which model a name means and whether it was the default.
+`approve_resume` and `approve_same_flags` hold a saved run to what was approved.
+RedactedText marks a reply that must not be scored.
 """
 
 from .budget import (

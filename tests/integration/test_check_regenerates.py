@@ -2,8 +2,11 @@
 title: Integration — the target that regenerates what a check judges turns that check green
 kind: tests
 layer: n/a
-summary: A check target runs writers with `--check` (`$(PY) <script>.py ... --check`), and a `[tree]` target that runs one of those writers without `--check` is that check's remedy. When a check judges more than one artifact, some one `[tree]` target must run every writer the check runs, so the target a user is told to run after a change (such as `make exit-codes` after adding an ExitCode member) leaves the check green rather than red on the artifact it skipped. A check with no remedy fails too, unless `_EXCUSED` excuses it with a reason, and an excuse for a check that has gained a remedy or left the Makefile fails as stale; a pass that judges no check is a failure. Read from the Makefile with scripts/check_structure.py `make_target_rules` and `target_effects`; it runs nothing.
+summary: Fails a check that has no single make target to repair it. When a check compares several generated files, one [tree] target must rebuild them all, so the command a user is told to run leaves the check green.
 @covers Makefile
+
+`_EXCUSED` excuses a check with a reason, and a stale excuse fails. It reads the
+Makefile through check_structure and runs nothing. Judging no check fails.
 """
 
 import sys

@@ -2,7 +2,14 @@
 title: Integration — index_enforcer durable gap-fill
 kind: tests
 layer: backend
-summary: A crash mid-fill resumes via the checkpointer; already-filled gaps are not re-filled and authored summaries are untouched. A filling run is held to its approved count of model calls the way the other agents are: enforce(execute=True, fix_gaps=True) with no max_model_calls is a ValueError before any step, every fill goes through one run's models.ModelMeter so the call past the count raises models.CallCapReached and never reaches the model, and a saved run is resumed only on the model the run names and with no more gaps left than its count, else models.RunNotApproved before any call with the snapshot kept. The model is a fake patched in for the brain's get_model and every tool the brain runs as a child process is a stub, so no billed model and no real tree is reached. A confidential gap, or one that states no level, is never sent: no prompt names it or carries its text, and it stays unfilled.
+summary: Tests that the agent which fills in missing summaries can crash and resume without redoing work or overwriting a person's text. It also holds the agent to its approved number of model calls, and never sends it a confidential document.
+
+A run with no approved count is a ValueError before any step. A saved run resumes only
+on the same model, with no more gaps left than the count, else RunNotApproved is raised
+and the snapshot is kept.
+
+The model is a fake and every tool child is a stub, so no billed model and no real tree
+is reached.
 """
 
 import importlib

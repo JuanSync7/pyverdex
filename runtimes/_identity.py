@@ -2,7 +2,7 @@
 title: Request identity of a durable run
 layer: backend
 public_api: no
-summary: What binds a resume to the request that made the snapshot, shared by every engine: identity_record turns the request fields an agent declares into canonical JSON plus a SHA-256 digest of it, stamp makes a checkpointer record it in every snapshot it saves, and check_resume refuses a resume, as ResumeRefused naming the differing field, when the snapshot's identity differs from the resuming request's, when the snapshot records none (an old snapshot is refused, not trusted), or when the resume names none.
+summary: Makes sure a saved run is resumed only by the request that started it. The snapshot records the request's fields, and a resume that differs, or a snapshot that records none, is refused naming the field.
 """
 
 from __future__ import annotations

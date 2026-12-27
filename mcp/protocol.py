@@ -2,7 +2,13 @@
 title: MCP protocol core
 layer: backend
 public_api: no
-summary: ToolServer validates flat argument schemas before dispatch; unknown schema keywords refuse registration. A dependency-free Tool/ToolServer model and a JSON-RPC-over-stdio loop for MCP servers. run_stdio_server is a server's entry: it caps the process's address space at config/project.json `transports.serve.memory_cap_mb` and serves under scripts/resource_limits.py shutdown_owner, so SIGTERM or SIGINT while it waits for a request ends the loop at once, one during a request ends it after that response, and the process exits 0; end of stdin ends it too. Stdin is read as bytes, at most config/project.json `transports.mcp.max_request_bytes` of one line held: a line past it, one that is not UTF-8 and one that is not JSON are each answered -32700 with a null id, and the loop goes on. A tool result JSON cannot hold is a tool error, never the end of the server.
+summary: The MCP protocol with no dependency: a Tool and ToolServer model, and the loop that serves JSON-RPC over stdin and stdout. Both MCP servers run on `run_stdio_server`, which also caps memory and stops cleanly on SIGTERM.
+
+Arguments are checked against the tool's schema before its handler runs, and a
+schema with an unknown keyword is refused at registration. A line that is too long,
+not UTF-8 or not JSON is answered with -32700 and the loop goes on. A result JSON
+cannot hold is a tool error, never the end of the server. A stop signal during a
+request takes effect after its response.
 """
 
 from __future__ import annotations

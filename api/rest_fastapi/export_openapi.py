@@ -2,10 +2,13 @@
 title: Export OpenAPI schema
 kind: script
 layer: backend
-summary: Emit api/rest_fastapi/openapi.json from the live FastAPI app through atomic_write; failed publication preserves the earlier contract and identical output leaves the file untouched. The app reads config/project.json when it is imported, so a value the loader refuses there is CONFIG naming the file, never a broken app.
+summary: Writes api/rest_fastapi/openapi.json, the REST API's published contract, from the live app. Identical output leaves the file untouched and a failed write keeps the earlier one.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-openapi
+
+The app reads config/project.json when it is imported, so a value refused there is
+CONFIG naming the file, never a broken app.
 """
 
 # No `from __future__ import annotations`: the --check hook may run under an old

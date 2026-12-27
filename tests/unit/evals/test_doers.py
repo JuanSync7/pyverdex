@@ -2,7 +2,7 @@
 title: Unit — the agent step doers a case drives
 kind: tests
 layer: n/a
-summary: Each agent doer in evals.DOERS reads its case text as one JSON object holding exactly the step's named inputs, runs that agent's real model step on the backend it is handed, and returns the step's result as text; a text that is not JSON, is not an object, lacks a key, carries an extra one or gives a key the wrong type is a ValueError naming the doer, so a malformed case is that case's error, never a silent pass.
+summary: Tests the adapters that let an eval case drive an agent's real model step. A case whose input is malformed, or has a missing, extra or wrongly typed key, is an error naming the adapter, never a silent pass.
 """
 
 import json

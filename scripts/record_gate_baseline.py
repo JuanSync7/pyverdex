@@ -2,11 +2,27 @@
 title: record_gate_baseline — write a generated project's gate baseline from what the checks see
 kind: script
 layer: n/a
-summary: `make gate-baseline`, run in a generated project once after `copier update`. It runs the gate test of every check scripts/expiring_tier_data.py `CHECKS` registers under pytest, as a child process with an allowlisted environment (scripts/child_env.py `build_child_env`) killed after config/project.json `tests.child_timeout_seconds`, with tests/conftest.py's `--expiring-tier-record` option, so each check's findings come from the gate itself and never from a second reading of the tree. Each finding becomes its identity (scripts/expiring_tier.py `identity`), and the file config/project.json `expiring_tier.baseline` names is rewritten as `{"checks": {<check id>: [<identity>, ...]}, "commit": <_commit>}`, every registered check present and a retired one dropped. When the file already records the commit .copier-answers.yml `_commit` names, the new record may only shrink: an entry over the old count is refused by name and nothing is written, because the file grows only when an update brought new keel code. With no baseline file it first asks git (scripts/git_tree.py `tracked` and `in_head`): a baseline the index or HEAD still holds was deleted, and rewriting it would lift the only-shrinks rule, so the writer refuses and says to restore it with `git checkout -- <file>`; with no git to ask it refuses too, failing closed, because it cannot tell a first baseline from a deleted one. Exit 0 when it wrote the file or found it current; 1 (FAILED) for refused growth or a deleted committed baseline; 2 (USAGE) in the template repository, which holds copier.yml and has no tier, when .copier-answers.yml has no single `_commit`, or when git cannot answer for a first write; 13 (NOTHING_JUDGED) when the run wrote no record or left out a registered check, so a gate test that stopped before it judged never records an empty baseline; 14 (CONFIG) for an `expiring_tier` block or a baseline scripts/expiring_tier.py refuses; any other pytest status is handed through. A project with findings to record fails those gate tests, so their output is held back and shown only when the run's record cannot be used; the success line counts what the file records. It does not stop a hand edit of the file, which review holds (docs/adr/keel/K-0027-a-project-s-own-code-warns-until-a-hard-date.md).
-The baseline is published through scripts/atomic_write.py `write_if_changed`, so a kill or a full disk mid-write leaves the earlier file whole and a rerun can repair or shrink it. The configured baseline is confined to the project root; the config loader refuses an absolute value. Checks judge paths at call time; a link swapped before the write is not caught.
+summary: `make gate-baseline`: run it once in a generated project after `copier update`. It records what the new keel checks find in your own code, so those findings warn until a fixed date instead of failing now.
 effect: writes
 rerun: fixed-point
-rerun_proof: test:tests/unit/scripts/test_record_gate_baseline.py
+rerun_proof: template-test:tests/unit/scripts/test_record_gate_baseline.py
+
+The findings come from the gate tests themselves, run under pytest, so there is no
+second reading of the tree. Those tests fail when there is something to record;
+their output is shown only when the record cannot be used.
+
+The record may only shrink until an update brings new keel code. More findings under
+the same `_commit` are refused (exit 1), and so is a missing file git still holds:
+restore it with `git checkout -- <file>`.
+
+Exit 2 in the template, with no single `_commit`, or when git cannot say whether a
+missing baseline was deleted. Exit 13 when a gate test stopped before it judged, so
+an empty baseline is never recorded. Exit 14 for a refused `expiring_tier` block.
+
+It does not stop a hand edit of the file
+(docs/adr/keel/K-0027-a-project-s-own-code-warns-until-a-hard-date.md).
+
+The baseline is published through scripts/atomic_write.py `write_if_changed`, so a kill or a full disk mid-write leaves the earlier file whole and a rerun can repair or shrink it. The configured baseline is confined to the project root; the config loader refuses an absolute value. Checks judge paths at call time; a link swapped before the write is not caught.
 """
 
 import argparse

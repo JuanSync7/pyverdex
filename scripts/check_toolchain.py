@@ -3,7 +3,12 @@
 title: check_toolchain — the configured Node major, and the versions CI installs
 kind: script
 layer: n/a
-summary: One home for the toolchain versions config/project.json `toolchain` declares. Mode `node` runs `node --version` and compares its major with `toolchain.node_major`; another major, a node that is not on PATH, one that exits non-zero, or output that is not `v<major>.<minor>.<patch>` is FAILED with a three-part message, so `make fe-install` refuses before npm resolves a tree under the wrong runtime. Mode `versions` prints `node=<toolchain.node_major>` and `python=<toolchain.python>`, one per line, for a CI step that appends them to `$GITHUB_OUTPUT` (the step id is `toolchain`), so setup-node and setup-python read the config and never a literal. A value the loader refuses is CONFIG naming the key; an unknown mode is USAGE. It writes nothing. Stdlib-only and 3.6-safe, because `make fe-install` may run it under an interpreter older than requires-python.
+summary: Checks that the installed Node has the major version config/project.json `toolchain` asks for, before npm installs anything. The mode `versions` prints the Node and Python versions for CI to install.
+
+A wrong, absent or unreadable Node is FAILED, a refused setting is CONFIG and an
+unknown mode is USAGE. The CI step appends the printed lines to `$GITHUB_OUTPUT`, so
+a workflow never holds a version of its own. 3.6-safe, because `make fe-install` may
+run it under an old interpreter.
 """
 
 import argparse

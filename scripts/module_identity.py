@@ -1,6 +1,6 @@
 """
 title: One script module under sibling and package import names
-summary: Registers a loaded module under both names and binds it on this directory's scripts package; a module imported under a dotted name whose parent is not `scripts` (a packaged copy of the helpers) claims neither name and binds nothing; execution without a sys.modules entry raises ImportError. Stdlib-only and Python 3.6-safe.
+summary: Makes a script module imported as `name` and as `scripts.name` one module, so its classes exist once. A packaged copy under another package claims neither name. 3.6-safe.
 """
 
 import importlib

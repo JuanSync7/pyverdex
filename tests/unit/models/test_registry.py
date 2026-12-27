@@ -2,7 +2,10 @@
 title: Unit — models registry + backend conformance
 kind: tests
 layer: backend
-summary: Every registered ModelBackend conforms to the contract, the HTTP adapter with the host of its own default base_url listed for the test because the shipped `models.allowed_hosts` list is empty; the fake backend is deterministic. choose_model is the one rule get_model resolves a name by: an absent or empty name is the registry default and says it defaulted, any other name is kept as named.
+summary: Tests the list of model adapters: each one meets the contract, the fake one always answers the same, and an absent or empty name gives the default model and says so.
+
+The shipped `models.allowed_hosts` is empty, so the test lists the HTTP adapter's own
+default host for itself.
 """
 
 import inspect

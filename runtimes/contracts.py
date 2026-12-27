@@ -2,7 +2,7 @@
 title: Agent runtime contract
 layer: backend
 public_api: yes
-summary: The neutral Plan/Step/Edge flowchart IR, the Runtime ABC, and the durability/HIL/fan-out capabilities every engine implements; Checkpointer.where names a saved snapshot for a message; a resume is bound to the request identity its snapshot records, and ResumeRefused is the refusal. Checkpointer.hold gives one run at a time the key it works from, and RunBusy, a ResumeRefused, is the refusal of a second.
+summary: The neutral contract of an agent run: a Plan of Steps and Edges, the Runtime that executes it, and the Checkpointer that saves it. Every engine implements it.
 """
 
 from __future__ import annotations

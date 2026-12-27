@@ -2,8 +2,20 @@
 title: Integration — the replayed eval gate, run as a real CLI over a scratch repository
 kind: tests
 layer: n/a
-summary: A scratch git repository carrying keel's evals/, models/, agents/, runtimes/, the eval CLI and its script siblings, config/ and .gitignore runs scripts/run_evals.py --mode replay as a child process. Two runs on the same tree exit 0 and write byte-identical reports with result pass under config/project.json `evals.report_dir`, and leave what git lists unchanged (the writer's rerun_proof). The shipped dataset uses every scorer in evals.SCORERS and every doer in evals.DOERS, every agent package under agents/ has a doer of its own name that a shipped case drives, and every shipped case's scorer rejects each of a fixed set of generic wrong replies (empty, a one-sentence shrug such as "I don't know.", a bare yes or no, an empty JSON object, and three shrugs as three lines), so no case passes whatever the model says. Each red twin is red with its own exit code: a recorded response that fails its scorer or a prompt that changed is a fail (exit 1); a stale response hash, an empty dataset, no dataset file, an unknown scorer, an id repeated across two suites and a stray file in the dataset directory are refused (exit 2). A report_dir git does not ignore is refused before anything is written, as is one whose first component is a symlink to a directory outside the project (in replay and live mode, with and without git, and when the `evals` block is itself refused) and a report file that is a symlink, each leaving the outside files as they were, a red run replaces an earlier green report, and a refused `evals` block (a bad value or an unknown key) removes the earlier report, twice over, rather than leave it reading pass.
+summary: Runs the eval gate (scripts/run_evals.py --mode replay) as a command in a scratch repository. It proves that the shipped evals pass, that running them twice gives identical reports, and that each kind of broken eval is red with its own exit code.
 @covers scripts/run_evals.py
+
+A recorded reply that fails its scorer, or a changed prompt, is a fail (1). A stale
+hash, an empty or missing dataset, an unknown scorer, a repeated id or a stray file is
+refused (2).
+
+Every agent package needs a doer of its own name that a shipped case drives. Every
+shipped case must reject a set of generic wrong replies, so none passes whatever the
+model says.
+
+The report directory must be ignored by git and must not lead outside the project
+through a symlink. A red run or a refused config removes the earlier green report, so an
+old pass never stands. This file is the rerun proof of the report writer.
 """
 
 import hashlib
@@ -23,6 +35,7 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 import git_tree  # noqa: E402
 from evals import DOERS, SCORERS, load_config, load_suites  # noqa: E402
 
+import exit_line  # noqa: E402
 import hermetic_git  # noqa: E402
 import script_copy  # noqa: E402
 import source_tree  # noqa: E402
@@ -453,7 +466,7 @@ def test_a_git_that_ran_and_failed_is_refused_and_names_its_status(
     break_it(repo)
     out = _run_apart(repo, env, mode)
     assert out.returncode == 2, out.stderr
-    line = out.stderr.strip().splitlines()[-1]
+    line = exit_line.read(out.stderr).meaning
     assert line.startswith("run_evals: git "), line
     assert "evals.report_dir" in line and "git exited 128" in line, line
     assert "Traceback" not in out.stderr, out.stderr

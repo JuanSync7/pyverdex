@@ -3,8 +3,14 @@
 title: check_venv — the venv holds what pyproject.toml declares, before a gate runs
 kind: script
 layer: n/a
-summary: Judges the interpreter's installed distributions against pyproject.toml: every requirement of the core dependencies, of config/project.json `venv.extras` and of the extra each enabled transport names in `transports.extras`, following an extra that names the project itself when its marker admits this interpreter, comparing extra names case- and separator-blind (PEP 685), and judging the requirements an extra asks of another distribution, is installed at a version its specifier allows; a requirement whose marker excludes this interpreter is not judged. An absent distribution, a version outside the specifier or an unparsable version is FAILED naming each package, the interpreter and the exact `pip install -e ".[<extras>]"` command, which names one extra of any that reach each other and never `.[]`, and carries `--index-url <url>` when config/project.json `install_sources.python_index` sets a mirror; no `packaging` or TOML reader is FAILED naming the `.[dev]` install; an extra pyproject.toml does not declare (asked by config or by a self-reference), an unparsable requirement, or a config value the loader refuses, is CONFIG; a pyproject.toml it cannot read is USAGE; nothing to judge is NOTHING_JUDGED. It reads installed metadata with importlib.metadata and never the network, and writes nothing. An undeclared extra the config asks for is named through scripts/config_loader.py `joined`, hidden when it holds an `@`.
+summary: `make check-venv`: checks that the packages pyproject.toml declares are installed at allowed versions, and prints the exact `pip install` command when they are not. It reads installed metadata only, never the network.
 effect: read-only
+
+It judges the core dependencies, config/project.json `venv.extras`, and the extra
+each enabled transport names. A missing or wrong version is FAILED, and so is an
+interpreter without `packaging` or a TOML reader. An extra pyproject.toml does not
+declare, an unparsable requirement or a refused setting is CONFIG. A pyproject.toml
+it cannot read is USAGE, and nothing to judge is NOTHING_JUDGED.
 """
 
 import os

@@ -531,7 +531,7 @@
         "script:scripts/jobs/restamp_docs.py",
         "script:scripts/jobs/review_docs.py",
         "test:tests/integration/test_doc_freshness.py",
-        "test:tests/integration/test_stamp_conflicts.py"
+        "template-test:tests/integration/test_stamp_conflicts.py"
       ]
     },
     {
@@ -632,10 +632,11 @@
       "tier": "gate",
       "status": "on",
       "title": "A declared fixed point is re-run and compared, not taken on the header's word",
-      "mechanism": "tests/integration/test_idempotence.py derives its worklist from the headers themselves, so a writer naming it as its proof with no case there fails; `make check-corpus` double-builds the corpus, and the `--check` targets re-render the committed contracts",
+      "mechanism": "tests/integration/test_idempotence.py derives its worklist from the headers themselves, so a writer naming it as its proof with no case there fails, and keel's own writers are held the same way in test_idempotence_keel.py; `make check-corpus` double-builds the corpus, and the `--check` targets re-render the committed contracts",
       "subject": "code",
       "enforced_by": [
         "test:tests/integration/test_idempotence.py",
+        "template-test:tests/integration/test_idempotence_keel.py",
         "make:check-corpus"
       ]
     },
@@ -677,7 +678,7 @@
       "subject": "code",
       "enforced_by": [
         "check:CHECK-X",
-        "test:tests/integration/test_child_process_environment.py"
+        "template-test:tests/integration/test_child_process_environment.py"
       ]
     }
 ,
@@ -692,7 +693,7 @@
       "subject": "docs",
       "enforced_by": [
         "check:CHECK-Y",
-        "test:tests/unit/scripts/test_check_y.py"
+        "template-test:tests/unit/scripts/test_check_y.py"
       ]
     }
 ,
@@ -707,7 +708,7 @@
       "subject": "docs",
       "enforced_by": [
         "check:CHECK-Z",
-        "test:tests/unit/scripts/test_check_z.py",
+        "template-test:tests/unit/scripts/test_check_z.py",
         "test:tests/integration/test_work_trailers.py"
       ]
     }

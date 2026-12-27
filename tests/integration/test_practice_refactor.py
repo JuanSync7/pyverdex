@@ -2,7 +2,16 @@
 title: Integration — practice_refactor gated KG-walking loop
 kind: tests
 layer: backend
-summary: A relative root reaches the corpus query as one absolute `--root`, with no `--corpus` beside it; a corpus given alone names its checkout, and the CLI hands refactor() that derived root, never its own `--root`; a root beside a corpus, a corpus outside some checkout's wiki/corpus.json, or one named that does not exist, is corpus_level.NotACheckout before any tool runs, and exit USAGE from the CLI. A corpus walk query_corpus refuses raises WalkRefused naming the exit status and the root, dry run and execute alike, before the baseline gate or any model call, and scripts/refactor_practice.py reports it as exit USAGE through the exit helper, the real query_corpus refusing a corpus that is not JSON. Dry-run walks the graph + gates the read-only baseline but proposes/writes nothing; execute proposes one bounded edit per chunk and a chunk is `refactored` only when the gated apply_refactor keeps make verify green (else rolled back -> `skipped`); a crash mid-refactor resumes at the cursor without re-applying accepted chunks. The gate is the run's: a reply that names a gate is declined before any apply, every apply is bound to its chunk's own file with `--allow`, a chunk with no path is declined before the model is called, and a chunk outside config/project.json corpus.served_visibilities is no candidate, nor is one whose file states a level outside it on disk now, or none that can be read, as a document reclassified after the corpus was built does; a saved run's chunk from such a file is declined at propose with no model call. Every tool call hands the refactored root to the runner, so run_tool reads the tool limits, and checks them against the gate keys, of the tree the gate runner reads.
+summary: Tests the agent that applies one coding practice across the code, and its command: the dry run, one gated edit per chunk, rollback on a red gate, and resuming after a crash. The tools and the model are replaced, so nothing is really edited.
+
+A chunk is a candidate only when both the corpus and the file on disk give it a level in
+`corpus.served_visibilities`. A document reclassified after the corpus was built is
+declined with no model call, in a saved run too.
+
+A relative root reaches the corpus query as one absolute `--root`. A corpus given alone
+names its own checkout. Any other pairing is NotACheckout before a tool runs, and exit
+USAGE from the command. A refused walk is WalkRefused, also exit USAGE. Tool limits are
+read from the root being refactored, the tree the gate runner reads.
 """
 
 import json
@@ -1057,7 +1066,7 @@ def test_cli_entrypoint_reports_an_unavailable_model_as_a_skip(monkeypatch, caps
     from models import ModelUnavailable
 
     # Approved, so the absent model is what this case reaches; the cap itself
-    # is tests/unit/scripts/test_agent_spend_cap.py.
+    # is tests/integration/test_agent_spend_cap_gate.py.
     monkeypatch.setattr(model_budget, "cap", lambda root: 8)
 
     def no_model(*args, **kwargs):

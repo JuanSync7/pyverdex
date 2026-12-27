@@ -2,7 +2,20 @@
 title: Integration — every [local] make target leaves the tree as it found it
 kind: tests
 layer: n/a
-summary: The runtime half of check_W. A label is a claim, and only running the target can test it, so this runs every make target whose label (closed over its prerequisites) is exactly [local] through scripts/run_make_target.py, in a hermetic clone of the working tree, and fails any that is red, changes what git sees, or writes the fresh empty HOME it runs under; writes under the kept XDG dirs are not seen. Each target gets its own empty HOME in the test's scratch, outside the swept tree, so a verdict cannot depend on the dotfiles of the host or user that runs it; config/project.json `make_targets.effect_proof_kept_dirs` names the XDG base-dir variables kept beside it (the caller's absolute value, else HOME/<path> under the caller's HOME, else unset), so a tool's cache survives between targets. Before the first target the sweep checks that scripts/child_env.py hands the sandbox HOME and every kept value to the child, and raises if it does not. Each target gets the seconds in config/project.json `make_targets.effect_proof_timeouts` for its name, else `make_targets.effect_proof_timeout_seconds` (1800 by default), read and validated through config_loader. A target that cannot run unattended is skipped only by name and reason in config/project.json `make_targets.effect_proof_skip`, every skip is printed, a skip naming no [local] target is stale, and a sweep that ran nothing fails. Planted targets prove the sweep can fail: one edits a tracked file, one writes an untracked one, one writes its HOME, and one leaves a FIFO and one a socket there, which the HOME snapshot records by type without opening, so neither hangs nor crashes the sweep.
+summary: Runs every make target labelled [local] in a clone and fails one that errors, changes the tree or writes to its home directory. The label is a claim, and only running the target can test it. This is the runtime half of check_W.
+
+In a generated project it runs only the targets that differ from what keel shipped
+(config/shipped-targets.json), and the few whose effect a config file decides.
+
+Each target gets its own empty HOME outside the tree, so the verdict cannot depend on
+the dotfiles of whoever runs it. `make_targets.effect_proof_kept_dirs` names the XDG
+directories that are kept, so tool caches survive between targets. Writes under those
+are not seen.
+
+`make_targets.effect_proof_timeouts` sets a target's time limit.
+`make_targets.effect_proof_skip` names a target that cannot run unattended, with a
+reason. A sweep that ran nothing fails. The HOME snapshot records a FIFO or socket by
+type without opening it, so neither can hang the sweep.
 """
 
 import json
@@ -20,10 +33,12 @@ import pytest
 import hermetic_git
 
 _ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure as cs  # noqa: E402
 import config_loader  # noqa: E402
+import record_shipped_targets as shipped  # noqa: E402
 import run_make_target as rmt  # noqa: E402
 
 # The module make's environment is built by (scripts/resource_limits.py
@@ -131,9 +146,26 @@ def _child_carries(home, kept):
             )
 
 
-def _sweep(root, py, sandbox_base):
-    """Run every [local] target not skipped through the gate runner, each
-    under a fresh empty HOME made in *sandbox_base*.
+def _as_shipped(root):
+    """(the targets of *root* the sweep need not run, {target: why it runs or
+    None}). keel ran each on every version, and what decides its effect is as
+    keel shipped it. Empty in the template, and in a project with no record it
+    can use."""
+    makefiles = cs.walk_makefiles(str(root), pytest.fail)
+    structure = config_loader.read(str(root))["structure"]
+    reasons = shipped.changed_targets(
+        str(root),
+        [text for _, text in makefiles],
+        structure.get("project_checks"),
+        child_env.build_child_env(),
+    )
+    settled = {name for name, why in reasons.items() if why is None}
+    return settled - shipped.ALWAYS, reasons
+
+
+def _sweep(root, py, sandbox_base, settled=frozenset()):
+    """Run every [local] target not skipped and not in *settled* through the gate
+    runner, each under a fresh empty HOME made in *sandbox_base*.
 
     -> (ran, failures, skipped). A failure is red, refused, changed the tree,
     or changed its HOME; each carries what a reader needs to act on it."""
@@ -166,6 +198,8 @@ def _sweep(root, py, sandbox_base):
     for target in _local_targets(root):
         if target in skip:
             skipped.append((target, skip[target]))
+            continue
+        if target in settled:
             continue
         home = tempfile.mkdtemp(prefix="home-", dir=sandbox_base)
         with pytest.MonkeyPatch.context() as mp:
@@ -219,14 +253,23 @@ def clone(tmp_path_factory):
 
 
 def test_every_local_target_leaves_the_tree_as_it_found_it(clone, tmp_path_factory):
+    settled, reasons = _as_shipped(clone)
     ran, failures, skipped = _sweep(
-        clone, sys.executable, tmp_path_factory.mktemp("homes")
+        clone, sys.executable, tmp_path_factory.mktemp("homes"), settled
     )
     # stdout, not a logger: pytest shows it under -s and on a failure, which is
     # where a reader needs to see what the proof did not cover.
     for target, reason in skipped:
         sys.stdout.write("effect proof skipped `make %s`: %s\n" % (target, reason))
-    sys.stdout.write("effect proof ran %d target(s): %s\n" % (len(ran), ", ".join(ran)))
+    for target in ran:
+        why = reasons[target] or "a config file decides what it writes or runs"
+        sys.stdout.write("effect proof ran `make %s`: %s\n" % (target, why))
+    left = settled & set(_local_targets(clone))
+    if left:
+        sys.stdout.write(
+            "effect proof left out %d target(s) that are as keel shipped them; remove "
+            "%s to run every one\n" % (len(left), shipped.RECORD)
+        )
     assert ran, "the sweep ran no target -- a pass over nothing proves nothing"
     assert failures == [], json.dumps(failures, indent=2)
 

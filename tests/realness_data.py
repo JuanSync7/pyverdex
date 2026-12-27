@@ -1,6 +1,11 @@
 """
 title: Realness data — the libraries and fixtures that replace a dependency
-summary: The tables tests/realness.py reads, from pyverdex's static realness classifier, kept apart from the logic (CONVENTIONS §18). `RANKS` orders the tiers, lowest first. `LIBRARIES` maps an import path to the tier a test that uses it is put in; a use is matched by the longest dotted prefix, so `unittest.mock.patch` is `mock` and `unittest.TestCase` is nothing. `NAMES` holds the class names that put a test in a tier with no classifying import (`httpx.ASGITransport`). `PLUGIN_FIXTURES` maps a fixture a pytest plugin provides, which no `conftest.py` defines, to its tier, or to None for a control signal that never demotes (`tmp_path`, `caplog`, `freezer`). A library or fixture absent from every table contributes nothing. It reads nothing and writes nothing.
+summary: The tables that say which libraries, class names and pytest fixtures replace a real dependency, and how strongly. tests/realness.py reads them to judge whether an end-to-end test drives the real thing.
+
+An import is matched by its longest dotted prefix, so `unittest.mock.patch` is a mock
+and `unittest.TestCase` is nothing. A fixture mapped to None is a control such as
+`tmp_path`, which never lowers a test's tier. Anything absent from every table adds
+nothing. The tables come from pyverdex's static realness classifier.
 """
 
 from typing import Dict, Optional

@@ -3,10 +3,13 @@
 title: Link corpus job
 kind: script
 layer: n/a
-summary: Deterministic: add keyword/entity link edges to wiki/corpus.json, published atomically through a sibling temporary file so readers see only complete JSON. An explicit absolute output file authorizes its parent directory; relative outputs stay under the project root. Escapes exit USAGE before writing. Internal links are allowed; checks judge paths at call time.
+summary: Second step of `make site-data`: adds links between corpus nodes that share keywords or entities to wiki/corpus.json. Deterministic and no model.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-corpus
+
+An output outside the project is USAGE before anything is written; an absolute
+output path authorizes its own folder.
 """
 
 from __future__ import annotations

@@ -4,7 +4,19 @@ title: child_exec — re-run a shell script under the child environment allowlis
 kind: script
 layer: n/a
 effect: read-only
-summary: The shell side of scripts/child_env.py. A shell script's first command is `REEXEC_LINE`, which hands the script and its arguments to this module unless `MARKER` already holds the script's own pid; this module then replaces itself with the script, under the environment `build_child_env` builds (the same allowlist and credential refusals a Python spawn gets) plus `MARKER` set to its own pid, which exec keeps. It starts the file the shell ran, by its path and never by a PATH search (a name with no slash is the file in the current directory), under the interpreter its `#!` line names, read as Linux reads it (the interpreter and at most one argument), or /bin/sh when it has none, so the execute bit does not matter; a script handed to a different shell than its `#!` line names (`bash x.sh` of a `#!/bin/sh` file) re-runs under the one the line names. So the script's body runs once, under the allowlist, and every command it starts inherits that environment; a marker a parent exported matches no new pid, so it skips the re-run only when that parent exec'd in place, and a nested script re-runs itself too. No program is USAGE; an allowlist that cannot be built is CONFIG naming the program, never a run under the parent's environment; a file that cannot be read (absent, a directory) or whose interpreter cannot be started is USAGE naming it. It runs under the host `python3` the line names, so it is stdlib-only and 3.6-safe. scripts/check_structure.py check_X holds every shell script to the line. Defence-in-depth, not a sandbox (docs/adr/keel/K-0012-child-process-environment-allowlist.md).
+summary: Runs a shell script under the same environment allowlist that Python spawns get (scripts/child_env.py). Every shell script starts with `REEXEC_LINE`, which hands the script to this module once and then runs its body.
+
+It replaces itself with the script, started by its path under the interpreter its
+`#!` line names, so the execute bit does not matter and `bash x.sh` of a `#!/bin/sh`
+file runs under sh. `MARKER` holds the new pid, so the body runs once; a nested
+script re-runs itself too, because an inherited marker matches no new pid.
+
+No program, or one that cannot be read or started, is USAGE. An allowlist that
+cannot be built is CONFIG, never a run under the parent's environment. check_X holds
+every shell script to the line. Defence in depth, not a sandbox
+(docs/adr/keel/K-0012-child-process-environment-allowlist.md). 3.6-safe, because the
+host's python3 runs it.
+
 A relative script path starting with a dash receives a `./` prefix even when
 it contains a slash, so the interpreter reads it as a file operand.
 """

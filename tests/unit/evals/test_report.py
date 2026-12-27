@@ -2,7 +2,12 @@
 title: Unit — eval verdict and report rendering
 kind: tests
 layer: n/a
-summary: verdict compares the exact rational score Fraction(passed, total) with Fraction(repr(threshold)), so a score equal to the threshold passes, one case fewer fails, and 7 of 100 meets 0.07 although 0.07*100 is 7.000000000000001; an errored or stale case reddens a suite above the threshold, an absent backend is its own result unless the cases that did run already prove the suite fails, a suite whose cases were not run because the backend went absent earlier is absent rather than a pass over zero judged cases, and zero cases is refused; render writes canonical JSON (sorted keys, two-space indent, one newline) with suites and cases sorted and no clock, host or absolute path.
+summary: Tests how eval results become a verdict and a report file. The score is compared as an exact fraction, because 0.07 * 100 is 7.000000000000001 in floating point, so 7 of 100 would miss a threshold of 0.07.
+
+An errored or stale case fails a suite even above its threshold. An absent backend is
+its own result, unless the cases that did run already prove a failure. A suite whose
+cases never ran is absent, never a pass, and zero cases is refused. The report holds no
+clock, host or absolute path, so the same results give the same bytes.
 """
 
 import json

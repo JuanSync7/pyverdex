@@ -2,8 +2,12 @@
 title: expiring_tier_data — the ceiling date and the checks of the tier for a project's own code
 kind: script
 layer: n/a
-summary: Data, not logic (CONVENTIONS §18). `CEILING` is the latest date config/project.json `expiring_tier.expires` may hold: a generated project may set an earlier one, and scripts/expiring_tier.py refuses a later one. `CHECKS` maps each check id that adopts the tier to the pytest node id of the gate test that hands it its findings, which scripts/record_gate_baseline.py runs to record a baseline. `WARN_ONLY` maps each check id whose findings warn and never fail, in the template and in every project, to the reason the warning prints; it records no baseline, so a check is in one map or the other. keel owns this file and copier rewrites it on every update, so a project's edit to it shows as a diff or a conflict on the next update; nothing inside a repository stops a determined edit. Imports nothing, reads nothing and writes nothing.
+summary: Data, not logic (CONVENTIONS §18): the latest date a project's own findings may keep warning, and which gate checks take part. scripts/expiring_tier.py applies it and scripts/record_gate_baseline.py runs the tests it names.
 effect: read-only
+
+keel owns this file and copier rewrites it on every update, so a project's edit
+shows as a diff or a conflict then. Nothing inside a repository stops a determined
+edit.
 """
 
 __all__ = ["CEILING", "CHECKS", "WARN_ONLY"]

@@ -3,10 +3,19 @@
 title: Trace requirements — judge every requirement as covered, a documented gap or uncovered, and write the matrix
 kind: script
 layer: n/a
-summary: The command line `make trace` runs; it calls scripts/traceability.py and holds no judging logic. It reads config/project.json `traceability`, refuses, before reading a spec or writing anything, a `matrix_path`, a `specs_root`, a `tests_root` or a `matrix_schema` reached through a symlink (the config's path check and git's ignore rule both judge the text of a path, not where it leads) and a `matrix_path` git does not ignore, writes a red `incomplete` matrix first so a run that stops never leaves an earlier green one standing, reads pytest's collection rule from the project's own ini without collecting a test, then judges every requirement and replaces `traceability.matrix_path` whole with the canonical matrix. Exit 0 when every unit is covered or a documented gap and there is no finding, 1 when there is a finding (each is one stderr line), 14 for a present manifest the loader refuses (2 for a conflict hunk or an absent manifest), and 2 when it could not judge or could not say so in a matrix: a refused `traceability` block, a symlinked or un-ignored path, a repository git cannot read, an unreadable schema, spec or test file, a collection rule pytest could not give, or a `matrix_path` the filesystem will not let it write (a directory already there, a file where its directory goes), which is one stderr line naming the configured path and leaves no temporary file. Publication uses scripts/atomic_write.py with a unique, exclusively created sibling temporary file and leaves identical bytes untouched. It imports no test and runs none. It is not the gate test (tests/integration/test_requirement_traceability.py judges the same tree in the suite) and not a coverage tool: it says a test names a requirement, never that the test proves it.
+summary: `make trace`: checks that every requirement in docs/specs/ is named by a test or listed as a gap with a reason, and writes the matrix. The rules are in scripts/traceability.py.
 effect: writes
 rerun: fixed-point
-rerun_proof: test:tests/integration/test_requirement_traceability.py
+rerun_proof: template-test:tests/integration/test_requirement_traceability.py
+
+Exit 0 when nothing is uncovered, 1 for a finding (one stderr line each), and 2 when
+it could not judge or could not write the matrix: an unreadable spec or test, an
+absent or conflicted manifest, or an input or output path that is a symlink or that
+git does not ignore. A manifest the loader refuses is 14.
+
+A red `incomplete` matrix is written first, so a run that stops never leaves an
+earlier green one. The suite judges the same tree in
+tests/integration/test_requirement_traceability.py.
 """
 
 from __future__ import annotations

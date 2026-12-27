@@ -3,7 +3,26 @@
 title: review_docs — the deterministic documentation review
 kind: script
 layer: n/a
-summary: The deterministic documentation review, the doc reviewer's first tool. Reports documentation facts a rule can decide but check_structure does not gate. Freshness (gated elsewhere): a governed document's `updated:` is never earlier than the author date (`%as`) of its last commit, and a document modified in the working tree carries today's date or later; this is the judge, and scripts/jobs/restamp_docs.py is the writer that clears a finding, reading the stamp through the same `updated_span` grammar. Report tier (always exit 0) under `make advise`; `--strict` exits 1 on stale stamps, which is how tests/integration/test_doc_freshness.py turns the same rule into a gate. Today is `--today`, else SOURCE_DATE_EPOCH read in UTC, else the date of the gate run this process is part of (the variable config/project.json `evidence.run_date.env` names, set by scripts/gate_evidence.py and checked by scripts/run_date.py against the clock and `evidence.run_date.max_age_days`), else the local clock, through `resolve_today`, the one clock the writer also reads; a malformed or refused source exits 2, a config/project.json the run date cannot use for a reason other than a conflict an update left exits 14 (ExitCode.CONFIG) with the loader's line, and neither is replaced by the clock. Document walks derive skipped directory names from scripts/corpus_level.py `WALK_SKIP_DIRS`, also leaving out `wiki` and hidden directories. A document under the declared `tests.cache_dir` the gate's walk leaves out has no record (scripts/corpus_level.py `is_left_out`), and a manifest that cannot be read raises config_loader.ConfigError from `collect` for the caller's main to report. Changed paths come from `modified_paths`, which reads `git --no-optional-locks status` and strips the root's prefix: read-only against the repository it judges (`git diff HEAD` and plain `git status` rewrite .git/index, measured), and a root below the repository top is judged on its own documents. Freshness listings, status and log go through scripts/git_tree.py `read_only_git`; `git_argv` is the compatibility wrapper over its `read_only_argv`, which switches off each command a repository's own config can make a read run (fsmonitor, every configured clean/smudge/process filter driver, the `log.showSignature` verifier), so judging another project's tree runs none of them; freshness collection checks head_commit, compares the git top-level with repository_directory, then lists files; it lists filter drivers once per invocation and retains those overrides on every read including `git log`; when git will not list the filter drivers the call is not made. Also the advisories that stay advisory: a backticked repository path that resolves to nothing (most are bare basenames used as nouns, hence never a gate), and a thought in a shipped document (any Markdown file or `.md.jinja` twin outside config/project.json `doc_drift.history_paths`: a paragraph, list item, heading, quote, table cell or sentence, fences left out, the period after a step's number quoted or parenthesised in prose, the "2." of `("2. Now run X")`, ends no sentence, and a heading's or a table cell's own number, as in `## 3. Removed checks`, is not its first word) that opens with a `change_comments.phrases` phrase as a whole word, read through scripts/config_loader.py; a past participle or "now" at an opener is as often a present claim as a report, so it is an `OPENER` line `--strict` never fails on, and with no config/project.json in the judged tree it is a stated "unchecked" (JSON null), never a clean count. Every git call takes its allowlist from this checkout's own config/project.json (scripts/child_env.py), so a checkout without a usable one exits 14 (ExitCode.CONFIG) naming that file before any git runs. A manifest or an opener list the loader refuses exits 14 (ExitCode.CONFIG), and one an update left holding a merge-conflict hunk exits 2, with `--today` or without it, by scripts/config_loader.py `is_conflict`. Fences, HTML blocks and comments are left out by scripts/markdown_reader.py, the grammar check_structure reads through too; check_structure itself is not imported, since that would add its reads to the conflict guard of each job that imports this module. And, with --json, every roster row, for the agent to judge. No model, no network; git is the only tool it shells to, and no git is a stated skip, while a git that fails inside a repository (a corrupt index, a directory git refuses as unsafe) exits 2 (ExitCode.USAGE) naming git's own message, never the skip.
+summary: `make advise` and the doc reviewer use this report on the documentation: `updated:` dates older than the last commit, backticked paths that name nothing, and sentences that tell history. No model and no network. `--strict` fails only on stale dates.
+
+The date rule: `updated:` is never earlier than the author date of the document's
+last commit, and a document changed in the working tree carries today's date.
+tests/integration/test_doc_freshness.py turns `--strict` into a gate, and
+scripts/jobs/restamp_docs.py is the writer that clears a finding. Both read the
+stamp through `updated_span` and the day through `resolve_today`, so judge and
+writer cannot disagree.
+
+The other findings stay advice. Most unresolved paths are bare file names used as
+nouns, and a past participle or "now" at the start of a sentence is as often a
+present claim as a report.
+
+It never writes to the repository it judges, the index included, and runs no command
+that repository's git config names. No git is a stated skip. A git that fails, a
+malformed date source, or a conflict hunk in the manifest exits 2; a manifest it
+cannot use exits 14.
+
+check_structure is not imported, because that would add its file reads to the
+conflict guard of every job that imports this module.
 """
 
 # 3.6-safe on purpose: `make advise` runs this under $(PY), but the rule it
@@ -807,7 +826,7 @@ def _main(argv=None):
         for p, n, ph in openers or ():
             print(
                 "OPENER %s:%d: opens a thought with %r; a change report belongs "
-                "in CHANGELOG.md, a present claim stays (advisory)"
+                "in the changelog, a present claim stays (advisory)"
                 % (printable(p), n, ph)
             )
         print(

@@ -3,12 +3,28 @@
 title: Apply a gated refactor (refactor doer)
 kind: script
 layer: n/a
-summary: Apply a bounded spec as a durable undo-journal transaction under an exclusive nonblocking lock. Recover interrupted targets before reading or planning the next spec; publish raw bytes and modes with fsync, replace and directory fsync; commit only after a green read-only gate. A spec whose edits a file already holds is refused before any write, and so are an empty `find` and one whose matches overlap. A red gate or apply error restores every original; failed restores retain the journal and raise RollbackError. A corrupt or conflicting journal refuses with journal_conflict. JSON refusals carry applied false for early usage refusals (this invocation applied nothing) or after the startup journal check proves no edit remains; a lock or journal conflict, incomplete recovery or restoration and RollbackError omit that verdict. plan_edits enforces the configured agents edit policy, tracked targets, closed spec vocabulary and caller --allow binding before any target write. Gate writes outside planned targets are not restored. Dry-run creates nothing and reports pending recovery. --recover exits after replay or cleanup without reading a spec; human-only --discard-journal --yes abandons evidence without touching targets. Vendor-neutral, stdlib.
-With --json, every command-line parsing and early usage refusal emits an
-error, recovered paths and applied false before the journal check.
+summary: Applies a small set of text edits and keeps them only if the gate stays green; otherwise it puts every file back. A journal on disk restores the files after a crash too. The documentation and refactor agents apply their edits through it.
 effect: writes
 rerun: fixed-point
-rerun_proof: test:tests/integration/test_idempotence.py
+rerun_proof: template-test:tests/integration/test_idempotence_keel.py
+
+The next run restores interrupted files before it reads a new spec, and `--recover`
+does only that. Two runs cannot overlap: the second is refused by a lock. A rollback
+that fails keeps the journal and raises RollbackError, and a damaged or conflicting
+journal refuses with `journal_conflict`. `--discard-journal --yes` is for a person:
+it abandons the evidence and touches no file. A dry run writes nothing and reports a
+pending recovery instead of a plan.
+
+An edit to a protected or untracked file, or outside `--allow`, is refused before
+any write; so are an empty `find`, overlapping matches and a spec the file already
+holds. What the gate itself writes outside the planned files is not restored.
+
+In `--json` output `applied: false` means that the tree is known to hold no edit of
+this run. It is left out when a lock, a conflict or a failed restore makes that
+unknown.
+
+With --json, every command-line parsing and early usage refusal emits an
+error, recovered paths and applied false before the journal check.
 """
 
 from __future__ import annotations

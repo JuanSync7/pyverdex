@@ -2,7 +2,9 @@
 title: Integration — every Python workflow caches downloads by its pip inputs
 kind: tests
 layer: n/a
-summary: Derives every setup-python step from the shared workflow YAML reader, fails missing pip caching or cache keys that differ from existing local install inputs, and requires an unconditional install after each setup. Empty workflow and setup sets fail. Fixtures exercise additional workflows, requirements, constraints, working directories, missing inputs and cache-hit conditions.
+summary: Fails a CI workflow that sets up Python without caching pip downloads, or whose cache key misses a file that decides what gets installed. An install must also follow every setup, not only when the cache is empty.
+
+Finding no workflow or no setup step fails.
 """
 
 from pathlib import Path

@@ -3,7 +3,20 @@
 title: doc_review — thin CLI over the doc reviewer agent
 kind: script
 layer: n/a
-summary: A public models.IncompleteReply or ModelStartError escaping the agent is reported at exit 1 with its reason and no traceback. Runs agents.doc_reviewer.review(): dry-run by default (gathers findings, retrieves the rules, gates the baseline, writes nothing), `--execute` proposes and applies gated edits, first held to config/project.json `agents.max_model_calls` (scripts/model_budget.py): a --max-chunks over the cap, or a negative one that bounds nothing, is refused (exit 2) and a cap the config cannot give is exit 14, both before the agent runs; with no --model it names on stderr the registry default it will use. The run is then held to that bound as it goes: every model call is counted (models.CountedModel), and the call past it is never made, a failure (exit 1) naming the count; a saved run under wiki/.runtime/ that would resume on another model or with more calls left than the bound is refused (exit 2) naming the snapshot to remove. A saved run made for another request (its root, gate and bound, or the execute flag) is refused the same way, naming the field. A setting the model or the runtime reads once the agent starts (models.timeout_seconds, models.max_reply_bytes, runtimes.max_steps, agents.tool_timeout_seconds, agents.tool_max_output_bytes) that scripts/config_loader.py refuses is exit 14 naming the key, in either mode, never a traceback; a tool child the agent runs that is ended at agents.tool_timeout_seconds or agents.tool_max_output_bytes (scripts/resource_limits.py run_tool) is a failure (exit 1) naming the key. A style-rule retrieval scripts/query_corpus.py refuses, or an execute run with no rule nodes (agents.doc_reviewer RulesRefused), is refused (exit 2) naming the root and query_corpus's own line, before any model call. An unreadable tool report, including blank, non-JSON, deeply nested or wrong-shaped style rules (agents.doc_reviewer ToolReportUnreadable from scripts/tool_reports.py), is a failure (exit 1) naming the tool and the root, never a review of zero findings. An empty `--root` is refused (exit 2) before the agent runs, never read as this repo (scripts/corpus_level.py checkout). An unavailable model is a stated skip at exit 0. A finding the agent withholds from the model, its file at no corpus.served_visibilities level or the corpus unreadable, is printed as one `withheld <id>: <why>` line (a `withheld` list in --json). The report names each model-declined chunk id and file and counts declines apart from accepted edits; JSON commands expose them as a declined list.
+summary: Reviews the documentation with the doc reviewer agent. The default dry run writes nothing and calls no model; `--execute` asks a model for edits and keeps each one only if the gate stays green. `make doc-review` runs the dry run.
+
+`--execute` needs an approved bound: `--max-chunks` over `agents.max_model_calls`,
+or negative, is refused before the agent runs. Every call is counted, and the call
+past the bound is never made.
+
+Exit 2: that refusal, a saved run made for another request or needing more calls, a
+refused or empty style-rule retrieval, or an empty `--root`. Exit 1: a tool ended at
+its limit, an unreadable tool report, an incomplete reply, or a call past the bound.
+Exit 14: a setting the config cannot give. An unavailable model is a stated skip at
+exit 0.
+
+The report lists each finding never sent to the model as `withheld <id>: <why>`, and
+counts the chunks the model declined apart from the skipped ones.
 """
 
 from __future__ import annotations
@@ -222,7 +235,7 @@ def main(argv=None):
         for path, line, phrase in report.change_openers or ():
             sys.stdout.write(
                 "OPENER %s:%d: opens a thought with %r; a change report belongs "
-                "in CHANGELOG.md, a present claim stays (advisory)\n"
+                "in the changelog, a present claim stays (advisory)\n"
                 % (path, line, phrase)
             )
         for cid, why in report.withheld:

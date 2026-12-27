@@ -3,7 +3,10 @@
 title: Coding-practices advisor
 kind: script
 layer: n/a
-summary: Read-only advisory. Flags coding-practice SMELLS - a concrete backend constructed inline instead of injected, a long isinstance chain that wants singledispatch, a hot-path class without __slots__, a resource acquired outside a context manager. Judgment calls that over/under-flag, so advisory only: a smell never fails the build. It reads config/practices.json and config/project.json `practices.profiles` through scripts/config_loader.py, and a config file it cannot use exits CONFIG (scripts/exit_codes.py) naming the file, rather than reporting no smells over an empty registry; `make advise` ignores its status. Stdlib only; runs on Python 3.6+.
+summary: Part of `make advise`: points out code that may ignore a practice, such as a backend built inline, a long isinstance chain or a file opened outside `with`. It is advice, can be wrong, and never fails the build.
+
+A config file it cannot use exits CONFIG rather than reporting no smells over an
+empty registry; `make advise` ignores that status. 3.6-safe.
 """
 
 import argparse

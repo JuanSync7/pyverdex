@@ -2,7 +2,11 @@
 title: Unit — eval scorers, the closed registry
 kind: tests
 layer: n/a
-summary: Every scorer in evals.SCORERS has a passing and a failing twin in one table held equal to the registry, so a scorer added without both twins, or a score() that always passes, is red; json_fields compares canonical JSON (true is not 1, 1 is not 1.0) and fails a response that is not a JSON object instead of raising; check_params refuses an unknown key, a missing key, an uncompilable or empty pattern, an empty substring, an expected value with surrounding whitespace or of the wrong type, and an empty field object.
+summary: Tests the scorers that judge an eval reply. Each scorer needs one example that passes and one that fails, in a table held equal to the registry, so a new scorer without both, or one that always passes, is red.
+
+json_fields compares strictly: true is not 1, and 1 is not 1.0. A reply that is no JSON
+object fails instead of raising. Bad parameters, such as an empty pattern or a value
+with spaces around it, are refused.
 """
 
 import subprocess

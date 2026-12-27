@@ -3,7 +3,16 @@
 title: install_sources — which extras an install takes, and the configured mirror for one source
 kind: script
 layer: n/a
-summary: Prints the URL config/project.json `install_sources` sets for one source, so the command that installs from it can be pointed at a company mirror: `python_index` (pip's --index-url, for CI's install and the command `make check-venv` names), `npm_registry` (npm's --registry, for `make fe-install`) and `browser_download_host` (PLAYWRIGHT_DOWNLOAD_HOST, for `make fe-browsers`). A configured URL is printed alone on one line; null prints nothing, so the caller passes no flag and the tool's own configuration (pip.conf, .npmrc, the browser runner's default host) holds. The scanner's mirror is `secrets.scanner.release_url`, which scripts/install_scanner.py reads itself. A value the loader refuses (not https, no host, a user part, a query, a fragment or whitespace) is CONFIG naming the key, a user part never printed; a source outside `SOURCES` is USAGE. `wanted_extras` and `python_index` are the two answers a Python install needs, the extras the gate imports and pip's index, shared by scripts/check_venv.py, which judges them, and scripts/setup_machine.py, which installs them, so the two never differ. It reads config and writes nothing. Stdlib-only and 3.6-safe, because the Makefile may run it under an interpreter older than requires-python.
+summary: Prints the company mirror config/project.json `install_sources` sets for pip, npm or the browser download, for the install command to use. It prints nothing when none is set, so the tool's own configuration holds.
+
+`wanted_extras` and `python_index` say which extras a Python install takes and from
+where. scripts/check_venv.py judges by them and scripts/setup_machine.py installs by
+them, so the two never differ. The scanner's mirror is
+`secrets.scanner.release_url`, which scripts/install_scanner.py reads itself.
+
+A URL that is not https or carries a user part, query or fragment is CONFIG, and the
+user part is never printed. An unknown source is USAGE. 3.6-safe, because the
+Makefile may run it under an old interpreter.
 """
 
 import argparse

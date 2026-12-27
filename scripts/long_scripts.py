@@ -3,8 +3,16 @@
 title: long_scripts — propose launch keys whose last recorded run was long
 kind: script
 layer: n/a
-summary: Reads the durations file scripts/launch.py writes (config/project.json `launcher.durations_file`) and proposes each launch key whose last measured run took longer than `launcher.long_after_seconds` and that `launcher.long_scripts` does not list, whatever the run's outcome, because the duration is the fact. It never edits config: a proposal is a stdout line naming the key, the seconds, the outcome and the config key to add it under, and a person decides. An entry with no duration (incomplete, no-capacity) or one that is malformed is unjudged and counts neither way, and is printed as an `unjudged:` line. It ends on one of three verdicts: exit 0 when it judged at least one run and none is over and unlisted, exit 1 when it proposes a key, and exit 13 (ExitCode.NOTHING_JUDGED) when it judged nothing, because a pass over zero records is neither "none is long" nor a proposal. An absent manifest is exit 2. A present refused manifest is exit 2 for a conflict hunk and CONFIG (14) otherwise; a block launch.py's loader rejects is CONFIG. It refuses with exit 2 a durations file reached through a symlink, one git would list, a git that ran and failed, and a file that is not a JSON object. Stdlib-only and 3.6-safe, for the reason launch.py is.
+summary: Lists the scripts whose last recorded run was long and that config/project.json `launcher.long_scripts` does not name yet, so a person can add them. It reads what scripts/launch.py recorded and never edits the config.
 effect: read-only
+
+A run counts whatever its outcome, because the duration is the fact. A record with
+no duration is printed as `unjudged:` and counts neither way.
+
+Exit 0 when at least one run was judged and none is to be added, 1 when it proposes
+one, and 13 when it judged nothing. Exit 2 for an absent or conflicted manifest and
+for a durations file that is a symlink, that git would list or that is not a JSON
+object. A refused setting is 14.
 """
 
 # NB: stdlib only, no `from __future__ import annotations`, no f-strings, no

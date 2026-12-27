@@ -2,10 +2,18 @@
 title: Test helper — copy a Makefile with every makefile it includes
 kind: tests
 layer: n/a
-summary: copy_makefiles copies a project's root Makefile into a test's scratch directory together with every makefile it includes -- the closure scripts/check_structure.py walk_makefiles returns, which is what make lists in $(MAKEFILE_LIST) -- each include at its own relative path, because make resolves an include against its working directory, not against the including file. A fixture that runs make on a copy then works in a project whose Makefile includes an area makefile (config/project.json `make_targets.area_dir`) or any other makefile. It reproduces what make sees and fails closed only where it cannot: a required `include` named through a variable or wildcard, an optional one through a wildcard that matches a file, an unreadable makefile, an include outside the root and a root with no Makefile each raise, naming the include. A required include naming no file is absent from the source too, so it is left absent (behind a false conditional make never reads it; otherwise make stops on the copy as on the source), and an optional include through a variable is left out, as the gate only WARNs on both; the residual is an optional variable include that names a file present in the source, which the copy runs without. It copies makefiles only: the scripts and config a recipe needs are the calling test's to copy.
+summary: Copies a project's Makefile and every makefile it includes into a scratch directory, so a test can run make on the copy. It copies makefiles only: the scripts and config a recipe needs are the test's to copy.
 effect: writes
 rerun: fixed-point
-rerun_proof: tests/integration/test_makefile_copy.py
+rerun_proof: template-test:tests/integration/test_makefile_copy.py
+
+Each include keeps its relative path, because make resolves an include against its
+working directory. An include it cannot follow (a required one named through a variable
+or wildcard, one outside the root, an unreadable file) raises and names it.
+
+A required include that names no file is missing from the source too, so it is left out
+and make behaves the same on both. One gap remains: an optional include through a
+variable is left out even when the file it names exists.
 """
 
 import glob

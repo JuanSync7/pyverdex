@@ -2,8 +2,15 @@
 title: Integration — the eval schemas and the parser agree
 kind: tests
 layer: n/a
-summary: config/evals/eval-case.schema.json and evals.parse_cases give the same accept or reject for every shipped case and for each fault twin, under jsonschema's Draft 2020-12 validator (skipped unless the dev extra is installed, a failure when KEEL_REQUIRED_EXTRAS declares it). An id, a hash or an exact answer with a trailing newline is refused by both, since Python's `$` alone would let one through. The rules only the parser can hold, a response hash that does not match its text and a repeated JSON key, are listed as parser-only and must be refused by the parser. The schema's scorer branches name exactly evals.SCORERS with each scorer's required params, its doer enum is evals.DOERS, and its schema_version const is the version the config reads. A real replay report validates against config/evals/eval-report.schema.json, and the report schema's reason, result and outcome vocabularies equal the harness's.
+summary: Proves that the JSON schema for eval cases and the parser accept and refuse the same cases, and that a real report matches the report schema.
 @covers config/evals/eval-case.schema.json
+
+Two rules only the parser can hold: a response hash that does not match its text, and a
+repeated JSON key. A trailing newline in an id, hash or exact answer is refused by both,
+because Python's `$` alone would let it through.
+
+It skips without jsonschema, and fails instead when KEEL_REQUIRED_EXTRAS declares the
+dev extra.
 """
 
 import copy

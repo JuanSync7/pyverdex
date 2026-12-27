@@ -2,7 +2,11 @@
 title: Eval datasets — JSONL suites parsed into typed cases
 layer: n/a
 public_api: no
-summary: parse_cases reads one suite's JSONL text into frozen Case records, holding each line to the shape config/evals/eval-case.schema.json states (no unknown or missing key at any level, a closed doer and scorer vocabulary, the scorer's own parameter check, sha256 patterns, provenance that agrees with itself) plus what a schema cannot state (a repeated JSON key, a response hash that does not match its text, a repeated id); load_suites reads every file in config/project.json `evals.dataset_dir`. JSON constants NaN and Infinity are refused; decoded JSON past scripts/config_loader.py JSON_MAX_DEPTH and decoder recursion exhaustion are DatasetError. Every fault is a DatasetError naming path:line, and an empty suite, an empty directory or a stray file is an error, never a skip.
+summary: Reads the eval datasets, one JSON case per line, into typed cases. Every fault is an error naming the file and line, and an empty suite or a stray file is an error too, never a skip.
+
+A line is held to config/evals/eval-case.schema.json and to what a schema cannot
+state: a repeated key, a NaN or Infinity constant, nesting past the loader's
+JSON_MAX_DEPTH, a repeated id, and a response hash that does not match its text.
 """
 
 from __future__ import annotations

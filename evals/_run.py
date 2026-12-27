@@ -2,7 +2,20 @@
 title: Eval runs — replay recorded responses, or a capped live run through the model registry
 layer: n/a
 public_api: no
-summary: replay drives every case's real doer against a backend that answers with the case's recorded response, so the prompt the code sends today is hashed and compared with the recording (a mismatch is stale, never scored) and no model is called. A scorer's ScoringRefused is recorded through _error as that case's error in replay and run_live, and run_live omits its unjudged candidate; any other exception a scorer raises propagates out of replay and run_live, so a live run that hits one returns no candidates. run_live checks the null model and the call cap before it constructs a backend, builds the one config/project.json `evals.live` names through models.get_model, counts every call and stops at the cap (a models.CountedModel subclass), marks the rest of the run not-run once the backend is absent, lets a scripts/config_loader.py ConfigError raised by the backend (such as a models.timeout_seconds entry read at the call) stop the run, since it would fail every case alike, records any remaining exception from the doer call or the prompt-count check as that case's error, and returns a candidate case line for each judged answer, recording the model's reply (which replay hands back to the doer) rather than the doer's output; it never edits a dataset. An option the adapter refuses (a ValueError, such as a credential variable config/project.json `models.credential_env` does not declare) is a config refusal before any call, naming the model through scripts/config_loader.py `quoted` (hidden when it holds an `@`), and the value of each variable declared there for the model is replaced by `<hidden>` (models.redact) in every live case detail and any candidate reply, since a backend's text may echo it. A reply redacted by the adapter or this harness is unjudged with detail "unjudged: reply contained a credential" and no scored hash; its suite fails regardless of the threshold. A doer that refuses to parse a redacted reply retains that unjudged outcome. Redacted and unjudged answers produce no promotion candidate. Only unchanged replies are scored.
+summary: Runs the eval cases. `replay` feeds each recorded response through the real code and calls no model; `run_live` asks the configured model up to the approved number of calls and returns candidate cases to record.
+
+In a replay the prompt the code sends today is hashed and compared with the
+recording; a mismatch is stale and never scored. A live run checks the model name
+and the call cap before it builds a backend. Once the backend is absent the
+remaining cases are not run, and a refused setting stops the run, since it would
+fail every case alike.
+
+A candidate records the model's reply, not the doer's output, because a replay hands
+the reply back to the doer. A reply that held a credential is hidden, never scored,
+fails its suite and gives no candidate.
+
+An exception a scorer raises, other than ScoringRefused, propagates, so a live run
+that hits one returns no candidates.
 """
 
 from __future__ import annotations

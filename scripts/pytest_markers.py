@@ -2,7 +2,18 @@
 title: pytest markers read from source — which collected tests a marker call applies to
 kind: script
 layer: n/a
-summary: The one reader of `pytest.mark.<name>(...)` calls, and of `mark.<name>(...)` after `from pytest import mark`, from a test file's syntax tree, shared by the end-to-end coverage gate (tests/integration/test_e2e_coverage.py) and requirement traceability (scripts/traceability.py). collection_rule and full_rule read the names pytest collects from a running session's ini, and collection_rule_from_ini reads the same four ini values (python_functions, python_classes, python_files, norecursedirs) outside a session by starting pytest in process with collection switched off, so nothing under the tests root is imported; it raises MarkerError when pytest is absent, exits with a usage error, or reads an ini file from outside the project. attached_markers derives from marked_tests and includes only calls that apply to at least one collected test; marked_tests says which collected tests each call applies to, including tests inherited through earlier unrebound direct same-file bases in MRO order and known unittest TestCase bases; unresolved bases supply no inherited tests, while a class retains its own methods; imported/assigned test-like bindings supply no collected tests or placeholder names, and an empty list means none; both count a definition only when pytest would collect it: its name matches, it is neither a fixture nor a property, no later def, class, assignment, import, exception or match capture, or `del` of the same name replaces it (bare annotations and comprehension targets do not replace a value; walruses do), its `__test__` is not false, and a plain pytest class inherits neither a constructor nor a false `__test__`. dir_recursed says whether pytest enters a directory (`norecursedirs`, a virtual environment, `__pycache__`); marker_ids returns a call's string-literal arguments or the reason they cannot be read. It judges by name, never by importing a test, so marked_tests and nonrunning_tests share one inventory of proven tests, including skipped tests (nonrunning_tests identifies source-visible unconditional or literal conditional skips and first applicable unconditional or literal-true conditional xfail marks with a false literal run, including literal parameter cases and empty sets, augmented pytestmark, module-level pytest.skip, unittest.skip, literal unittest.skipIf/skipUnless and earlier unrebound direct same-file bases, resolving skip names through module import bindings; unittest class skips require TestCase; imported, aliased, conditional or rebound bases supply no inherited tests; a class retains its own methods; runtime changes are not visible (docs/guides/limits-and-troubleshooting.md)), a marker reached through any other name is not seen, and a conftest's `collect_ignore` is not seen either; tests/integration/test_requirement_traceability.py compares the reading with pytest's own collection. It writes nothing and is never run.
+summary: Reads `pytest.mark` calls from a test file's source and says which tests each one applies to, without importing any test. The end-to-end coverage gate and requirement traceability use it, so both count a marker only when pytest would run its test.
+
+A definition counts only when pytest would collect it under the project's own ini
+settings (`collection_rule_from_ini` reads them with collection switched off).
+`nonrunning_tests` names the tests a skip or an `xfail(run=False)` that is visible
+in the source disables.
+
+It judges by name. A marker reached through another name, a base class from another
+file, a conftest's `collect_ignore` and a change made at run time are not seen
+(docs/guides/limits-and-troubleshooting.md).
+tests/integration/test_requirement_traceability.py compares its reading with
+pytest's own collection. It writes nothing and is never run.
 """
 
 from __future__ import annotations

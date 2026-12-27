@@ -2,7 +2,11 @@
 title: Unit — the runtime contract, one suite over every engine
 kind: tests
 layer: backend
-summary: Every contract case runs on each engine and states the result it expects, so the default engine is judged with nothing installed and the LangGraph adapter by the same words: an approval answer reaches only the step (and fan-out item) that asked, a crashed run and an old snapshot ask again, falsy fan-out results are kept, a revisited fan-out returns its latest results, a dry run saves its position, any step name but END runs, and a bad run key is refused before any step. The comparisons of the two engines skip without langgraph, or fail when KEEL_REQUIRED_EXTRAS names it.
+summary: Runs the same behaviour tests on both workflow engines, the default one and LangGraph, so an agent acts the same on either. The cases cover approvals, crashes and resuming, parallel steps and dry runs.
+
+Each case states the result it expects, so the default engine is judged with nothing
+installed. The cases that compare the two engines skip without langgraph, and fail
+instead when KEEL_REQUIRED_EXTRAS names it.
 """
 
 import sys

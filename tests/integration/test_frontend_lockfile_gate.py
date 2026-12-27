@@ -2,7 +2,15 @@
 title: Integration — every frontend app tracks a lockfile that matches its manifest
 kind: tests
 layer: n/a
-summary: A frontend app CI installs with no committed lockfile resolves a different tree from the one its author tested (keel's react-vite app did, and CI was red for days). So every package.json git tracks that the Makefile's `FE_APPS` glob names (the apps `make fe-install` installs, read off the Makefile, so a project whose config declares no `layers.frontend` block is judged too) has a package-lock.json beside it that git tracks too, read through `git ls-files`, never the filesystem; its `lockfileVersion` is 2 or more, so it carries a `packages` map; and the root entry `packages[""]` records the same dependencies, devDependencies, optionalDependencies and peerDependencies as the manifest, a missing section counting as empty. The app config/project.json `layers.frontend.stack` names under `layers.frontend.root`, when the block exists and names one, must be among the tracked apps. With no app tracked and no stack it skips, saying so, and in a tree that is in no git repository it skips, because nothing is tracked to judge; any other git failure fails. The same check function, run on a scratch repository, names a fault for an untracked lockfile, an absent one, and a devDependency the manifest gained that the lockfile root lacks, and none for a matching app.
+summary: Fails a frontend app whose package-lock.json is missing from git or no longer matches its package.json. Without a lockfile CI installs other packages than the author tested, which once kept keel's CI red for days.
+
+The apps are those the Makefile's `FE_APPS` glob names, so a project whose config has no
+`layers.frontend` block is judged too. The app that `layers.frontend.stack` names must
+be among them. A lockfile below version 2 fails, because it has no `packages` map to
+compare.
+
+With no app and no stack, or outside a git repository, it skips and says so. Any other
+git failure fails.
 """
 
 import json

@@ -3,10 +3,27 @@
 title: Gate evidence — run a gate's goals and write its evidence record
 kind: script
 layer: n/a
-summary: The driver a gate recipe runs as `gate_evidence.py --gate <token> -- <make> <goal>...`. It runs each goal as its own make, in order, with the allowlisted environment from scripts/child_env.py and the outer make's flags and command-line variables as argv; when config/project.json `evidence.run_date` is present it reads the clock once before the first goal (or keeps a valid date an outer run already set) and hands that one date to every goal in the variable the block names, through scripts/run_date.py, so a check late in a run that crossed midnight judges by the day the run began; stops at the first failing goal unless MAKEFLAGS carries k; and writes one canonical JSON record to `<config/project.json evidence.dir>/<gate>.json`, shaped by the JSON Schema `evidence.schema` names, which alone owns `schema_version`. The record names the commit, whether the tree was dirty and a digest of what git lists (scripts/git_tree.py), each goal's result and exit code, the test counts from pytest's own junit report, and every scripts/check_structure.py finding. The record holds no clock, date, duration, host, user or absolute path, so a rerun on the same tree writes the same bytes. It fails closed: a red placeholder is written before the first goal, so an interrupted run never leaves an earlier green record standing; a failing goal's exit code passes through; zero tests, no report, a failed or errored test in pytest's report (a goal that exited 0 anyway, as under `make -i`), a tree changed during the run, checks that could not run and a crash of the writer itself are each a red record and exit RED_RECORD (scripts/exit_codes.py); a config/project.json value it reads that cannot be used (the manifest, `evidence.dir`, `evidence.schema` or `evidence.run_date`, each read through scripts/config_loader.py, which names every key at fault in one run) is refused with exit CONFIG before any goal runs, as is an unreadable schema; a manifest or schema conflict hunk is exit 2; zero goals, a malformed gate or goal, an `evidence.schema` file that is missing or has no integer version, a supplied run date that is not a date or is further from the clock than `evidence.run_date.max_age_days` allows, a record or report path that reaches its file through a symlink (scripts/git_tree.py `through_symlink`, asked once before the first write or removal and not again during the run), a record or report path git does not ignore, and a git that ran and failed when asked (an unreadable repository is unknown, not absent) are refused with exit 2 before any goal runs; an interrupt exits 130. Under `make -n`, `-q` or `-t` it runs the goals with that flag and writes nothing. Every message names configured text (evidence.dir, evidence.schema, the run-date variable) and an error's text that may quote it through scripts/config_loader.py `shown`, `quoted` and `joined`, hidden when it holds an `@`. It is not a general gate runner (scripts/run_make_target.py is) and keeps no history: each run replaces the file whole. Publication uses scripts/atomic_write.py with a unique, exclusively created sibling temporary file and leaves identical bytes untouched.
+summary: Runs the goals of a gate such as `make verify` in order and writes one JSON record of the result: each goal's exit code, the test counts and every structure finding. A run that proves nothing, such as one with zero tests, is recorded red.
 effect: writes
 rerun: fixed-point
-rerun_proof: test:tests/integration/test_gate_evidence_record.py
+rerun_proof: template-test:tests/integration/test_gate_evidence_record.py
+
+`gate_evidence.py --gate <token> -- <make> <goal>...` writes
+`<evidence.dir>/<gate>.json`, shaped by the schema config/project.json
+`evidence.schema` names. It holds no clock, duration, host, user or absolute path,
+so a rerun on the same tree writes the same bytes. No history is kept.
+
+It fails closed. A red placeholder is written before the first goal, so an
+interrupted run never leaves an earlier green record. A failing goal's own exit code
+passes through. No test report, a failed test under a goal that exited 0 (`make
+-i`), a tree changed during the run and a crash of the writer are RED_RECORD.
+
+Refused before any goal runs: a setting or schema it cannot use (CONFIG), and a
+conflict hunk, zero goals, a bad run date, or a record path that is a symlink or
+that git does not ignore (exit 2). An interrupt exits 130.
+
+It stops at the first failing goal unless make was given `-k`. Under `make -n`, `-q`
+or `-t` it passes the flag on and writes nothing.
 """
 
 # NB: stdlib only, no `from __future__ import annotations`, no f-strings, no walrus,

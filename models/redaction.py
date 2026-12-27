@@ -2,7 +2,12 @@
 title: Credential redaction at the adapter boundary
 layer: backend
 public_api: yes
-summary: declared_secrets reads the non-empty values of the variables config/project.json models.credential_env declares for an adapter through scripts/config_loader.py, refusing a value shorter than eight characters with a ConfigError naming its variable, excluding path variables ending _DIR, _PATH or _FILE from secrets and redaction. redact replaces literal values and their percent-encoded (urllib.parse.quote with safe="") and standard/urlsafe base64 UTF-8 forms with HIDDEN, longest first in one pass; other re-encodings and split copies are not covered. RedactedText retains the string contract and signals a replacement across the adapter boundary, so evals refuse to score it. It reads the environment and writes nothing.
+summary: Hides credentials in text a model adapter returns or raises. It replaces each declared credential's value, and its percent-encoded and base64 forms, with `<hidden>`.
+
+Another encoding, or a copy split in two, is not covered. A credential shorter than
+eight characters is refused, and a variable that names a path (`_DIR`, `_PATH`,
+`_FILE`) is not a secret. RedactedText is still a string and marks that something
+was replaced, so evals refuse to score it.
 """
 
 from __future__ import annotations

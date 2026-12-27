@@ -10,7 +10,7 @@ tags: [tool, corpus, retrieval, query]
 summary: Read-only retrieval over wiki/corpus.json — candidate nodes for a question.
 id: tool-query-corpus
 created: 2026-06-17
-updated: 2026-12-25
+updated: 2026-12-27
 visibility: internal
 canonical: true
 tool_command: python3 scripts/query_corpus.py "QUESTION" --corpus wiki/corpus.json
@@ -33,8 +33,11 @@ provenance and accountability.
 ## When to use
 - To gather candidate context before synthesizing an answer.
 - NOT to build or mutate the corpus. Tokens are lightly stemmed on both
-  sides (`idempotency` finds `idempotent`) and the body excerpt counts below
-  the title and summary.
+  sides (`idempotency` finds `idempotent`), and words that only ask (`where`,
+  `how`, `is`) are not counted. The body counts below the title and summary: a
+  module's docstring below its header, any other node's excerpt. At one score
+  the node with the shorter title, summary and tags goes first. A node under
+  `tests/` scores half unless the question asks for tests.
 
 ## Args
 | Flag | Required | Default | Meaning |
@@ -58,6 +61,7 @@ reclassified after the corpus was built, deleted, or whose level cannot be read
 is neither a hit nor a neighbour. A printed node's
 `links`, `children` and `parent` name only other served nodes, because
 `cut_hidden` drops every hidden id from them.
+A module's `body` is scored and not printed: `path` names the file to read.
 When nodes are withheld because their file now states a stricter level, or
 none that can be read, stderr says how many.
 `tests/unit/scripts/test_query_corpus.py` holds these rules.
@@ -79,7 +83,7 @@ not JSON, nested too deeply to parse, or not a JSON object. A corpus that parses
 but is not the shape the tool reads is refused the same way, its stderr naming
 the fault: `nodes` not a list, a node not an object or without a string
 `node_id`, or a field the tool reads of another type (`title`, `summary` and
-`text_excerpt` strings; `path` and `parent` a string or null; `tags` and
+`text_excerpt` strings, and `body` where a node has one; `path` and `parent` a string or null; `tags` and
 `children` lists of strings; `links` a list of objects each with a string `to`).
 The shape is checked once, where the corpus is loaded. A served level outside the vocabulary prints nothing
 to stdout and exits 14. For a nonempty corpus, a missing or unusable `leave_out`

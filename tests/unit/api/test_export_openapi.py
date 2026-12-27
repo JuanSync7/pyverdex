@@ -2,7 +2,11 @@
 title: Unit — export_openapi --check (an unrun check is never green)
 kind: tests
 layer: n/a
-summary: The OpenAPI drift guard never exits 0 for a contract it did not compare. A genuine breakage in the app (a duplicate operation id, a bad response_model, a NameError or an ImportError in the import graph) is a failure naming its file. A FastAPI or pydantic that is absent, or an interpreter older than the project's floor, is a failure naming the extra to install when the manifest enables the REST transport, and the nothing-judged status when it does not; a package that is installed is never read as absent. Pins both in --check and write modes, mirroring tests/unit/scripts/test_generate_aad_schema.py.
+summary: Tests that the OpenAPI check never passes on a contract it did not compare. A broken app is a failure that names its file, and a missing package is a failure that names the extra to install.
+
+When the project does not serve REST, a missing package or a too old interpreter gives
+the nothing-judged status instead. A package that is installed is never read as absent.
+tests/unit/scripts/test_generate_aad_schema.py is its twin.
 """
 
 import json

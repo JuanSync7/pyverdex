@@ -3,10 +3,26 @@
 title: restamp_docs — the writer that keeps `updated:` true
 kind: script
 layer: n/a
-summary: Sets the frontmatter `updated:` of every governed Markdown document that needs it to the date the judge will demand, and changes no other byte. scripts/jobs/review_docs.py is the judge of the freshness rule; this is the writer that clears its findings, reading the stamp through the judge's own `updated_span` and today through the judge's own `resolve_today` (`--today`, else SOURCE_DATE_EPOCH read in UTC, else the date of the gate run this process is part of, else the local clock), so the two cannot disagree on what a stamp is or what day it is. The worklist in a git work tree is what git would commit: the untracked documents, the ones changed against HEAD (every tracked one before the first commit, else review_docs' `modified_paths`, which reads `git --no-optional-locks status` and so never rewrites .git/index), and the ones already committed stale; with no git it is every Markdown file outside check_structure's IGNORE_DIRS (a copy, `WALK_SKIP_DIRS`, that its unit test pins equal). Both branches leave out the declared `tests.cache_dir` and each accepted `structure.excluded_trees` entry the gate's walk also leaves out (scripts/changed_cache.py `left_out_trees`, applied through scripts/corpus_level.py `is_left_out`, so git's list of an untracked or changed file in a cache that is not ignored is cut by the rule the walk uses). The target is today, raised to the author date of the document's last commit when that is later, because the judge reads that date from git, not from a clock. A document's template twin (`<doc>.jinja`, check_N's suffix) is restamped with it, so the parity gate never sees the two stamps differ. Within one run a stamp is never moved backwards; overlapping runs are not serialized and can overwrite one another's stamps. A stamp that is not an ISO date, or a document that cannot be read or written, is named on stderr and left alone (exit 1) while the rest are still written; a malformed date source exits 2. `--check` lists and writes nothing, the index included; `pending` is the same list as data (path, current stamp, target), for a caller such as scripts/audit_project.py. A document git lists as unmerged, or one whose text holds a conflict hunk (scripts/jobs/conflict_guard.py's grammar), is left for the merge with its twin and named on stderr, and the exit code is unchanged: rewriting the project's stamp inside an unresolved conflict would decide half of it. Run as a script, it first refuses, exit 2 naming each file and `make restamp-docs`, when a module it imports from the project holds a conflict hunk. A config/project.json an update left conflicted gives no child an allowlist, so no git may start: scripts/jobs/conflict_guard.py refuses the run over it (and over any other fixed project file a module it imports declares reading in `PROJECT_READS`), naming each file, its hunk's line and `make restamp-docs`, or under an update (`--finish-with`) the command that finishes it, and exits 2, listing and writing nothing; a manifest it cannot read for another reason is named the same way. It imports nothing from check_structure, so a conflict in that module, or in a file only the checks read (the Makefile, pyproject.toml), never stops it: the guard refuses a job over every read of each module it imports. Run by `make restamp-docs`, by copier's `_tasks` on every render (copy, and the scratch renders an update diffs), and by the last `after` migration on update. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links are allowed; a rewrite refuses a missing target at publication entry. Checks judge paths at call time, not a link swapped before writing.
+summary: `make restamp-docs`: sets the `updated:` date of every Markdown document you changed, or that was committed with an old date, and changes no other byte. Run it when `make check-docs` reports a stale date. `--check` only lists.
 effect: writes
 rerun: fixed-point
-rerun_proof: test:tests/integration/test_idempotence.py
+rerun_proof: template-test:tests/integration/test_idempotence_keel.py
+
+scripts/jobs/review_docs.py is the judge of the date rule; this writer shares its
+stamp reader and its clock. The date is today, or the author date of the document's
+last commit when that is later, because the judge reads that date from git. A
+`.jinja` twin is stamped with its document. With no git, every Markdown file is on
+the list.
+
+A document in an unresolved merge is left alone and named, and the exit code stays
+the same: a stamp written inside a conflict would settle half of it. A stamp that is
+not a date, or a file that cannot be read or written, is named and exits 1 while the
+rest are written. A bad date source or an output outside the project exits 2. An
+update's conflicted manifest exits 2 before anything is listed.
+
+Copier runs it on every render and as the last `after` migration. It imports nothing
+from check_structure, so a conflict in a file only the checks read never stops it.
+Two runs at the same time are not serialized and can overwrite each other's stamps.
 """
 
 # 3.6-safe and stdlib-only on purpose: copier runs this under its own

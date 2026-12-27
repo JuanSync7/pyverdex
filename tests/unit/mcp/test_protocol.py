@@ -2,7 +2,15 @@
 title: Unit — MCP protocol boundary (malformed input is an error, not a crash)
 kind: tests
 layer: backend
-summary: handle_message took `msg.get(...)` and `params.get("name")` on faith, so one malformed JSON-RPC line ended the session: a non-object message raised AttributeError, and a `name` that was a JSON array or object raised TypeError (unhashable) out of call_tool. serve_stdio wraps only json.loads, so either killed the loop for every subsequent request from that client. A transport must reject what it cannot parse with the error code JSON-RPC defines for it (-32600 invalid request, -32602 invalid params) and keep serving — validate at the boundary you own, and never let a caller's bad input take the server down. With a shutdown owner, serve_stdio ends on SIGTERM: at once while it waits for a line, after the response while it handles one. Stdin is read as bytes: a line that is not UTF-8, and one past config/project.json `transports.mcp.max_request_bytes`, never held whole, is -32700 and the loop goes on; a tool result JSON cannot hold is a tool error; ping gets an empty result.
+summary: Tests that the MCP server answers bad input with the JSON-RPC error defined for it and keeps serving. One malformed line, a wrong argument type or an oversized request must never end the session for that client.
+
+The codes are -32700 for a line that is not UTF-8, not JSON or past
+`transports.mcp.max_request_bytes`, -32600 for an invalid request and -32602 for invalid
+parameters. A result that JSON cannot hold is a tool error. A line past the limit is
+never held whole.
+
+With a shutdown owner, SIGTERM ends the loop at once while it waits for a line, and
+after the response while it handles one.
 """
 
 import datetime

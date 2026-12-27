@@ -3,10 +3,20 @@
 title: setup_machine — take a generated and committed project to a clean `make doctor`
 kind: script
 layer: n/a
-summary: `make setup`'s doer. In order: the interpreter meets the floor, the settings are readable, the project has a git repository and a commit (it never commits for the user; without one it is USAGE naming the command), .venv exists, the venv holds the extras config/project.json `venv.extras` and `transports.extras` name, the commit hooks are installed, the secret scanner is recorded and, for each frontend app named on the command line, its npm packages and journey browser are installed; then it runs scripts/doctor.py and passes its status on. Each step first asks the doctor's own check and runs only when that says no, so a second run installs nothing, and a run cut short is finished by the next. An existing .venv is never recreated: one that cannot be used is FAILED naming the command that clears it. A hook file another tool wrote is left alone. A failed venv or package step ends the run; a later one is named and the rest still run, because none needs another. The interpreter that runs this script creates .venv, and .venv's own runs everything after. The scanner, npm packages and browser come from the existing make targets, so their pins, mirrors and refusals hold here. Stdlib-only and 3.6-safe, so an old interpreter is told the floor.
+summary: `make setup`: set up a new machine or a new clone for this project. It creates .venv, installs the packages, the commit hooks, the secret scanner and each frontend app's packages and browser, then runs `make doctor`. A second run installs only what is missing.
 effect: writes
 rerun: fixed-point
-rerun_proof: test:tests/integration/test_setup_and_doctor.py
+rerun_proof: template-test:tests/integration/test_setup_and_doctor.py
+
+It never commits for you: without a git repository and a first commit it is USAGE
+naming the command. An existing .venv is never recreated; one that cannot be used is
+FAILED naming the command that clears it. A hook file another tool wrote is left
+alone.
+
+A failed venv or package step ends the run. A later one is named and the rest still
+run, because none needs another. The scanner, npm and browser steps are the existing
+make targets, so their pins and mirrors hold here. 3.6-safe, so an old interpreter
+is told which version it needs.
 """
 
 import os

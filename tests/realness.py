@@ -1,6 +1,19 @@
 """
 title: Realness — what a test function replaces of the dependency it drives
-summary: The judge tests/integration/test_realness_gate.py applies to every test function under config/project.json `test_quality.realness.roots`, from pyverdex's static realness classifier and read from the syntax tree, never run. A test is put in the lowest tier among its signals, `mock` < `fake` < `in_process` < `real`, or `unknown` with none, which means whatever it touched ran unreplaced. A signal comes from a use in its class or same-file base-class decorators, decorators or body of a name an import binds to a library tests/realness_data.py `LIBRARIES` tiers (`use:patch`, `use:unittest.mock.patch`) or of a class `NAMES` tiers (`use:TestClient`); from each fixture it requests, by parameter or `@pytest.mark.usefixtures`, resolved as pytest resolves it, the test's own module first and then each `conftest.py` from its directory up to the root, nearest wins, through the fixtures that fixture requests in turn (`fixture:client->fixture:mocker`), with self-requests resolved in the next outer scope, cycles keyed by definition and one cached witness per signal site within that test scope; from each autouse fixture of the module or of that conftest chain (`autouse:fixture:stub->fixture:monkeypatch`), because an autouse fixture replaces the dependency for every test under it; and from a plugin's fixture `PLUGIN_FIXTURES` tiers. Imports inside module-level blocks and within each test, fixture or their nested helpers bind tiered names in their own scopes. A fixture none of these defines contributes nothing, and a control signal (`tmp_path`, `caplog`, `freezer`) never demotes. Test functions and files are found as tests/assertion_quality.py finds them. `verdict` turns a scan into the gate's failures: a scan over zero test functions, each `mock` test `test_quality.realness.exempt` does not excuse, named with the signals that put it there, and each excuse whose test is not `mock`. A class-level `usefixtures`, a `pytest_plugins` module and a fixture defined in a class are not read. It reads no file outside the scan and its conftest chains, and writes nothing.
+summary: Judges how much of its real dependency a test replaces: it puts each test function in a tier from its imports and fixtures, without running it. tests/integration/test_realness_gate.py uses it to fail a test in the `mock` tier that config/project.json does not excuse.
+
+The tiers are `mock` < `fake` < `in_process` < `real`, and a test gets the lowest among
+its signals. `unknown` means no signal: whatever the test touched ran unreplaced.
+tests/realness_data.py holds the tables. The method is pyverdex's static realness
+classifier.
+
+Fixtures are resolved as pytest resolves them: the module first, then each `conftest.py`
+up to the root, nearest first. An autouse fixture counts for every test under it,
+because it replaces the dependency for them all. A control such as `tmp_path` or
+`caplog` never lowers a tier, and a fixture nothing here defines adds nothing.
+
+A class-level `usefixtures`, a `pytest_plugins` module and a fixture defined in a class
+are not read. It writes nothing.
 """
 
 import ast

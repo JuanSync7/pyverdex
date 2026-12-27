@@ -3,10 +3,25 @@
 title: finish_update — runs the `after` migrations a stopped `copier update` never ran
 kind: script
 layer: n/a
-summary: The command every migration refusal names under an update. copier 9.x writes the new render, `.copier-answers.yml` with the new `_commit` included, into the project before its `after` migrations run, and stops at the first one that fails (TaskError), leaving the tree dirty with no later migration run; a second `copier update` then refuses the dirty tree, and committing first would record the new `_commit`, so the next update would never replay the migrations (copier 9.17, measured). Once the operator has resolved the files a refusal named, this job replays them. Preconditions, each a one-line exit 2 naming the fix: the project is a git work tree; `.copier-answers.yml` exists at HEAD and parses there and in the work tree (read-only, through review_docs' `git_argv`); the two record different `_commit` values, or no update is in progress. The template is `--template PATH` (the operator's explicit choice of a source, whatever the answers say), else the `_src_path` HEAD's answers record, expanded the way copier's `get_repo` does (gh:/gl: shorthands, git URL prefixes, a local repository or bundle), else an exit 2 asking for `--template`. The source is the one committed at HEAD and never the one the work tree names, because the migrations of the checkout it clones run as commands: a work-tree `_src_path` that differs from HEAD's exits 2 naming both and `--template`, a work tree with no `_src_path` uses HEAD's, a HEAD that records no `_src_path` needs `--template`, and a HEAD with no answers file exits 2 even with `--template`, since it records neither a source nor the commit the update started from; it is cloned into a temporary directory, checked out at the work tree's `_commit` and removed afterwards. Its copier.yml (or copier.yaml) is read with yaml.safe_load; `_envops`, `_jinja_extensions`, an `_answers_file` other than the one read, or a migration key other than `command` and `when` exit 2 naming it, since this job could not render them as copier does. Each migration is rendered in a sandboxed Jinja environment with StrictUndefined, so a name it does not supply fails closed: the answers that do not start with `_`, `_stage` (after), `_version_from` (HEAD's `_commit`), `_version_to` (the work tree's), `_copier_python` (this interpreter), `_copier_operation` (update) and `_copier_conf` (src_path, the checkout; dst_path, the project; answers_file). `when` goes through `cast_to_bool`, which mirrors copier's own (copier/_tools.py); a list command runs as argv, a string under /bin/sh, both from the project root in the allowlisted environment, in copier.yml's order. The first that exits non-zero stops the run, exit 2 naming it. `--dry-run` prints each kept command as one JSON line on stdout and runs nothing. It never stages, commits or edits the answers; the operator reviews and commits. Run as a script, it first asks scripts/jobs/conflict_guard.py whether a module it imports, or the answers file it declares reading, holds a conflict hunk, and if one does it names each file and its own rerun command and exits 2.
+summary: Finishes a `copier update` that stopped at a failed migration: resolve the files the refusal named, then run this to replay the migrations that never ran. `--dry-run` prints them without running any.
 effect: writes
 rerun: fixed-point
-rerun_proof: test:tests/integration/test_finish_update.py
+rerun_proof: template-test:tests/integration/test_finish_update.py
+
+copier writes the new `_commit` before its `after` migrations and stops at the first
+that fails. A second update refuses the dirty tree, and after a commit the next
+update would never replay them (copier 9.17, measured).
+
+It needs an update in progress: `.copier-answers.yml` at HEAD and in the work tree
+must record different `_commit` values. The template is `--template PATH`, else the
+source HEAD's answers record. It is never the one the work tree names, because the
+migrations of the template it clones run as commands.
+
+A migration is rendered as copier renders it, and a copier setting this job cannot
+reproduce (`_envops`, `_jinja_extensions`, another migration key) is refused by
+name. Every refusal, and the first command that fails, exits 2.
+
+It never stages, commits or edits the answers; you review and commit.
 """
 
 # 3.6-safe and stdlib-only at import on purpose, like the other jobs: the

@@ -2,7 +2,11 @@
 title: Model call limits
 layer: backend
 public_api: no
-summary: The configured bounds on one model call, read through scripts/config_loader.py from config/project.json of the checkout (or a root a caller names). `timeout_seconds(adapter)` is the adapter's entry in `models.timeout_seconds`: the seconds one whole call may take counted from its start, which the adapter itself enforces (models/openai_compatible.py ends the call at that deadline whatever it is waiting on, name resolution included; models/claude_code_headless.py ends the CLI's session); an adapter that calls out and has no entry is config_loader.NotSet naming the key, the adapter and the entry to add, so a call is never left unbounded by an omission; an empty map is refused as config_loader.WrongValue, and a refused value names its adapter. `max_reply_bytes()` is `models.max_reply_bytes`, the most one reply, an HTTP body or a model child's output stream, may hold. A value out of its bound is config_loader.WrongValue.
+summary: Reads how long one model call may take and how large its reply may be, from config/project.json `models.timeout_seconds` and `models.max_reply_bytes`. The adapters enforce both.
+
+The time counts from the start of the call, name lookup included. An adapter that
+calls out and has no entry is refused, naming the entry to add, so a call is never
+left unbounded by an omission.
 """
 
 from __future__ import annotations

@@ -2,8 +2,16 @@
 title: Integration — one openai-compatible call ends at its time limit, however slowly the server answers
 kind: tests
 layer: n/a
-summary: models/openai_compatible.py is pointed at a loopback socket server that answers one byte at a time, each byte well inside the call's time limit, so a limit applied to each socket wait alone would never fire. Whether the server drips the status line and headers or the body, the call is refused within the limit plus _SLACK_S, with a RuntimeError that is not ModelUnavailable, naming only the endpoint and TimeoutError with no displayed chain or path. An https call whose TCP connect takes most of the limit, to a server that never answers the ClientHello, is refused within the limit plus _SLACK_S too, so the TLS handshake waits only the time the connect left; through a CONNECT proxy that takes most of the limit to open the tunnel, the handshake waits only the time the tunnel left (the opener is rebuilt with the proxy set, as it reads the proxy variables when it is built); and a TCP connect that starts _BEFORE_CONNECT_S into the call is given at most the limit less that time. A host name whose lookup never returns is refused at the limit as ModelUnavailable naming the host, and each address of a name with two is given only the time left. The server stops dripping after _DRIP_FOR_S, far past the limit plus the slack, so a call that waits on each byte fails the elapsed-time assertion instead of hanging the run.
+summary: Proves that one model call ends at its time limit, even when the server answers one byte at a time, stalls in the TLS handshake or is found by a name lookup that never returns. A limit on each socket read alone would never fire here.
 @covers models/openai_compatible.py
+
+The time left is shared by the whole call: name lookup, each address, connect, proxy
+tunnel, handshake and reply. The error names only the endpoint, never its path. A lookup
+that never returns is ModelUnavailable; a slow server is a RuntimeError that is not.
+
+The test server stops by itself long after the limit, so a call that waits on each byte
+fails the time check instead of hanging the run. The proxy case rebuilds the URL opener,
+because it reads the proxy variables when it is built.
 """
 
 import socket

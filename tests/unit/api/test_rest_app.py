@@ -2,7 +2,11 @@
 title: Unit — the REST app's cross-origin rule
 kind: tests
 layer: backend
-summary: api/rest_fastapi/app.py answers a browser on another origin only when config/project.json `transports.rest.cors_origins` lists that origin, GET only; with an empty or absent list no answer names an origin, so a page elsewhere cannot read the API. The app is copied beside a scratch config and driven in process, so the project's own list decides nothing here. In the template, the shipped list admits the Astro dev server, whose `PUBLIC_API_BASE` flow calls the API across origins, and admits no other host.
+summary: Tests which web pages may call the REST API from a browser: only an origin listed in config/project.json `transports.rest.cors_origins`, and only with GET. With an empty list, no page from elsewhere can read it.
+
+The app is copied beside a scratch config, so the project's own list decides nothing
+here. In the template, the shipped list admits the Astro dev server, whose pages call
+the API across origins, and no other host.
 """
 
 import json

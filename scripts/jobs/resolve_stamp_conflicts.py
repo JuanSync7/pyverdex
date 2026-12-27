@@ -3,10 +3,15 @@
 title: resolve_stamp_conflicts — resolves an isolated document date or schema stamp conflict
 kind: script
 layer: n/a
-summary: Resolves an unmerged Markdown document only when its sole hunk is a complete updated: calendar-date line per side, or the template adds one leading schema: line to the base beside an edited first key. Rebuilt project and template bytes must equal git merge-file -p --ours and --theirs outputs from stages 2/1/3, retaining clean changes from both sides; an absent stage 1 refuses both rules. Checkout conversion mismatches are refused. One line reader admits LF/CRLF only, and a leading UTF-8 BOM is kept as it is, for check_A and the restamp to report. Date lines require matching horizontal spacing and ASCII digits; the later calendar date wins verbatim. Schema resolution requires no schema key in the project frontmatter and uses stage 1. Every refusal preserves the file and index stages and names its reason on stderr. A second run changes nothing. Git/write failures exit 2; unusable configuration exits 14. The conflict guard precedes project imports and outputs are confined to the project root.
+summary: A `copier update` migration that settles one kind of merge conflict in a document for you: two different `updated:` dates (the later wins), or the template's new `schema:` line beside your edited first line. Any other conflict is left as it is.
 effect: writes
 rerun: fixed-point
-rerun_proof: test:tests/integration/test_stamp_conflicts.py
+rerun_proof: template-test:tests/integration/test_stamp_conflicts.py
+
+It writes only when the hunk is the document's sole conflict and both rebuilt sides
+equal git's own `--ours` and `--theirs` merges, so clean changes on both sides are
+kept. Every refusal leaves the file and the index as they were and names its reason
+on stderr. A git or write failure exits 2, and an unusable configuration 14.
 """
 
 # 3.6-safe and stdlib-only on purpose: copier runs this under its own

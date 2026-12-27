@@ -3,7 +3,16 @@
 title: Query corpus
 kind: script
 layer: n/a
-summary: Read-only retrieval over one checkout's wiki/corpus.json — the wiki_navigator's, practice_refactor's and doc_reviewer's tool. `--root` or `--corpus` names the checkout, never both: scripts/corpus_level.py checkout derives the corpus from the root, or the root from a corpus at some directory's wiki/corpus.json, so a corpus is read only with the files of the checkout that keeps it, and both given, an empty `--root`, a corpus anywhere else, or a `--corpus` that does not exist, is refused with exit USAGE and nothing printed. Every diagnostic names a checkout by its folder and a relative file, never its absolute host path; an OS read fault gives its reason without the exception filename. It reads corpus.served_visibilities from that checkout's config/project.json, and a refused value names that checkout's folder and config/project.json without its absolute host path. It prints only nodes whose file in that checkout may be served at a level in config/project.json corpus.served_visibilities as it stands on disk now (config_loader.is_served_now over corpus_level.stated_now, read once per file over the full walked chain, including alias paths and build exclusions), so a file reclassified after the corpus was built, or one whose level cannot be read, is not printed, each printed node with every other node's id cut from its links, children and parent (config_loader.cut_hidden). A root that does not exist, or a corpus that cannot be read (not UTF-8, not JSON, nested too deeply to parse, not a JSON object, or not the shape it reads: `nodes` not a list of objects each with a string `node_id`, or a field it reads of another type, checked once where the corpus is loaded, corpus_level.shape_fault), is refused with exit USAGE and nothing printed; a checkout with no corpus, named by `--root` or the default, prints `[]`, naming on stderr where its corpus would be; a nonempty corpus with a missing or unusable `leave_out` record or an unlistable visibility-chain directory exits CONFIG (14), names the fault and prints no nodes; and the count of nodes withheld because their file now states a stricter level, or none that can be read, goes to stderr.
+summary: Finds the files that answer a plain question about the project: it ranks the nodes of wiki/corpus.json by the question's words and prints the best as JSON. The wiki, refactor and doc agents search with it. Read-only and no model.
+
+A node is printed only when its file may be served at a `corpus.served_visibilities`
+level as it is on disk now, so a file reclassified since the build stays hidden. How
+many were withheld goes to stderr.
+
+`--root` or `--corpus` names the checkout, never both. A wrong pair or a corpus it
+cannot read is USAGE and prints nothing. A checkout with no corpus prints `[]`. A
+corpus with no usable `leave_out` record, or a folder on the visibility chain that
+cannot be listed, is CONFIG. No message shows an absolute path.
 """
 
 from __future__ import annotations
@@ -44,6 +53,15 @@ _SUFFIXES = (
     "s",
 )
 
+# Words that ask a question and say nothing of its subject. Counted, they rank a
+# node by how much prose it has.
+_QUESTION_WORDS = frozenset(
+    _WORD_RE.findall(
+        "an and are as at be by can do does for from has have how in is it its may my"
+        " of on or that the this to up was what when where which who why will with"
+    )
+)
+
 
 def _stem(word: str) -> str:
     for suffix in _SUFFIXES:
@@ -61,6 +79,15 @@ def _tokens(text: str) -> set:
         if w.isupper():
             out.add(w)  # keep acronyms (AXI) matchable verbatim
     return out
+
+
+def _question_tokens(question: str) -> set:
+    """The tokens of the words of *question* that name its subject; of all its
+    words when none does."""
+    subject = [
+        w for w in _WORD_RE.findall(question) if w.lower() not in _QUESTION_WORDS
+    ]
+    return _tokens(" ".join(subject)) or _tokens(question)
 
 
 def served_now(corpus: dict, served: Collection[str], root: str) -> tuple[dict, int]:
@@ -102,8 +129,8 @@ def query(
     *served* as it stands on disk now (config_loader.is_served_now).
 
     Deterministic retrieval: score each node by stemmed query-token overlap
-    with its tags/title/summary (weight 2) and with its body excerpt (weight 1,
-    so a body-only match never outranks a summary match), then pull in each
+    with its tags/title/summary (weight 2) and with its body (weight 1, so a
+    body-only match never outranks a summary match), then pull in each
     hit's parent and linked nodes so the caller gets a connected neighbourhood
     (tree + links) to reason over. A node at any other level, a corpus row
     with no `visibility` field included, is cut before scoring, so it is neither a hit nor a
@@ -117,8 +144,17 @@ def query(
 def rank(nodes: dict, question: str, max_nodes: int = 8) -> list:
     """Up to max_nodes of *nodes* (served nodes keyed by id) for the question,
     best first, by query's scoring and neighbour expansion, each with every
-    id outside *nodes* cut from its links, children and parent."""
-    q = _tokens(question)
+    id outside *nodes* cut from its links, children and parent.
+
+    A module's body is its whole docstring below the header (`body`), any other
+    node's is its `text_excerpt`. Of two nodes with one score, the one with the
+    shorter title, summary and tags goes first: it says the same in fewer words.
+    A node under tests/ scores half unless the question asks for tests, because
+    a test is described in the words of what it tests. A node is scored on its
+    own text alone, so nothing cut from *nodes* can move one that is served.
+    `body` is read here and not returned: `path` names the file that holds it."""
+    q = _question_tokens(question)
+    wants_tests = _stem("test") in q
     if not q:
         return []
     scored = []
@@ -128,14 +164,16 @@ def rank(nodes: dict, question: str, max_nodes: int = 8) -> list:
             | _tokens(n.get("title", ""))
             | _tokens(n.get("summary", ""))
         )
-        body = _tokens(n.get("text_excerpt", "")) - core
+        body = _tokens(n.get("body", n.get("text_excerpt", ""))) - core
         overlap = 2 * len(q & core) + len(q & body)
+        if (n.get("path") or "").startswith("tests/") and not wants_tests:
+            overlap /= 2
         if overlap:
-            scored.append((overlap, nid))
-    scored.sort(key=lambda s: (-s[0], s[1]))
+            scored.append((-overlap, len(core), nid))
+    scored.sort()
     chosen, order = set(), []
     # Pass 1: guarantee every genuine keyword hit (best-first) before any filler.
-    for _, nid in scored:
+    for _, _, nid in scored:
         if len(order) >= max_nodes:
             break
         if nid not in chosen:
@@ -143,7 +181,7 @@ def rank(nodes: dict, question: str, max_nodes: int = 8) -> list:
             order.append(nid)
     # Pass 2: expand the neighbourhood (parent + links) to fill the remainder,
     # so a top hit's zero-overlap neighbours never starve a real lower-ranked hit.
-    for _, nid in scored:
+    for _, _, nid in scored:
         if len(order) >= max_nodes:
             break
         for related in [nodes[nid].get("parent")] + [
@@ -154,7 +192,8 @@ def rank(nodes: dict, question: str, max_nodes: int = 8) -> list:
                 order.append(related)
                 if len(order) >= max_nodes:
                     break
-    return [config_loader.cut_hidden(nodes[nid], nodes) for nid in order[:max_nodes]]
+    hits = [config_loader.cut_hidden(nodes[nid], nodes) for nid in order[:max_nodes]]
+    return [{k: v for k, v in hit.items() if k != "body"} for hit in hits]
 
 
 def main(argv=None) -> int:

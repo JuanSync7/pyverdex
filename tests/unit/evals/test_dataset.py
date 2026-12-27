@@ -2,7 +2,10 @@
 title: Unit — eval dataset parser
 kind: tests
 layer: n/a
-summary: parse_cases reads a JSONL string with no disk: a valid case parses, a byte-order mark and CRLF endings are tolerated, and every malformed shape the case schema forbids (invalid JSON, a non-object, a blank interior line, a duplicate key, a missing or unknown key at any level, a wrong schema_version, id, doer, scorer, param or hash pattern, an id or hash with a trailing newline, a response hash that does not match, and provenance that contradicts itself) is a DatasetError naming source:line; a duplicate id names both lines and an empty text is "no cases", never an empty pass.
+summary: Tests the reader of eval datasets: a valid case is read, and every malformed one is refused with its file and line. An empty file is an error, never a pass over nothing, and a refusal never shows a full path or a file's contents.
+
+A byte-order mark, Windows line endings and a missing last newline are accepted. A
+duplicate id names both lines.
 """
 
 import copy

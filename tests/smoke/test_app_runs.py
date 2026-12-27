@@ -2,7 +2,10 @@
 title: Smoke — `make run` starts the composition root
 kind: tests
 layer: n/a
-summary: Liveness of the one entrypoint every project ships: `make run`, started with the allowlisted environment (no inherited PYTHONPATH, no outer make's flags), runs the module config/project.json `layers.app` declares and exits 0. A project that declares no composition root (layers.app null) skips it, and so declares `smoke` in make_targets.empty_test_selections; a host without make skips it.
+summary: Checks that `make run` starts the application and exits 0, in a clean environment without the caller's PYTHONPATH or make flags. The module it runs is config/project.json `layers.app`.
+
+A project with `layers.app` null skips it, and so declares `smoke` in
+`make_targets.empty_test_selections`. A host without make skips it too.
 """
 
 import json

@@ -4,7 +4,16 @@ title: config_get — print one configured value for a shell script
 kind: script
 layer: n/a
 effect: read-only
-summary: The shell side of scripts/config_loader.py. `config_get.py KEY` prints the value `resolve` gives the KEYS row whose dotted path is KEY, read from the row's file (config/project.json or config/practices.json; none for a variable-only row) and its variable, with the loader's precedence, default and type check; a string is printed as written and any other value as canonical JSON (sorted keys, `null` for None), on one line of stdout, while the loader's own lines go to stderr. A shell script reads `"$(python3 "$(dirname "$0")/config_get.py" KEY)"` instead of parsing the file itself, so a value has one reader and one rule (tests/integration/test_config_reads_gate.py fails a shell script that names a config file). Not one key, or a key no row declares, is USAGE; a secret row is USAGE and its value is never read, since a printed secret lands in a log; an absent or unreadable file and a wrong or missing value are CONFIG. Nothing reaches stdout on a refusal. Stdlib-only and 3.6-safe, since a shell script runs it with the host `python3`.
+summary: Prints one configured value, for a shell script: `config_get.py KEY`. It uses the loader's own precedence, default and type check, so a value has one reader and one rule.
+
+Use it as `"$(python3 "$(dirname "$0")/config_get.py" KEY)"`. A string is printed as
+written and any other value as canonical JSON, on one line; the loader's messages go
+to stderr. An unknown key is USAGE, and so is a secret one, since a printed secret
+lands in a log. An unusable file or value is CONFIG. Nothing reaches stdout on a
+refusal.
+
+tests/integration/test_config_reads_gate.py fails a shell script that names a config
+file itself. 3.6-safe, since the host's python3 runs it.
 """
 
 # NB: stdlib only, no f-strings, no annotations: a shell script runs it with

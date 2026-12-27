@@ -3,7 +3,12 @@
 title: on-stop triage hook
 kind: script
 layer: n/a
-summary: A public models.IncompleteReply or ModelStartError escaping the agent is reported at exit 1 with its reason and no traceback. Thin event-hook entrypoint — hands a payload to the triage agent. `--execute` is first held to config/project.json `agents.max_model_calls` (scripts/model_budget.py): triage makes one model call, so a cap of 0 refuses the run (exit 2) and a cap the config cannot give is exit 14, both before the agent runs; with no --model it names on stderr the registry default it will use. The one call goes through a models.CountedModel of 1, and a second is never made but is a failure (exit 1) naming the count. A setting the model or the runtime reads once the agent starts (models.timeout_seconds, models.max_reply_bytes, runtimes.max_steps) that scripts/config_loader.py refuses is exit 14 naming the key, never a traceback, except that a merge-conflict hunk in config/project.json under `--execute` is exit 2 (USAGE) as for every other manifest reader; a triggered dry run ends a hunk at 14 too, because a trigger may read exit 2 as a request to block its event. An unavailable model is a stated skip at exit 0.
+summary: Hands an event's payload to the triage agent when a session or turn ends. The default dry run calls no model; `--execute` makes one model call, which config/project.json `agents.max_model_calls` must approve.
+
+With `--execute`, a cap of 0 or a conflict hunk is refused (exit 2). A refused
+setting is exit 14; so is a conflict hunk in a dry run, because a trigger may read
+exit 2 as a request to block its event. An incomplete reply, a backend that will not
+start or a second call is exit 1. An unavailable model is a stated skip at exit 0.
 """
 
 from __future__ import annotations

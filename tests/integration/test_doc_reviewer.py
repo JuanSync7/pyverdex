@@ -2,7 +2,25 @@
 title: Integration — the doc reviewer agent (dry-run, execute, decline, rollback)
 kind: tests
 layer: backend
-summary: agents.doc_reviewer.review over patched tool and model seams (no subprocess, no model, but for one style-rule retrieval over the real query_corpus, which retrieves the guide while its file under the reviewed root is public and not once it states confidential, so a retrieval that drops `--root` is red): a dry-run gathers findings, retrieves rules, gates the baseline and writes nothing; execute proposes one edit per chunk and applies through the gated doer; a declined chunk or a red gate lands in skipped; a red baseline attempts nothing; a reply that names a gate is declined, the prompt never states the gate, and every apply is bound to its chunk's own file with `--allow`. A style-rule retrieval that query_corpus refuses raises RulesRefused naming the exit status, dry run and execute alike, with no model call, and scripts/doc_review.py reports it as exit USAGE through the exit helper, as scripts/hooks/on_stop_doc_review.py does with --execute while its dry run writes that one line and exits 0, the real query_corpus refusing a corpus that is not JSON; one that finds no node refuses an execute run the same way, and a dry run shows the empty rules section in its preview; hits none of which has the guide's normalised path refuse the run, dry run and execute alike, and beside the guide's own hit every other hit is left out of the prompt. Malformed, blank, deeply nested or wrong-shaped style-rule reports raise the shared ToolReportUnreadable before baseline and produce CLI FAILED, executing-hook FAILED and dry-hook OK with stderr. A review_docs, run_make_target or apply_refactor answer that is not a readable JSON object, or a failed review_docs, raises ToolReportUnreadable naming the tool and the root (KEEL-ERR-1), and the CLI and an executing hook report it as exit FAILED while the hook's dry run writes the one line and exits 0. A relative root reaches the corpus query as one absolute `--root`, with no `--corpus` beside it; a corpus given alone names its checkout, whose corpus both the withholding check and the query read; a root beside a corpus, a corpus outside some checkout's wiki/corpus.json, or one named that does not exist, is corpus_level.NotACheckout before any tool runs. Every tool call hands the reviewed root to the runner, so run_tool reads the tool limits, and checks them against the gate keys, of the tree the gate runner reads. The report the CLI and hook print is this report. A finding on a file the corpus places outside corpus.served_visibilities, or has no node for, or on any file when the corpus or config cannot be read, is withheld: reported with why (one CLI line each, a count in the hook's line), its text never read, and no prompt or apply made, dry run and execute alike, while a served finding beside it still goes; a chunk queued before its file left the served levels is declined at propose with no model call; a document reclassified on disk after the corpus was built, or made unreadable, is withheld the same way, its text in no prompt.
+summary: Tests the agent that reviews documents, its command and its stop hook, with the tools and the model replaced. It covers a dry run that writes nothing, one gated edit per chunk, refusals, and confidential text that must never reach the model.
+
+No model runs and no child starts, except for the cases that ask the real query_corpus
+for the style rules. They fail if the retrieval stops passing `--root`.
+
+Exit codes: a refused style-rule retrieval is USAGE, and a tool report that cannot be
+read is FAILED. The hook's dry run never blocks: it writes one line and exits 0 in both
+cases.
+
+A finding is withheld when its file is outside `corpus.served_visibilities`, has no
+corpus node, or cannot be judged because the corpus or config is unreadable. It is
+reported with the reason, its text is never read, and no prompt is built, in a dry run
+too. The file on disk is read again, so a document reclassified after the corpus was
+built is withheld as well.
+
+A relative root reaches the query as one absolute `--root`. A corpus given alone names
+its own checkout. A root beside a corpus, or a corpus outside a checkout, is
+NotACheckout before any tool runs. Tool limits are read from the reviewed root, the tree
+the gate runner reads.
 """
 
 import hashlib
@@ -973,7 +991,7 @@ def test_the_cli_and_hook_report_the_review_and_skip_an_absent_model(
     from models import ModelUnavailable
 
     # Approved, so the absent model is what this case reaches; the cap itself
-    # is tests/unit/scripts/test_agent_spend_cap.py.
+    # is tests/integration/test_agent_spend_cap_gate.py.
     monkeypatch.setattr(model_budget, "cap", lambda root: 8)
 
     def no_model(**kwargs):

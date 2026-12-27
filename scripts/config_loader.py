@@ -2,8 +2,32 @@
 title: config_loader — the one way a configured value enters a process
 kind: script
 layer: n/a
-summary: Every configured value comes through here: a key of config/project.json or config/practices.json, or an environment variable the config declares. KEYS is the one table of declared keys, each row a Key giving its path (a tuple of segments, since a segment may hold a dot), its type from the closed set TYPES, its default or NONE (required exactly when the default is NONE, so a default of null stays distinct from no default), whether it is a secret, a one-line meaning, the variable that may set it, the file it lives in (None for a variable-only row) and an optional bound. `read(root, relpath)` is the one open and parse of a config file: a missing file is ConfigAbsent, and an OSError, bytes that are not UTF-8, text that is not JSON (a NaN constant, a byte-order mark and a key written twice in one object included), or a top level that is not an object is ConfigUnreadable, each line naming *relpath* as `shown` with *bare* gives it (a caller may configure it) and an OSError by its reason without the file name, chained to nothing, so a traceback hides it too, and naming a merge-conflict hunk an update left by its line through scripts/jobs/conflict_guard.py's grammar, loaded by path (when it cannot load, the parse error says the markers were not checked). `refusal_cause(exc)` recovers a loader refusal through explicit exception causes without reading again, preserving ConfigAbsent for an optional caller. `is_conflict(exc)` is true for a ConfigUnreadable that names a hunk, the one refusal an entry point ends as USAGE (the user resolves the update) while every other refusal is CONFIG. `resolve(loaded, rows, where)` walks the rows in sorted path order. Precedence: a row that names a variable takes that variable when it is set and not empty, else the file's value; a row with no variable reads the file only; a variable-only row reads its variable only; an empty variable is not set. A set value of the wrong type omits its value and members; a value-bound refusal shows at most 256 characters, hiding configured child_env.credential_value_patterns matches as a length using only the already loaded data (no recursive load). A refusal is one line `<where>: <key> is <JSON type>[ <value>]; accepted: <what>` (a null shown by its type alone), a refused list of strings ending `; refused members: <each member refused on its own>` or, when only a repeat is refused, `; repeated members: <them>`, naming the environment and the variable instead when the value came from a variable, the value never shown for a secret, and a string holding an `@` anywhere, which may begin a URL user part (a credential under any key name) however the URL is spelled, shown as `<hidden: it holds an @>`, as is any other text the project wrote that a message names and that holds one: a refused member, an entry name, a key written twice, and a key name on a declared variable's path (an adapter name). `shown(value, bare=False)` is that rule for a caller that builds its own message from configured text: `<hidden: it holds an @>` when an `@` sits anywhere in it, else its canonical JSON, or with *bare* a string with terminal controls and line separators escaped (a segment of a dotted key path); `quoted(value)` stands where a `%r` would sit and prints exactly what `%r` prints, its escapes and a non-string's own spelling included, unless an `@` sits anywhere in it, when it is the hidden form (a string's in single quotes); `listed(values)` a list shown member by member and `joined(values)` items such as paths each as shown with *bare*, joined with `, `, so a harmless neighbour of a hidden member still shows; child_env's refusals, check_structure's findings and scripts/launch.py's refusals pass every configured value, member and key name through these and keep no copy of the rule. A list or object is judged whole, every string inside it at any depth and every key name included, so one `@` anywhere hides the whole member while its harmless neighbours still show. A URL bound refuses whitespace, a control character, `@`, `?`, `#`, a backslash, and a value urllib cannot split or whose port it cannot read, so a malformed URL is a refusal and never a traceback. An unset key with a default takes it and writes `[using default] <key> = <canonical JSON value>  (not set; to change it, set <key> in <where>)` to stderr once per (where, key) per process, a secret's value written `<hidden>`. Each unset required key is `[not set] <key>  (required, no default; set <key> in <where>)`; every wrong and every not-set line is written before one raise, WrongValue when any value is wrong, else NotSet carrying the sorted keys. A row under a declared nullable subtree (`_NULLABLE_SUBTREES`: config/project.json `layers.frontend`, which a copier project with no frontend omits) is unset when that subtree is absent or null, so it takes its default; a null or other non-object at any other parent of a row is refused. Decoded JSON past JSON_MAX_DEPTH (100 nested objects or arrays, a scalar at depth zero) and decoder RecursionError are ConfigUnreadable naming the file. The iterative check_json_depth walk is shared by script readers; it raises RecursionError so each reader keeps its own refusal. A configured value past the same limit or RecursionError copying it is WrongValue naming source and key, neither echoing the value or exception text; a default past the limit raises RecursionError because it is code. When a value exceeds the same limit or canonical JSON or repr raises RecursionError, shown and quoted use <hidden: nested too deep to show>, quoted in single quotes for a string, after the iterative @ check; refused and repeated members deduplicate by canonical text or, when rendering fails, by identity, never deep equality or hidden text. It never ends the process: the entry point that called it returns report(ExitCode.CONFIG, ...). `env(name)` is the one literal-name read of a declared variable and refuses a name neither a row nor the config declares (declared_variables). `is_owner_token` and `is_unowned` are CONVENTIONS §12's owner grammar and its `TBD` placeholder in any letter case, shared by the default-owner row's bound, check_F and the corpus build. `is_iso_date(value)` is the one test of a calendar date written YYYY-MM-DD, shared by the date rows' bounds and check_A. `checkout_name(root, relpath)` names a checkout folder joined to an optional relative path without exposing its absolute host path; served_visibilities and corpus retrieval diagnostics share it. `VISIBILITY_ORDER` is CONVENTIONS §1's visibility vocabulary, least restrictive first, and `served_visibilities(root)` resolves `corpus.served_visibilities`, the levels every corpus reader the project serves may show, refusing a level outside that vocabulary or one written twice with a line naming the checkout folder and config/project.json, never its absolute host path; `is_served(node, served)` is the one served-or-not decision every such reader makes (a node that states no level is not served); `strictest_visibility` ranks stated levels (a value outside the vocabulary outranks every member), `chain_level` is the level the corpus gives a node from its own and its README chain's stated levels (the strictest, else `internal`), and `is_served_now(node, served, stated_now)` is the decision of a reader that checks a node's file now (CONVENTIONS §1 lists them): the stricter of the node's corpus level and the level its file states now (scripts/corpus_level.py stated_now) must be served, and a file whose level cannot be read is not; and `cut_hidden(node, shown)` drops the ids of nodes outside *shown* from a served node's links, children and parent. It registers itself under both `config_loader` and `scripts.config_loader`, and as the `config_loader` attribute of the `scripts` package that holds it, so either import name, in either order, gives one module, one announced set and one set of exception classes; a packaged copy imported under a package other than `scripts` (scripts/child_env_copy.py) claims neither name. Never run, stdlib-only and 3.6-safe: child_env and check_structure read through it under the hook interpreter. It refuses non-finite numbers, including exponent overflow anywhere in a file, naming the file and key path with array indexes; numeric rows also refuse non-finite values passed directly to resolve. It reads and writes nothing else, and it caches nothing, so the same file and environment give the same values and lines.
+summary: The one way to read the project's settings: config/project.json, config/practices.json and the environment variables they declare. KEYS lists every key with its type, default and bound; a missing required key or a wrong value is refused by name.
 effect: read-only
+
+A row that names a variable takes that variable when it is set and not empty, else
+the file's value, else the default. A default in use is written to stderr once per
+process as `[using default] <key> = <value>`. Every wrong and every unset key is
+written before the one raise, so one run shows them all. A key under
+`layers.frontend` takes its default when that whole block is absent or null; a null
+in place of any other block is refused.
+
+No message shows a secret. Text that holds an `@` anywhere is hidden, because it may
+begin a URL's user part. Every module that builds a message from configured text
+passes it through `shown`, `quoted`, `listed` or `joined`, and keeps no copy of that
+rule.
+
+It never ends the process. The entry point returns `report(ExitCode.CONFIG, ...)`,
+or USAGE when `is_conflict` says the file holds a merge-conflict hunk, which the
+user resolves by finishing the update.
+
+It also owns the visibility levels (`served_visibilities`, `is_served_now`) that
+every corpus reader the project serves decides with.
+
+It is imported, never run, and caches nothing. It registers itself as both
+`config_loader` and `scripts.config_loader`, so either import name gives one module
+and one set of exception classes. A packaged copy (scripts/child_env_copy.py) claims
+neither name.
 """
 
 # NB: stdlib only, no `from __future__ import annotations`, no f-strings, no
@@ -115,6 +139,10 @@ PROJECT_PATHS_NOT_READ = (
     (
         "docs/guides/doc-style.md",
         "the default of agents.doc_style_guide, opened by its reader",
+    ),
+    (
+        "docs/internals/CHANGELOG.md",
+        "the default of changelog.path, opened by its reader",
     ),
 )
 # Copier can omit this object, and projects may state its absence as null.
@@ -1195,6 +1223,12 @@ KEYS = tuple(
                 ),
             ),
             _row(
+                ("changelog", "path"),
+                "repo_path",
+                "docs/internals/CHANGELOG.md",
+                "the project's one changelog; check_Q refuses one at the root",
+            ),
+            _row(
                 ("changelog", "headings", "categories"),
                 "list_of_str",
                 NONE,
@@ -1925,6 +1959,19 @@ KEYS = tuple(
                 NONE,
                 "each format with no owner file yet, mapped to the reason and "
                 "where its definition lives now",
+            ),
+            _row(
+                ("document_frontmatter",),
+                "object",
+                NONE,
+                "the governed document's frontmatter format, whose owner file a "
+                "test holds equal to check_A",
+            ),
+            _row(
+                ("document_frontmatter", "schema"),
+                "repo_path",
+                NONE,
+                "the JSON schema that defines a governed document's frontmatter",
             ),
             _row(
                 ("module_header",),

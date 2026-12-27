@@ -4,7 +4,7 @@ title: Mirror-test scaffolding
 summary: Creates tests/unit/<pkg>/test_<mod>.py for SOURCE=src/<pkg>/<mod>.py with a failing placeholder; refuses invalid paths, existing tests and colliding pytest import names before writing.
 effect: writes
 rerun: fixed-point
-rerun_proof: test:tests/unit/scripts/test_new_test.py
+rerun_proof: template-test:tests/unit/scripts/test_new_test.py
 """
 
 import fnmatch

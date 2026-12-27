@@ -2,7 +2,10 @@
 title: Integration — external lint waivers still match a diagnostic
 kind: tests
 layer: n/a
-summary: Derives external codes from pyproject.toml and Python roots from Makefile, then fails each named waiver without a same-code Ruff diagnostic on its line. Unknown codes need a named custom gate; zero Ruff codes or zero waivers fails. Not for reflection policy or waiver reasons, which test_banned_api_gate.py owns.
+summary: Fails a lint suppression that no longer suppresses anything: ruff reports no problem with that code on that line. It covers the codes pyproject.toml lists as `external`.
+
+A code ruff does not know needs a named gate that owns it. Zero codes or zero
+suppressions fails. The reasons on suppressions are test_banned_api_gate.py's.
 """
 
 import json

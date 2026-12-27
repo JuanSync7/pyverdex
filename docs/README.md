@@ -11,7 +11,7 @@ tags: []
 summary: Documentation organized by purpose and audience, not by source file.
 id: docs-readme
 created: 2026-06-17
-updated: 2026-12-25
+updated: 2026-12-27
 visibility: public
 canonical: true
 ---
@@ -57,7 +57,7 @@ through index links as well as the descriptive rosters.
 
 | Directory | Documents |
 |-----------|-----------|
-| `./` | [AGENTS.md](../AGENTS.md) · [CHANGELOG.md](../CHANGELOG.md) · [CONTRIBUTING.md](../CONTRIBUTING.md) · [CONVENTIONS.md](../CONVENTIONS.md) · [README.md](../README.md) |
+| `./` | [AGENTS.md](../AGENTS.md) · [CONTRIBUTING.md](../CONTRIBUTING.md) · [CONVENTIONS.md](../CONVENTIONS.md) · [README.md](../README.md) |
 | `.claude/` | [README.md](../.claude/README.md) |
 | `.claude/skills/doc-review/` | [SKILL.md](../.claude/skills/doc-review/SKILL.md) |
 | `.claude/skills/practice-refactor/` | [SKILL.md](../.claude/skills/practice-refactor/SKILL.md) |
@@ -79,6 +79,7 @@ through index links as well as the descriptive rosters.
 | `docs/adr/` | [README.md](adr/README.md) |
 | `docs/architecture/` | [README.md](architecture/README.md) · [transports.md](architecture/transports.md) |
 | `docs/design/` | [README.md](design/README.md) |
+| `docs/internals/` | [CHANGELOG.md](internals/CHANGELOG.md) |
 | `docs/reference/` | [README.md](reference/README.md) · [features.md](reference/features.md) · [settings.md](reference/settings.md) |
 | `docs/specs/` | [README.md](specs/README.md) · [example-feature.md](specs/example-feature.md) |
 | `evals/` | [AGENTS.md](../evals/AGENTS.md) · [README.md](../evals/README.md) · [README_run.md](../evals/README_run.md) |
@@ -155,4 +156,6 @@ through index links as well as the descriptive rosters.
 - [ADR-K-0030: a declared git-ignored tree is left out of every walk, by one reader, and only while git ignores it](adr/keel/K-0030-excluded-trees-leave-a-git-ignored-tree-out-of-every-walk.md)
 - [ADR-K-0031: a packaged copy of the child-environment helper, written and verified by keel, is how src/ code reaches the allowlist](adr/keel/K-0031-a-packaged-copy-of-the-child-environment-helper.md)
 - [ADR-K-0032: playbooks reach keel through the public agent-kit repository only, and keel's own vault reader is retired](adr/keel/K-0032-playbooks-come-from-agent-kit-not-the-vault.md)
+- [ADR-K-0033: the tests of keel's own scripts stay in the template](adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md)
+- [ADR-K-0034: a project proves only the make targets it changed](adr/keel/K-0034-a-project-proves-only-the-targets-it-changed.md)
 - [Template ADRs](adr/keel/README.md)

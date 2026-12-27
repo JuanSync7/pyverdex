@@ -2,8 +2,12 @@
 title: Unit — an agent's run is capped by the checkout it works on
 kind: tests
 layer: n/a
-summary: runtime_for reads runtimes.max_steps from the given root for both engines, takes this checkout's when the root has no manifest, and lets a refused manifest raise. Each agent that runs a Plan over a root is driven on a second checkout whose cap is one step, and must stop there. The wiki navigator over a root whose manifest cannot be read refuses through its retrieval child, which names the checkout.
+summary: Tests that an agent working on another checkout is held to that checkout's `runtimes.max_steps`, on both engines. Each agent is run on a second checkout whose limit is one step, and must stop there.
 @covers agents/tree_runtime.py
+
+A checkout with no manifest takes this one's limit, and a refused manifest raises. The
+wiki navigator refuses an unreadable manifest through its retrieval child, which names
+the checkout.
 """
 
 import json

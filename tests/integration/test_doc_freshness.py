@@ -2,7 +2,11 @@
 title: Integration — every governed document is stamped no earlier than its last commit's author date
 kind: tests
 layer: n/a
-summary: The freshness rule of scripts/jobs/review_docs.py as a gate: `updated:` is never earlier than the author date of the file's last commit, and a document modified in the working tree carries today's date. A cherry-pick with a later committer date preserves freshness, while a stamp older than the author date remains stale. Not a check_* letter on purpose (ADR-K-0009): check_structure.py is stdlib-only and 3.6-safe and does not shell to git. Absent is not broken — no git, or not a repository, is a stated skip. Landed with every stamp normalised in the same commit, so the tree complied on arrival.
+summary: Fails a document whose `updated:` date is older than its last commit, or not today's when the file has uncommitted changes. The author date counts, so a commit that is only cherry-picked later does not make a document stale.
+
+The rule lives in scripts/jobs/review_docs.py. It is no check_* letter, because
+check_structure.py never calls git (ADR K-0009). With no git or no repository it skips
+and says so.
 """
 
 import datetime

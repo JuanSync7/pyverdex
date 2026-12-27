@@ -2,7 +2,7 @@
 title: Evals public API
 layer: n/a
 public_api: yes
-summary: The eval harness that judges actual responses: typed JSONL datasets, the closed SCORERS and DOERS registries, replay of recorded responses through the real doers (the `make eval` gate), a live run capped by config/project.json `evals.live.max_calls`, the exact-threshold verdict and the canonical report. scripts/run_evals.py is its only command-line caller.
+summary: Judges recorded and live model answers. `make eval` replays the recordings through the current code with no model call; a live run is capped by config/project.json `evals.live.max_calls`. scripts/run_evals.py is its only command line.
 """
 
 from ._config import ConfigError, EvalConfig, load_config, parse_config

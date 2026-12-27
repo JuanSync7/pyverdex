@@ -3,7 +3,11 @@
 title: make help — targets grouped and labelled by effect
 kind: script
 layer: n/a
-summary: Renders `make help`. Reads the help recipe's `grep -H` lines (`file:target: ## [label] text`) on stdin and the makefiles on the command line, groups targets by `##@` area header (by makefile when there is none), and shows each target's effect label with a legend. `--effect <word>` keeps the targets whose label holds that word, `--area <name>` one area; a value outside the vocabulary, or an area filter with no area headers, exits 2 naming the valid values rather than listing nothing. The `STANDARD` targets (setup, doctor, check, test, verify, run) lead the list in a group of their own, under every filter that keeps them. An unlabelled target shows `[?]`, never vanishes. Stdlib, 3.6-safe; the label grammar and its meanings are check_structure's.
+summary: Prints `make help`: the everyday targets first, then the rest by area, each with a label that says what it touches. `--effect` and `--area` filter the list; an unknown value exits 2 and names the valid ones.
+
+It reads the recipe's `grep -H` lines on stdin and the makefiles named on the
+command line. A target with no label shows `[?]` and never vanishes. The label words
+and their meanings are check_structure's. 3.6-safe.
 """
 
 import argparse

@@ -2,7 +2,15 @@
 title: Integration — the docs show the lines the config loader writes
 kind: tests
 layer: n/a
-summary: The settings reference and the limits guide quote what scripts/config_loader.py writes to stderr, and this test holds them to it. The lines come from the loader itself, run in a fresh process (its default line prints once per process) over an empty config and an empty environment: a `[using default]` line for each KEYS row with a default, a `[not set]` line for each row without one. config/project.json `doc_drift.settings_reference` must hold, in a row for each defaulted key (the key's own row, or a row under it), the line's `[using default] <key> = <value>` part as a code span, and each code span there that opens `[using default] ` or `[not set] ` must be a line, or a line's part before its reason, the loader writes, so a restated default carries the loader's value. config/project.json `doc_drift.limits_guide` must hold both line shapes as code spans with `<key>`, `<value>` and `<config file>` in place of a real row's text, and each other code span there that opens `[using default] ` or `[not set] ` must be a line, or a line's part before its reason, the loader writes for a real row; at least one of each kind is required. `.env.example` names, once each and with no value, every environment variable a KEYS row reads, and in the template no other, so a name nothing reads (LOG_LEVEL was one) cannot return; a project's own file may name its own variables too. A table with no defaulted row, no required row or no quoted example is a failure, never a pass.
+summary: Holds the settings reference, the limits guide and .env.example to the lines the config loader really prints for a default or a missing setting. A stale quoted example, or an environment variable that nothing reads, fails.
+
+The lines come from the loader itself in a fresh process, because it prints each default
+line once per process. They look like `[using default] <key> = <value>` and `[not set]
+<key>`. A document may quote a whole line or its part before the reason.
+
+In the template .env.example may name only variables the loader reads. A project's own
+file may name its own as well. A table with no defaulted row, no required row or no
+quoted example fails.
 """
 
 import json

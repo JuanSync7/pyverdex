@@ -2,7 +2,11 @@
 title: Integration — an e2e test drives the dependency it claims, not a mock of it
 kind: tests
 layer: n/a
-summary: The realness gate. It tiers every test function under config/project.json `test_quality.realness.roots` through tests/realness.py, from what it uses and the fixtures it requests, autouse and `conftest.py` ones included, and fails one whose tier is `mock`, naming file, line, function and the signal that put it there. A fake, an in-process app, real infrastructure and no replacement at all pass. A test `test_quality.realness.exempt` names with a reason is let through, an excuse whose test is not `mock` is red, and a run that reads no test function fails. tests/unit/test_realness.py plants each signal in a temporary tree. Not a check_* letter: the letters A to Z are taken.
+summary: Fails an end-to-end test that replaces the dependency it claims to drive with a mock. A fake, an in-process app and the real thing all pass. config/project.json `test_quality.realness` sets the folders and the excused tests.
+
+tests/realness.py holds the rules, and tests/unit/test_realness.py plants each signal in
+a temporary tree. An excuse whose test is not a mock is red, and so is a run that reads
+no test.
 """
 
 import sys

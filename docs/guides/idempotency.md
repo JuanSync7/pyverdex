@@ -10,7 +10,7 @@ tags: [idempotency, writers, fixed-point, determinism, guide]
 summary: How a doer that writes into the tree is built so that running it twice changes nothing the first run did not, and how that is declared and proven here — the `effect:` / `rerun:` / `rerun_proof:` header check_V gates, the recipe for reaching a fixed point, the ladder of proofs, and the honest declarations for the writers that cannot reach one. The code twin of doc-style.md §6, which governs how the claim is written down rather than how it is made true.
 id: docs-guides-idempotency
 created: 2026-09-12
-updated: 2026-12-25
+updated: 2026-12-27
 visibility: internal
 canonical: true
 ---
@@ -85,10 +85,12 @@ flattering word, which is the opposite of what this is for.
 
 `rerun_proof:` names the mechanism in the closed grammar check_T already holds
 `enforced_by` to — `check:CHECK-<LETTER>`, `script:<path>`, `test:<path>`,
-`make:<target>`, `doc:<path>`. One grammar for "name the thing that proves
+`template-test:<path>`, `make:<target>`, `doc:<path>`. One grammar for "name the thing that proves
 this", wherever the claim is made.
 Check ids resolve against `scripts/checks_data.py` `CHECKS`; a bare letter is
-refused with the id spelling to write.
+refused with the id spelling to write. `template-test:` is for keel's own scripts:
+their tests stay in the template, and a project's `_commit` names the version
+that proved the claim. Name your own script's test with `test:`.
 
 **What the gate proves and what it does not.** `check_V` proves the declaration
 exists, its values are in the closed sets, and its proof resolves. It does not
@@ -202,7 +204,8 @@ Pick the cheapest rung that actually proves the claim:
    `make check-corpus` builds the corpus twice and compares the two.
 3. **A case in `tests/integration/test_idempotence.py`**, for everything else.
    It runs the doer, snapshots its output, runs it again and asserts nothing
-   changed.
+   changed. The cases of keel's own doers are in `test_idempotence_keel.py`
+   beside it, which stays in the template.
 
 That file derives its worklist from the headers: every module naming it as
 `rerun_proof:` must have a case, marked `@covers <path>` in the case's
@@ -239,10 +242,12 @@ named after the property:
 - **Generation.** `copier copy --trust` with the same answers and the same
   `SOURCE_DATE_EPOCH` into two destinations produces byte-identical trees, and
   re-running it over an existing generated project reports every file
-  `identical` and writes nothing. The epoch matters because generation runs one
-  task, `scripts/jobs/restamp_docs.py`, which stamps every arriving document
+  `identical` and writes nothing. The epoch matters because a generation
+  task, `scripts/jobs/restamp_docs.py`, stamps every arriving document
   with the day it arrives
-  (`docs/adr/keel/K-0010-generation-needs-trust-to-stamp-docs.md`). A second copy finds
+  (`docs/adr/keel/K-0010-generation-needs-trust-to-stamp-docs.md`). The other task,
+  `scripts/jobs/record_shipped_targets.py`, writes a record that depends on the
+  template alone. A second copy finds
   every stamp already on that day, so it writes nothing.
 - **Update.** `copier update --trust` against the template revision a project is
   already on leaves the working tree clean, on the same day or a later one. The
@@ -288,7 +293,7 @@ ignored, and that is measured, not assumed, by
 A project generated from this template inherits all of it without doing
 anything: `scripts/check_structure.py` ships verbatim, so `check_V` runs in its
 `make check` from the first commit; `tests/integration/test_idempotence.py`
-ships, so its own writers are re-run by its own suite; and this guide ships, so
+ships with one case as the pattern, so its own writers are re-run by its own suite; and this guide ships, so
 the agent working in it is told the rule before it writes the tenth doer.
 
 ## 7. What is enforced, what is advised, what is judged
@@ -300,8 +305,8 @@ the agent working in it is told the rule before it writes the tenth doer.
 | A shell script that writes says so, rather than `read-only` | — | judged (no detector reads shell) |
 | `effect:` / `rerun:` are in the closed vocabularies | `check_V` | gate |
 | A `rerun: fixed-point` claim names a proof that resolves | `check_V` | gate |
-| Every module naming `test_idempotence.py` as its proof is actually re-run there | `tests/integration/test_idempotence.py` | gate |
-| The declared fixed points really are fixed points | `make check-corpus`, `make check-openapi`, `make check-aad`, `make check-exit-codes`, `tests/integration/test_idempotence.py` | gate |
+| Every module naming `test_idempotence.py`, or keel's `test_idempotence_keel.py`, as its proof is actually re-run there | the file it names | gate |
+| The declared fixed points really are fixed points | `make check-corpus`, `make check-openapi`, `make check-aad`, `make check-exit-codes`, `tests/integration/test_idempotence.py`, keel's `test_idempotence_keel.py` | gate |
 | Generating twice, and re-generating over a project, changes nothing | `tests/integration/test_copier_generation.py` | gate |
 | Updating a project already on the template revision changes nothing | `tests/integration/test_copier_update.py` | gate |
 | A write reached through `subprocess` is declared | — | judged (the detector cannot see it; `check_V` says *unverified*) |
@@ -326,4 +331,4 @@ fails, applied is re-saved before restoration so a failed restore stays replayab
 Committed startup cleanup keeps accepted bytes and logs to stderr. Lock contention
 reports `lock_busy: true`; both agents stop on it or `journal_conflict: true`.
 A second recovery with no pending journal changes no target bytes. The repeated
-recovery case in `tests/integration/test_idempotence.py` proves that property.
+recovery case in `tests/integration/test_idempotence_keel.py` proves that property.

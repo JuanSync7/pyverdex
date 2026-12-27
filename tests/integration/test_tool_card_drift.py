@@ -2,7 +2,11 @@
 title: Integration — a tool card's flags are its script's flags
 kind: tests
 layer: n/a
-summary: The tool-card drift gate. Every `*.tool.md` under agents/ whose frontmatter `public_api` names a Python script holds an `## Args` table with the columns Flag, Required, Default and Meaning, and its rows are exactly the `add_argument` calls of that script (an option by its spelling, a positional by its name case-folded, since a card spells it as its metavar); a flag whose `default=` is a literal string or number states that value as its Default cell's first code span, or as the cell's first word when it has none. The flags are read from the script's syntax tree through tests/integration/test_reference_drift.py `cli_flags`, never typed here, so a card that still documents a removed default, or omits a new flag an agent must pass, is red. A scan over zero cards fails, and each rule has a fault-injection twin that plants one fault and asserts exactly one finding. Not a writer: it reads the tree.
+summary: Fails an agent's tool card (`*.tool.md`) whose Args table differs from the flags its script really takes, or from their defaults. A card that omits a flag an agent must pass, or still documents a removed default, is red.
+
+The flags are read from the script's syntax tree with test_reference_drift.py
+`cli_flags`, never typed here. A positional argument is matched by name whatever its
+case, because a card spells it as its metavar. A scan over zero cards fails.
 """
 
 import ast

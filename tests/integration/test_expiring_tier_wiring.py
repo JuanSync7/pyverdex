@@ -2,8 +2,11 @@
 title: Integration — the expiring tier is wired to real gate tests, a real make target and a date no later than the ceiling
 kind: tests
 layer: n/a
-summary: The tree-level half of scripts/expiring_tier.py. config/project.json `expiring_tier` loads, so its `expires` is a calendar date no later than scripts/expiring_tier_data.py `CEILING`. Each `CHECKS` node id names a test function its file defines that hands that check id to `expiring_tier.apply`, in its own body or through a module-level function it calls, which names the id in its own `apply` call or is handed it as a constant argument, so a renamed test or a gate that stops judging through the tier is red here rather than recording nothing. The Makefile defines `gate-baseline` (`RECORD_TARGET`), whose recipe opens with $(WRITE_GUARD) and runs scripts/record_gate_baseline.py. In the template repository, which holds copier.yml, no baseline file exists and a finding handed to the tier is red; in a generated project the baseline names no check `CHECKS` does not register.
+summary: Checks that the grace period for new gates really works: its end date is within the ceiling, each registered check names a test that judges through it, and `make gate-baseline` guards its write. A renamed test fails here instead of recording nothing.
 @covers scripts/expiring_tier.py
+
+The template holds no baseline file, and there every finding is red at once. In a
+generated project the baseline may name only registered checks.
 """
 
 import ast

@@ -2,7 +2,11 @@
 title: Eval doers — the closed registry of code paths a case drives
 layer: n/a
 public_api: no
-summary: DOERS maps each doer name a case may name to a function (text, backend) -> response that runs real project code on the backend it is handed: 'prompt' sends the text as the whole prompt, 'triage' runs agents/triage's shipped prompt, and each other agent's doer, named after the agent, reads the text as one JSON object holding exactly that agent's model-step inputs and runs the step the agent's own plan runs (a malformed text is a ValueError naming the doer). prompt_sha256 runs a doer against a backend that only captures what it is sent, so a recording's prompt hash comes from the code, never from hand; a doer that sends no prompt, or more than one, is a ValueError.
+summary: The code paths an eval case can drive: a plain prompt, or one agent's real model step. A case therefore judges the prompt the project sends today and never a copy of it.
+
+An agent's doer reads the case's text as a JSON object with exactly that step's
+inputs. A doer that sends no prompt, or more than one, is a ValueError, since a
+case judges exactly one.
 """
 
 from __future__ import annotations

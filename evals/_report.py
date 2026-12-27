@@ -2,7 +2,13 @@
 title: Eval verdicts and reports — the closed vocabularies, the threshold rule and canonical JSON
 layer: n/a
 public_api: no
-summary: verdict turns one suite's outcomes into a result and its reasons, comparing the exact rational score with the threshold so a score equal to it passes; an errored, stale or credential-bearing unjudged case fails a suite whatever its score, an absent backend is its own result unless the cases that ran already prove a fail, and so is a suite with a case not run because the backend went absent earlier, and zero cases is refused. aggregate folds suite results into the run's result, and render writes a Report as canonical JSON (sorted keys, suites by name, cases by id, two-space indent, one trailing newline) with no clock, host or absolute path, so two runs over the same tree write the same bytes. Reports hold the declared spend_basis and the number of calls made; no spend or token amount is measured, so none is written. OUTCOMES, REASONS and RESULTS are the closed vocabularies config/evals/eval-report.schema.json is held equal to.
+summary: Turns case outcomes into a suite's verdict and writes the eval report as JSON. A score equal to the threshold passes; an errored, stale or credential-bearing case fails its suite whatever the score.
+
+An absent backend is its own result, unless the cases that ran already prove a fail.
+Zero cases is refused. The report holds no clock, host or absolute path, so two runs
+over the same tree write the same bytes. It gives the number of calls and no cost,
+because none is measured. OUTCOMES, REASONS and RESULTS are held equal to
+config/evals/eval-report.schema.json.
 """
 
 from __future__ import annotations

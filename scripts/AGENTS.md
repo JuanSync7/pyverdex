@@ -8,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside scripts/.
 id: scripts-agent
 created: 2026-06-17
-updated: 2026-12-25
+updated: 2026-12-27
 visibility: internal
 canonical: true
 ---
@@ -78,7 +78,7 @@ These rules are **local and authoritative** for this directory. They inherit fro
   - `traceability.py` and `pytest_markers.py` are never run.
     `traceability.py` is the one home of the requirement-id grammar and the
     verdict rule, imported by `trace_requirements.py` and
-    `tests/integration/test_requirement_traceability.py` so the command and
+    `tests/integration/test_requirement_trace_gate.py` so the command and
     the gate test cannot judge by different rules. `pytest_markers.py` is the
     one reader of marker calls from test source, imported by
     `traceability.py` and `tests/integration/test_e2e_coverage.py`. Both need

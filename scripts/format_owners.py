@@ -2,8 +2,14 @@
 title: format_owners — one owner file per format, or a written reason there is none
 kind: script
 layer: n/a
-summary: The pure judge behind tests/integration/test_format_owners_gate.py. config/project.json `format_owners` lists the eight formats CMP-29.S3 names (`FORMATS`, a closed vocabulary) in two maps: `owners` maps a format to the dotted config key that holds its owner file's path, and `reasons` maps a format to why it has no owner file yet and where its definition lives now. `judge(manifest, read)` returns one line per fault: a format in both maps or in neither, an id outside the list, a reason that is not a written sentence, an owner key the manifest does not hold or whose value is not a repo-relative path, a file `read` cannot use, a path whose real location is outside the root, and two formats that share one file (the same device and inode, so a symlink or hard link counts); an empty block fails every format, so a pass over zero items cannot happen. `load` gives the two maps through scripts/config_loader.py's KEYS rows, and `check` is `judge` over this tree with the loader's own `read`. It judges where a format's definition lives, never what the file says: each owner file's own reader does that. It starts no process and writes nothing.
+summary: Checks that each file format in config/project.json `format_owners` has one file that defines it, or a written reason why it has none yet. tests/integration/test_format_owners_gate.py runs it.
 effect: read-only
+
+`FORMATS` is the closed list of formats. A fault is a format in both maps or in
+neither, a reason that is no sentence, an owner file that is missing or outside the
+root, and two formats that share one file, through a link included. An empty block
+fails every format, so a pass over nothing cannot happen. It judges where a
+definition lives, never what the file says.
 """
 
 # 3.6-safe and stdlib plus config_loader only, like the loader it reads through.

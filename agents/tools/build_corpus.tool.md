@@ -10,7 +10,7 @@ tags: [tool, corpus, index, AXI]
 summary: Walk the repo into wiki/corpus.json (doc/module/section/symbol nodes); writes.
 id: tool-build-corpus
 created: 2026-06-17
-updated: 2026-12-25
+updated: 2026-12-27
 visibility: internal
 canonical: true
 tool_command: python3 scripts/jobs/build_corpus.py --out wiki/corpus.json
@@ -54,8 +54,9 @@ supplies no summaries. Remaining unauthored nodes are emitted as gaps
 Writes `wiki/corpus.json` (`{schema_version, root, leave_out, nodes:[...]}`);
 `leave_out` is the sorted root-relative directories the build's walk left out
 (`structure.excluded_trees` entries git ignores, and `tests.cache_dir`), which
-a reader of the live tree takes from the corpus to walk it the build's way. It
-prints a node/gap/unowned count. Exit non-zero on failure.
+a reader of the live tree takes from the corpus to walk it the build's way. A
+module node also carries `body`, its whole docstring below the header lines,
+which `query_corpus` searches. The build prints a node/gap/unowned count. Exit non-zero on failure.
 
 ## Side effects
 WRITES `wiki/corpus.json` (generated, gitignored — a view, never a source).

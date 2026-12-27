@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
 """
 title: check_python_version — fail early on a too-old interpreter
-summary: Reads project.requires-python from parsed pyproject.toml when tomllib or tomli is available, retaining a comment-safe best-effort literal fallback on older hosts, and fails clearly when the selected interpreter is too old. The source remains 3.6-safe. Uses the highest leading major/minor lower bound (>=, >, ~= or ==), never below the 3.10 fallback floor.
+summary: Stops with a clear message when the selected `python3` is older than pyproject.toml `requires-python`, before pytest or an import fails on syntax the old interpreter cannot read.
 
-check_python_version.py - fail early when the selected project interpreter is too old.
+Without a TOML reader it falls back to reading literal lines. It uses the highest
+lower bound and never goes below 3.10.
 
-The minimum Python is declared once, in pyproject.toml (`requires-python`); this
-reads it (3.6-safe, optional TOML reader) and fails with a clear message when the selected
-`python3` is older -- instead of letting pytest or application imports die later
-with cryptic SyntaxErrors. Kept Python 3.6-compatible on purpose (no f-strings, no
-annotations) so an old interpreter still reaches this message rather than crashing
-on the syntax of the very guard meant to help it.
+The minimum is declared once, in pyproject.toml. This file has no f-strings and no
+annotations on purpose, so an old interpreter reaches the message and does not crash
+on the syntax of the guard meant to help it.
 """
 
 import os

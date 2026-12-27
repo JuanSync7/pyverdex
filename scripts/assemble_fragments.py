@@ -70,6 +70,7 @@ _CHANGELOG_KEYS = (
     ("changelog_fragments", "categories"),
     ("changelog_fragments", "unsectioned"),
 )
+_CHANGELOG_PATH = ("changelog", "path")
 _GOVERNANCE = {"README.md", "AGENTS.md", "CLAUDE.md"}
 
 
@@ -260,14 +261,15 @@ def assemble(root: Path) -> list[tuple[Path, str]]:
     folders = [_path(root, spec["folder"]) for spec in sets]
     outputs = [_path(root, spec["output"]) for spec in sets]
     protected = list(folders)
-    changelog_folder = config_loader.resolve(
+    declared = config_loader.resolve(
         config_loader.read(str(root)),
-        config_loader.rows(_CHANGELOG_KEYS[0]),
+        config_loader.rows(_CHANGELOG_KEYS[0], _CHANGELOG_PATH),
         config_loader.CONFIG_FILE,
-    )[_CHANGELOG_KEYS[0]]
+    )
+    changelog_folder = declared[_CHANGELOG_KEYS[0]]
     if changelog_folder is not None:
         protected.append(_path(root, changelog_folder))
-        outputs.append(root / "CHANGELOG.md")
+        outputs.append(_path(root, declared[_CHANGELOG_PATH]))
     # The changelog counts as an output here: a set that names it too would
     # replace every released section with its own table on the next run. Links
     # are followed because two names for one file overwrite it just the same.
@@ -382,7 +384,7 @@ def changelog_plan(
     manifest = config_loader.read(str(root))
     config = config_loader.resolve(
         manifest,
-        config_loader.rows(_KEY, *_CHANGELOG_KEYS),
+        config_loader.rows(_KEY, _CHANGELOG_PATH, *_CHANGELOG_KEYS),
         config_loader.CONFIG_FILE,
     )
     folder, categories, unsectioned = (config[key] for key in _CHANGELOG_KEYS)
@@ -433,7 +435,8 @@ def changelog_plan(
                 if name != unsectioned
                 else ""
             ) + text
-    output = root / "CHANGELOG.md"
+    relpath = config[_CHANGELOG_PATH]
+    output = _path(root, relpath)
     current = _text(output)
     headings = list(re.finditer(r"(?m)^## .*\n", current))
     unreleased = [
@@ -443,7 +446,7 @@ def changelog_plan(
     ]
     if len(unreleased) != 1:
         raise FragmentError(
-            f"CHANGELOG.md: expected exactly one ## {unreleased_heading} heading"
+            f"{relpath}: expected exactly one ## {unreleased_heading} heading"
         )
     for i, match in enumerate(headings):
         dated = release_pattern.fullmatch(match.group()[3:-1])
@@ -471,9 +474,7 @@ def changelog_plan(
     head, tail = current[: heading.end()], current[end:]
     if version is not None:
         if re.search(r"(?m)^## \[" + re.escape(version) + r"\](?:\s|$)", current):
-            raise FragmentError(
-                f"CHANGELOG.md: version {version} already has a heading"
-            )
+            raise FragmentError(f"{relpath}: version {version} already has a heading")
         if not sources:
             raise FragmentError("changelog release has no entries")
         release_heading = f"[{version}] — {date}"

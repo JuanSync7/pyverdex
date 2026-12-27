@@ -1,6 +1,9 @@
 """
 title: Optional-dependency policy — skip vs fail
-summary: Turns pytest.importorskip into a hard import for any surface declared in KEEL_REQUIRED_EXTRAS (CI installs those on purpose) or named, in config/project.json `transports.extras`, by a transport `transports.enabled` lists (the project serves it, so its packages are owed on every machine, read through scripts/config_loader.py), so a broken install fails the run instead of degrading into a green suite with the assertions never executed; any other surface still skips, and a surface name outside SURFACES in either place is an error. require_or_skip applies the same rule to a surface that is not an import, such as the secret scanner `make secrets-install` builds.
+summary: Decides whether a missing optional package skips a test or fails the run. It fails when CI says it installed the package (KEEL_REQUIRED_EXTRAS) or an enabled transport needs it, so a broken install cannot pass as a skip.
+
+A surface name outside SURFACES is an error. require_or_skip applies the same rule to
+something that is not an import, such as the secret scanner.
 
 Whether a missing optional dependency SKIPS the test or FAILS the run.
 

@@ -2,7 +2,17 @@
 title: Unit — the model-call budget a run's backend is held to
 kind: tests
 layer: backend
-summary: models.CountedModel passes a call to the backend it wraps until the approved count is reached and then raises CallCapReached without calling it, so a count of 0 lets no call through; ModelMeter builds the named backend only on the first call, once, wrapped in that count; approve_resume passes a saved run whose model and remaining calls are what the run approves and raises RunNotApproved, naming the saved value, the approved one and the snapshot to remove, for a different model (the registry default and its name are the same model) or more calls left than approved; approve_same_flags passes a saved run whose recorded flags equal the ones the call asks, and raises RunNotApproved naming both and the snapshot when any differs or was never recorded (an absent key is not a recorded None), in the wording the index enforcer gave; approved_cap reads config/project.json `agents.max_model_calls` through the config loader. SessionBudget admits a question only while the calls made so far plus the question's bound stay within its total, and raises SessionCapReached (a CallCapReached) naming the total, the calls made and the bound otherwise, so a total of 0 admits only a question that may make none; the backend its counted() factory builds adds every call it passes on, one that raises included, to that count, so the total is the calls made, not the bounds admitted; approved_session_cap reads `agents.max_session_model_calls` through the loader, absent being its declared default 0. No model outside this file is built.
+summary: Tests the limits on paid model calls: the count one run may make, the total a session may make, and the check that a resumed run is still the one that was approved. Only a fake model is used.
+
+The backend is built on the first call, never before. A count or total of 0 lets no call
+through.
+
+A saved flag that was never recorded is refused, even when the caller asks for None: an
+absent value is not a recorded one. The registry default and its explicit name are the
+same model.
+
+The session total counts the calls really made, including ones that raised, not the
+bounds it admitted.
 """
 
 import json

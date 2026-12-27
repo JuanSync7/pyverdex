@@ -2,7 +2,12 @@
 title: Model-call budget — a backend that counts its calls and refuses past the approved count
 layer: backend
 public_api: yes
-summary: CountedModel wraps any ModelBackend and passes each call through until the approved count is reached, then raises CallCapReached without calling the backend, so a count of 0 lets no call through; ModelMeter is one run's counted backend, built from a name on the first call only, so a run that never reaches a model step builds none. approve_resume raises RunNotApproved, carrying report()'s three parts, for a saved run that would resume on another model than the one approved or with more calls left than approved; approve_same_flags raises it, naming both, for a saved run whose recorded flags differ from the ones the call asks or never recorded one (an absent key is not a recorded None). approved_cap reads config/project.json `agents.max_model_calls` through scripts/config_loader.py and raises its ConfigError for a value it cannot use. SessionBudget is the total a long-lived caller (the MCP Q&A server) is held to across all its runs: admit raises SessionCapReached, a CallCapReached, for a run whose bound added to the calls made so far would pass the total, before any model is called, and the backends its counted() factory builds add every call they pass on to that count; approved_session_cap reads that total from `agents.max_session_model_calls`, absent being the declared default 0, which admits no run that may make a call; check_session_total raises config_loader.WrongValue, naming both keys and values, for a per-run cap over a nonzero total, a pair under which no run could ever be admitted. Shared by the agents, the eval harness and the MCP server, which sit above models in config/project.json `import_layers.order`.
+summary: Holds a run to its approved number of model calls: the call past the limit is refused before it reaches the model. The agents, the eval harness and the MCP server use it. The shipped limit is 0, which approves no call.
+
+CountedModel is the counted backend and ModelMeter builds it on the first call only.
+SessionBudget is the total across all the runs of a long-lived caller.
+`approve_resume` and `approve_same_flags` stop a saved run from resuming on a model,
+a count or flags nobody approved.
 """
 
 from __future__ import annotations

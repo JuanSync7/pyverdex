@@ -2,7 +2,11 @@
 title: Integration — MCP servers (Q&A + action)
 kind: tests
 layer: backend
-summary: Exercises the Q&A and action MCP servers through their tools and entry functions. Tools delegate to the configured retrieval and jobs implementations. The action tool defaults to dry-run. Retrieval uses the requested checkout's files and visibility rules. Diagnostic assertions reject the absolute session scratch root. Retrieval refusals make no model call. Approved model-call counts bound Q&A requests. Entry functions report refused settings as CONFIG before serving. Both servers enforce the selected root's tool limits.
+summary: Tests the two MCP servers, one that answers questions and one that runs actions, through their tools and entry functions. Actions only preview by default, and a question makes no more model calls than approved.
+
+Files, visibility rules and tool limits come from the checkout being asked about, not
+from this one. A refused retrieval makes no model call. A refused setting ends as CONFIG
+before the server serves. No message may show the session's scratch path.
 """
 
 import json

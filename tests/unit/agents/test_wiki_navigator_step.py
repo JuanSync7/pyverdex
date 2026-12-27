@@ -2,7 +2,19 @@
 title: Unit — the wiki navigator's model step runs on an injected backend
 kind: tests
 layer: n/a
-summary: wiki_navigator.synthesize(question, nodes, backend=b) sends b the agent's real answer prompt (its prompt.md preamble, the question and each visible node cited by node_id), never a node outside config/project.json corpus.served_visibilities (a confidential or restricted node, one that states no level or one outside the vocabulary), and returns b's reply stripped; the plan's synthesize step calls the same function, so the eval harness judges the code answer() runs. answer(execute=True) with no approved count of model calls is a ValueError before any step runs; answer(backend_factory=f) builds its one counted backend with f from the model name, so a caller that counts calls across answers (mcp/qa_server.py's session total) sees each one, and with no factory it is models.get_model. A citation whose node names no owner_source carries None, unknown, never `none`. answer(root=r) reads each node's file under r again: in the reviewer's repro, `docs/pubguide.md` reclassified after the corpus build in each of tests/reclassify.py's ways, a dry run's prompt carries neither its summary nor its id, and nothing cites it. A root that does not exist is a RuntimeError naming its folder without a host path before the model backend is built, and a root given beside a corpus, a corpus outside some checkout's wiki/corpus.json, or one named in a folder that keeps none, is corpus_level.NotACheckout before any step. answer reads the corpus of the checkout it is named, by root or by corpus: in the reviewer's stale-copy repro it cites the guide from the copy and nothing from the reclassified checkout, a relative path taken from the caller's directory.
+summary: Tests how the wiki question-answering agent builds its prompt and answers, with an injected model. It proves that a document outside config/project.json `corpus.served_visibilities` is never sent, even when its level changed after the corpus was built.
+
+The planned synthesize step calls the same function, so the eval harness judges the code
+that answer() runs. An execute run with no approved number of model calls is a
+ValueError before any step.
+
+backend_factory lets a caller count calls across several answers, as the session total
+in mcp/qa_server.py does. A citation whose node names no owner source carries None,
+meaning unknown, never the text `none`.
+
+A root and a corpus must belong to the same checkout, else NotACheckout is raised before
+any step. A root that does not exist is an error that names the folder without its full
+path.
 """
 
 import json

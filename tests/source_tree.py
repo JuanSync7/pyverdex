@@ -2,7 +2,15 @@
 title: Test helper — the one reader of the Python tree the gate tests judge
 kind: tests
 layer: n/a
-summary: The walk, the parse and the token readers every tree-wide gate test shares, so no two gates own a different idea of which files are the project's or of what an import points at. `glob_outside_left_out` lists the paths under a base that match a glob, less the trees the checkout declares left out, so a test-side listing of tests/, docs/ or a code home never reads the key itself; `python_files` lists every `*.py` that scripts/check_structure.py `walk` reaches (its IGNORE_DIRS keep vendored and installed code out); `parse` reads one into a syntax tree and raises SourceTreeError naming the file it cannot; `import_edges` resolves every `import` and `from ... import` to the project file it loads, through an ordered list of search roots, skipping a name the standard library owns; `unresolved_imports` lists each import of the project (an absolute name whose first segment a search root holds as a module, regular package or directory containing project Python files, or any relative name) that loads no file, so a caller can fail loudly instead of reading it as external; `scope_nodes` walks one lexical scope without entering nested definitions, `shadowed_calls` names the calls in it through a name a comprehension binds, and `bindings` resolves that scope's imported names and dotted modules to project files; `comment_starts` lists the comments that open a thought, read through tokenize so a `#` inside a string is never one; `noqa_reasons` reads each `# noqa: CODE <sep> reason` suppression, taking the codes separated by commas or spaces as ruff does. It cannot see an import made through importlib, `__import__` or a `sys.path` entry no search root names: such a name does not resolve and is treated as external.
+summary: Reads the project's Python files for the gate tests: which files belong to the project, what each import loads, and what each comment or environment read says. Every tree-wide gate uses it, so no two gates disagree about what they judge.
+
+The file list is check_structure's own walk, so vendored and installed code stays out. A
+file that cannot be parsed raises SourceTreeError naming it. unresolved_imports lets a
+caller fail loudly on a project import that loads no file, instead of taking it for an
+installed package.
+
+It cannot see an import made through importlib, `__import__` or a `sys.path` entry that
+no search root names. Such a name counts as external.
 """
 
 import ast
@@ -1051,6 +1059,12 @@ def _opening_params(functions):
     opens what a parameter names, directly or through another such function,
     to a fixed point."""
     opens = {name: set() for name in functions}
+    # Read once: the fixed point below asks for both on every round.
+    assigned = {name: _assigns(func.body) for name, func in functions.items()}
+    calls = {
+        name: [node for node in ast.walk(func) if isinstance(node, ast.Call)]
+        for name, func in functions.items()
+    }
     changed = True
     while changed:
         changed = False
@@ -1058,14 +1072,12 @@ def _opening_params(functions):
             params = _param_names(func)
             # A local name built from a parameter carries it.
             carriers = {p: {p} for p in params}
-            for _line, target, value in _assigns(func.body):
+            for _line, target, value in assigned[name]:
                 if isinstance(target, ast.Name):
                     for p in params:
                         if _mentions(value, carriers[p]):
                             carriers[p].add(target.id)
-            for node in ast.walk(func):
-                if not isinstance(node, ast.Call):
-                    continue
+            for node in calls[name]:
                 handed = list(_read_paths(node))
                 callee = _callee(node.func)
                 if isinstance(node.func, ast.Name) and callee in opens:
@@ -1137,27 +1149,36 @@ def _import_pairs(node):
     return []
 
 
-def imported_paths(root, tree, search_roots):
+def imported_paths(root, tree, search_roots, seen=None):
     """{"modules": {name: {NAME: segments}}, "names": {name: segments}} for
     the module-level absolute imports in *tree* that reach a project module
     through *search_roots*: "modules" for a name bound to a module (its
     module_paths), "names" for a name bound to one of a module's path
-    constants (`from a import NAME [as n]`)."""
+    constants (`from a import NAME [as n]`). *seen* is a dict one walk over an
+    unchanging tree passes to every call, so a module many files import is
+    parsed once."""
     modules = {}
     names = {}
+    seen = {} if seen is None else seen
+
+    def paths_of(relpath):
+        if relpath not in seen:
+            seen[relpath] = module_paths(parse(root, relpath))
+        return seen[relpath]
+
     for node in tree.body:
         for bound, parts, imported in _import_pairs(node):
             if parts[0] in sys.stdlib_module_names:
                 continue
             found = _resolve(root, search_roots, parts)
             if found is not None:
-                modules[bound] = module_paths(parse(root, found))
+                modules[bound] = paths_of(found)
                 continue
             if imported is None:
                 continue
             owner = _resolve(root, search_roots, parts[:-1])
             if owner is not None:
-                segments = module_paths(parse(root, owner)).get(imported)
+                segments = paths_of(owner).get(imported)
                 if segments is not None:
                     names[bound] = segments
     return {"modules": modules, "names": names}

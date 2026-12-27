@@ -10,7 +10,7 @@ tags: []
 summary: Thin FastAPI REST transport; auto-generates the OpenAPI contract.
 id: api-rest-fastapi-readme
 created: 2026-06-17
-updated: 2026-12-25
+updated: 2026-12-27
 visibility: internal
 canonical: true
 ---
@@ -34,7 +34,7 @@ and passes it to `serve.py --port` with `--reload`; the shipped default is 8000.
 The API docs are at `/docs`. In a checkout, the project's
 `transport` extra holds the same packages and `pip install -e ".[dev]"` brings
 it; `make check-venv` fails a venv without them, and
-tests/unit/scripts/test_check_venv.py holds the extra and `requirements.txt`
+tests/integration/test_transport_requirements_gate.py holds the extra and `requirements.txt`
 equal.
 
 - `app.py` — routes; each calls `backend.do_thing` (thin). A page on another

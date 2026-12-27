@@ -2,9 +2,17 @@
 title: Integration — the install recipes pass config/project.json install_sources to npm and the browser runner
 kind: tests
 layer: n/a
-summary: A real `make fe-install` and `make fe-browsers` on a copy of this project with one stub app, a stub `node` printing the configured major and a stub `npm` that records its arguments and PLAYWRIGHT_DOWNLOAD_HOST. With `install_sources.npm_registry` and `browser_download_host` null, npm is called as plain `npm install` and the browser runner sees no PLAYWRIGHT_DOWNLOAD_HOST, so the user's own .npmrc and the runner's default host hold; set, npm gets `--registry <url>` and the runner gets the host, each read from the copy's config and never a literal. A workflow step is an install when one of its shell commands, split at `;`, `&&`, `|`, `(` and newlines, is pip or pip3 install, `python -m pip install`, an npm install or ci alias, or a playwright install through npx or `npm exec`; each such step is run for real under `bash -e`, from its working-directory in a copy whose config sets the sources, with every installer stubbed: pip and npm pass `--index-url` or `--registry` with the configured URL and the browser download sees the configured host, and with the sources null none of them does. A pnpm or yarn install, an installer named by path or run under sudo, and a step that fails under the stubs are faults, so the judge fails closed; a workflow tree with no install step is a failure, not a pass. Each unwired form, put in a copy of ci.yml, is a fault, and a wired pip3 step is not. The GitLab adapter keel ships is judged the same way, each script line a step: its installs take the sources, and an unwired pip line put in a copy is a fault. A value with a URL user part stops each target before npm runs, its recipe ending 14 (CONFIG), the refusal naming the key and never the user part.
+summary: Holds every install step in the makefile and the CI files to the package mirrors in config/project.json `install_sources`. Each step is really run, with stub installers that record what they were given.
 @covers Makefile
 @covers scripts/install_sources.py
+
+With a source set to null, nothing is passed, so the user's own .npmrc and the tools'
+default hosts apply. A URL that carries a user part stops the target with CONFIG (14)
+before npm runs, and the message never shows that part.
+
+The judge fails closed. A pnpm or yarn install, an installer named by path or run under
+sudo, a step that fails under the stubs, and a workflow tree with no install step are
+all faults.
 """
 
 import json

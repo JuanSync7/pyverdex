@@ -2,8 +2,22 @@
 title: run_date — the one date a gate run calls today
 kind: script
 layer: n/a
-summary: The one definition of the date a whole gate run calls today, shared by the driver that fixes it and every check that reads it. config/project.json `evidence.run_date` names the channel: `env`, the environment variable the date travels in, and `max_age_days`, how many days before the clock a supplied date may be. scripts/gate_evidence.py calls `for_run` once, before the first goal, and hands the answer to every goal; scripts/jobs/review_docs.py `resolve_today` calls `today`, so a check started late in a run that crossed midnight judges by the day the run began. `git_dates` gives a git commit made inside the run the run's date, held to the last second of that day once the clock has passed it, for tests/hermetic_git.py, so a tree the test suite commits after midnight is not dated a day past the stamps the run wrote. A date found in the variable is a caller's claim and is checked every time it is read: it must be written YYYY-MM-DD, be a calendar date, be no later than the clock and no more than `max_age_days` days before it, and anything else is a RunDateError that names the variable and the config key and never falls back to the clock. So the variable can move today back by the bound and never forward, which is the most a caller gains by setting it by hand. `policy` refuses a malformed block naming the key at fault, and refuses an `env` that `child_env.names` does not list, since scripts/child_env.py would then drop the variable before any check below the driver saw it. A fault in config/project.json, as opposed to a supplied date, is a RunDateConfigError, a RunDateError that carries `remedy`, the edit that clears it, because no other date would; scripts/jobs/review_docs.py and scripts/jobs/restamp_docs.py report that as their next step, and scripts/check_structure.py check_X reads the same `policy` so a project learns of the fault before a run. An absent `evidence.run_date`, or an absent config/project.json, switches the channel off: every reader reads the clock and no variable is a run date. With no environment mapping, `today`, `for_run` and `git_dates` read the declared process variable through scripts/config_loader.py `env`, using the caller's checkout root when given; only unset means no run date; an empty supplied value is refused, and an explicit mapping wins over the process environment. A loader refusal directs the remedy to its diagnostic, even for a key outside the run-date block. `for_run` refuses a missing policy with RunDateConfigError. It reads config/project.json through scripts/config_loader.py `read` and `resolve`, so a null `evidence.run_date` is that same declared default, the channel off, which the loader writes to stderr once per process when it takes it; a block that is not an object, a `child_env` that is absent or not an object, and a key written twice in one object are each refused with the loader's line; and a config/project.json an update left conflicted is refused as that conflict, with the hunk's line, never as the JSON error the markers cause. It is never run, starts no process and writes nothing; it does not decide what a date is compared with (scripts/jobs/review_docs.py `stale_findings` does), and it is not the pinned build date (SOURCE_DATE_EPOCH, which `resolve_today` reads first). Stdlib plus scripts/config_loader.py, and 3.6-safe, because scripts/gate_evidence.py imports it under the old interpreter. A refused value is named through scripts/config_loader.py `quoted`, hidden when it holds an `@`, or by its length past 32 characters.
+summary: Gives a whole gate run one date to call today, so a check that starts after midnight judges by the day the run began. scripts/gate_evidence.py sets the date; every date check reads it here.
 effect: read-only
+
+config/project.json `evidence.run_date` names the variable the date travels in
+(`env`) and how old it may be (`max_age_days`). A date found there is a caller's
+claim, so it is checked at every read: written YYYY-MM-DD, not after the clock, and
+not older than the bound. A bad one is refused and never replaced by the clock.
+Setting it by hand can therefore move today back by the bound and never forward.
+
+`env` must also be in `child_env.names`, or scripts/child_env.py would drop it
+before any check saw it. With no `evidence.run_date` the channel is off and every
+reader uses the clock.
+
+It is not the pinned build date: SOURCE_DATE_EPOCH, which `resolve_today` in
+scripts/jobs/review_docs.py reads first. It is imported and never run, and 3.6-safe
+because scripts/gate_evidence.py is.
 """
 
 # NB: stdlib and config_loader only, no `from __future__ import annotations`, no f-strings, no walrus,

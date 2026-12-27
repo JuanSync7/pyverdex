@@ -9,7 +9,7 @@ owner: TBD
 summary: How to add code/tests/docs without breaking the structure.
 id: contributing
 created: 2026-06-17
-updated: 2026-12-08
+updated: 2026-12-27
 visibility: internal
 canonical: true
 ---
@@ -62,7 +62,7 @@ A release follows [ADR-K-0016](docs/adr/keel/K-0016-release-order-tag-before-ver
 which replaces the order in decision 4 of
 [ADR-K-0009](docs/adr/keel/K-0009-release-identity-and-the-tag-ordering-rule.md).
 `tests/integration/test_release_identity.py` fails `make verify` while a dated
-version heading in `CHANGELOG.md` has no matching tag, so the tag comes first:
+version heading in `docs/internals/CHANGELOG.md` has no matching tag, so the tag comes first:
 
 1. In keel, run `python3 scripts/assemble_fragments.py --release <version> --date <YYYY-MM-DD>`
    to rotate the entry files into `## [<version>] — <YYYY-MM-DD>`, open an empty
@@ -72,7 +72,10 @@ version heading in `CHANGELOG.md` has no matching tag, so the tag comes first:
    check_Q holds its headings to the [configured grammar](docs/guides/deterministic-checks.md#the-checks).
    Update every version
    checkout line and commit the changelog and entry deletions together.
-   ADR-K-0016 lists those lines for the keel template itself. The assembler
+   ADR-K-0016 lists those lines for the keel template itself. In keel, also
+   drop `--vcs-ref HEAD` from the `copier copy` commands of `README.md`, the
+   generate guide and their `.jinja` twins:
+   `tests/integration/test_canary_wiring.py` fails them once the new tag exists. The assembler
    never tags. Each file publication is atomic.
    Every mode refuses an entry whose complete line run appears in the newest
    dated section, naming every matching file and the released version.

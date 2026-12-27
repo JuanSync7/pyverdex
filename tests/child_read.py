@@ -1,16 +1,40 @@
 """
-title: Child pipe reads — a line or EOF within one deadline
+title: Child process deadlines — the configured timeout, and a pipe read held to one
 kind: tests
 layer: n/a
-summary: read_child reads bytes directly from an untouched child pipe until a newline or EOF, with a monotonic deadline covering the whole read. Silence and a partial line time out even while the child or an inheriting descendant keeps the pipe open. It writes nothing.
+summary: Reads a child process's output with a time limit, so a test cannot hang on a child that stays silent or prints half a line. The limit is config/project.json `tests.child_timeout_seconds`.
+
+The limit covers the whole read. It holds even when a descendant of the child keeps the
+pipe open. The pipe must not have been read before, because the bytes are taken from it
+directly.
 """
 
 import os
 import select
+import sys
 import time
+from pathlib import Path
 from typing import BinaryIO, TextIO
 
-__all__ = ["read_child"]
+_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(_ROOT / "scripts"))
+
+import config_loader  # noqa: E402
+
+__all__ = ["child_timeout", "read_child"]
+
+_TIMEOUT_KEY = ("tests", "child_timeout_seconds")
+
+
+def child_timeout() -> int:
+    """The seconds config/project.json `tests.child_timeout_seconds` lets a
+    child this suite starts run."""
+    seconds: int = config_loader.resolve(
+        config_loader.read(str(_ROOT)),
+        config_loader.rows(_TIMEOUT_KEY),
+        config_loader.CONFIG_FILE,
+    )[_TIMEOUT_KEY]
+    return seconds
 
 
 def read_child(

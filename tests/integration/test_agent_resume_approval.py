@@ -2,7 +2,13 @@
 title: Integration — an agent run resumed from a saved snapshot is held to the approved model and count
 kind: tests
 layer: n/a
-summary: scripts/doc_review.py and scripts/refactor_practice.py `--execute` with a snapshot under <root>/wiki/.runtime left by an earlier run refuse (USAGE, no model call, snapshot kept) when the snapshot has more chunks left than the bound the run approves, or was saved on another model than the run names, the registry default included, naming the snapshot to remove; a snapshot the approval covers resumes and calls the model once per chunk left; each snapshot is saved with the request identity (root, gate, bound, execute flag and, for a refactor, the practice) a run of that request records, since a snapshot with none is refused (runtimes.ResumeRefused). The brains hold every call to one counted backend: a run whose work outgrows its approved count stops at it with models.CallCapReached, and an execute run with no count is a ValueError before any call. The model is a FakeModel subclass patched into models.registry._REGISTRY under its own name and under the registry default's, so no billed model is reachable, and every tool the brains run as a child process is a stub; each case runs in a project whose corpus places every finding's file at `internal` and whose files on disk state no stricter level, so the doc reviewer and the refactor send them.
+summary: Proves that an agent run resumed from a saved snapshot stays within what was approved: the same model, the same request, and no more model calls than the count.
+
+A refused resume is USAGE, makes no model call and keeps the snapshot, naming the file
+to remove. The registry default counts as a model of its own name.
+
+The model is a fake placed in the registry under its own name and the default's, so no
+billed model can be reached, and every tool child is a stub.
 """
 
 import hashlib

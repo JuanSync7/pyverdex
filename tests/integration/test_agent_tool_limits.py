@@ -2,7 +2,12 @@
 title: Integration — every agent tool child and the MCP action doer is bounded
 kind: tests
 layer: backend
-summary: Each tool runner an agent or MCP server starts a child through — `_run` in agents/doc_reviewer, agents/index_enforcer, agents/practice_refactor and agents/wiki_navigator `_brain.py`, and `_run_doer` in mcp/action_server.py — goes through scripts/resource_limits.py run_tool, so a real child that outlives config/project.json `agents.tool_timeout_seconds` has its session ended and is refused as ChildTimedOut naming that key, one that writes past `agents.tool_max_output_bytes` is refused as ChildOutputTooLarge naming that key, and one within both returns its status, stdout and stderr, with the given stdin where the runner takes one. The limits are handed in through a patched tool_limits so a child runs one second, not the shipped 15000. At the least `agents.tool_timeout_seconds` tool_limits accepts for a tree's gate keys, run_tool around scripts/run_make_target.py on a make that ignores SIGTERM and leaves a setsid process holding its output returns the runner's own result, timed_out and escaped, not ChildTimedOut: that run waits its grace twice. The class is held too: no Python file under agents/ or mcp/ imports subprocess, so a new tool runner cannot start an unbounded child beside these; a scan over zero files fails. Every child runs under this interpreter: a short one-liner, or for the reproduction the gate runner and a stand-in make.
+summary: Proves that every child process an agent or MCP server starts is stopped at its time and output limits, with an error that names the setting to change. It also fails any file under agents/ or mcp/ that imports subprocess, so no unbounded runner can be added.
+
+The tests patch the limits, so a child runs for one second rather than the shipped
+15000. One case runs the gate runner at the smallest time limit the config accepts,
+around a make that ignores SIGTERM and leaves a process behind. It must return its own
+result, because it waits its grace period twice.
 """
 
 import ast

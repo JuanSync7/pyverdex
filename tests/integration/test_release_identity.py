@@ -2,7 +2,11 @@
 title: Integration — a version heading names a tag that exists
 kind: tests
 layer: n/a
-summary: CHANGELOG.md carried a `## [0.1.0] — 2026-08-04` heading for a release nobody ever cut, and nothing noticed because no check reads the changelog — while five shipped references told users to `copier copy --vcs-ref v0.1.0`, which resolved to nothing. This pins the pair: every dated version heading must have a matching git tag. Not a check_* letter on purpose (ADR-K-0009): check_structure.py is stdlib-only and 3.6-safe and has no business shelling to git in a pre-commit hook. Absent is not broken — no git, no repository, or a repository with no tags AND no version headings are all real states that pass loudly.
+summary: Fails a changelog heading for a release that has no git tag. Such a heading once shipped with five instructions to install that version, and none of them worked.
+
+It is no check_* letter, because check_structure.py runs in commit hooks on old
+interpreters and never calls git (ADR K-0009). No git, no repository, or no tags and no
+version headings all pass, and say so.
 """
 
 import re
@@ -10,9 +14,11 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import config_loader
 import pytest
 
 _ROOT = Path(__file__).resolve().parents[2]
+_PATH = ("changelog", "path")
 
 pytestmark = pytest.mark.integration
 
@@ -39,9 +45,14 @@ def test_every_released_version_heading_has_a_matching_tag():
     a `[0.1.0]` heading, five documented commands that assumed the tag resolved,
     and no tag, for the better part of a month.
     """
-    changelog = _ROOT / "CHANGELOG.md"
+    relpath = config_loader.resolve(
+        config_loader.read(str(_ROOT)),
+        config_loader.rows(_PATH),
+        config_loader.CONFIG_FILE,
+    )[_PATH]
+    changelog = _ROOT / relpath
     if not changelog.is_file():
-        pytest.skip("no CHANGELOG.md in this project")
+        pytest.skip("no %s in this project" % relpath)
 
     declared = _VERSION_HEADING.findall(changelog.read_text(encoding="utf-8"))
     if not declared:
@@ -63,10 +74,10 @@ def test_every_released_version_heading_has_a_matching_tag():
     tags = set(tag_out.split())
     missing = [v for v in declared if "v%s" % v not in tags and v not in tags]
     assert not missing, (
-        "CHANGELOG.md documents %s but no matching tag exists (tags: %s). Either "
+        "%s documents %s but no matching tag exists (tags: %s). Either "
         "cut and push the tag, or move the section back under [Unreleased] — a "
         "version heading is a claim that a named ref is checkable out (ADR-K-0009)."
-        % (", ".join(missing), sorted(tags) or "none")
+        % (relpath, ", ".join(missing), sorted(tags) or "none")
     )
 
 

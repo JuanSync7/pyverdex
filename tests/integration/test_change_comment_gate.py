@@ -2,7 +2,15 @@
 title: Integration — a comment explains the code, it does not report a change
 kind: tests
 layer: n/a
-summary: A tree-wide heuristic gate over every Python file tests/source_tree.py `python_files` lists. It reads the comments that open a thought (`comment_starts`: through tokenize, so a `#` inside a string is never one; a trailing comment, the first line of a run, or a line after one that ends a sentence) and fails one whose text, lowercased, starts with a phrase in config/project.json `change_comments.phrases` followed by a character that is not a letter or digit, or by its end: `# now uses X` and `# Fixed the off-by-one` report what changed, which the commit message carries, and leave the reader without the reason the code is so (docs/guides/python-style.md section 2). The match is by whole words, so `# nowhere else` is no finding. A comment opening with one of `change_comments.directives` is an instruction to a tool and is skipped. The lists are read from the config, never typed here; an empty or malformed list, a walk with no Python file, and a walk with no comment are each a failure, never a pass. It cannot see a phrase in mid-sentence or a change reported in other words. Not a check_* letter: the letters A to Z are taken.
+summary: Fails a code comment that opens by reporting a change, such as "now uses X" or "Fixed the off-by-one". The commit message already carries that; the comment should say why the code is as it is (docs/guides/python-style.md section 2).
+
+The phrases come from config/project.json `change_comments.phrases` and match whole
+words, so "nowhere else" is no finding. Only a comment that opens a thought is judged.
+One that starts with a `change_comments.directives` entry is an instruction to a tool
+and is skipped.
+
+A walk with no file or no comment fails. It cannot see a phrase in mid-sentence, or a
+change reported in other words.
 """
 
 import json

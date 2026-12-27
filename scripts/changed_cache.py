@@ -1,6 +1,11 @@
 """
 title: Changed-tests cache and left-out trees — path shape and git refusals
-summary: Resolves tests.cache_dir through config_loader. shape_of_tree_path is the one shape rule of that path and of every structure.excluded_trees entry (relative spelling, checkout confinement, a directory when present, no git); the cache also refuses to be the checkout itself or a link to it. cache_shape applies it for check_structure; cache_path also refuses tracked or unignored paths before changed_tests writes; left_out_trees is the one answer every walk of the source tree reads for the directories it leaves out: the declared cache and each excluded_trees entry that is a valid shape, that git tracks nothing under and ignores (absent allowed), asked in two git children for all of them, and the refused ones with why (the cache under CACHE_NAME), none of which is left out. Only confirmed repository absence exempts a cache from refusal; it gets no walk exemption beyond check_structure.IGNORE_DIRS and corpus_level.WALK_SKIP_DIRS. Missing git and other git failures refuse it. An optional on_unverified callback reports child-environment refusal separately for the gate, retaining shape refusals and leaving every unverified tree visible. An empty mapping reads no git. Stdlib-only and Python 3.6-safe for the evidence writer. Raises without ending a process and writes nothing.
+summary: Decides which folders every walk of the source tree leaves out: the test cache config/project.json `tests.cache_dir` declares, and each `structure.excluded_trees` entry. A folder is left out only when git ignores it and tracks nothing in it.
+
+A refused folder stays visible to every walk and is reported with the reason. When
+git cannot answer, nothing is left out; only a place with no repository at all is
+spared the refusal. `cache_path` is stricter, because scripts/changed_tests.py
+writes there. 3.6-safe, because the evidence writer imports it.
 """
 
 # The evidence writer reaches this module through check_structure even under

@@ -2,7 +2,10 @@
 title: Unit — action server argument types
 kind: tests
 layer: backend
-summary: Rejects wrong argument types before any doer call; only boolean true requests a write, and false or an omitted execute stays a dry run. `out` is accepted only as `wiki/INDEX.md`, judged before a dry run answers, and an index reached through a symlink is refused the same way. A spy replaces the doer in every case.
+summary: Tests the arguments of the MCP action server: only the boolean true asks for a write, anything else is a preview or a refusal, and the only file it may write is `wiki/INDEX.md`, never through a symlink.
+
+Refusals come before the preview and before any script is called. A spy stands in for
+the script.
 """
 
 import sys

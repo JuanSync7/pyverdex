@@ -2,7 +2,18 @@
 title: traceability — the requirement-id grammar, the spec reader, the verdicts and the matrix
 kind: script
 layer: n/a
-summary: The one home of requirement traceability's rules, imported by scripts/trace_requirements.py (the command) and tests/integration/test_requirement_traceability.py (the gate test). load_policy reads the `traceability` block of config/project.json and refuses a missing, unknown or mistyped key by its dotted name. parse_id is the only parser of an id: `<prefix><digits>` or `<prefix><digits>#AC-<n>`, where the prefix and its digit count are a row of `traceability.id_prefixes`, the longest listed prefix wins with no fallback, and an unlisted prefix is refused. read_specs defines a requirement from a heading and a criterion from a `- AC-<n>: <text>` line in each `kind: spec` document under `traceability.specs_root` or an explicit checkout-relative path selection, and refuses by `file:line` whatever was meant as one and is not: an id that is not a plain heading's bare first word, a list item opening with `AC-` in any other form, a fenced block never closed, and a document of another kind that would define a requirement if read as a spec; scan_tests reads `traceability.marker` calls from the files pytest collects under `traceability.tests_root` through scripts/pytest_markers.py, entering no directory pytest's `norecursedirs` skips and counting no definition pytest would not collect and no test disabled by source-visible unconditional or true non-string literal conditional skips or a first applicable xfail with no condition or a true non-string literal condition (positional or keyword) and a false literal run; nonliteral conditions and string expressions alone still count. Skip detection uses first applicable xfail marks, literal parameter cases and empty sets, augmented pytestmark, module-level pytest.skip, unittest.skip and earlier unrebound direct same-file bases through module import bindings; unittest class skips require TestCase; other base forms remain limits (docs/guides/limits-and-troubleshooting.md); unreadable subtrees and unstatable or dangling candidate symlinks raise TraceError; judge gives every unit one verdict from `covered`, `gap` and `uncovered`, and a finding for each fault; build_matrix and render give the canonical JSON the command writes. A bare requirement id never covers a requirement that has numbered criteria. It imports no test and runs none, so it says a test names a requirement and never that the test proves it. It writes nothing and is never run.
+summary: The rules of requirement traceability: how a requirement and its numbered criteria are written in docs/specs/, which tests name them, and whether each is covered, a documented gap or uncovered. `make trace` and the gate test both use it.
+
+It imports no test and runs none, so it says that a test names a requirement, never
+that the test proves it. A bare requirement id never covers numbered criteria. A
+test counts only when pytest would collect it and no skip visible in the source
+disables it (scripts/pytest_markers.py); docs/guides/limits-and-troubleshooting.md
+lists the skip forms it sees and the ones it misses. An id is read against the
+longest listed prefix it starts with, never a shorter one.
+
+Text that looks like an id or a criterion and does not parse is an error with its
+file and line, because it would otherwise define nothing and no one would know. It
+writes nothing and is never run.
 """
 
 from __future__ import annotations

@@ -2,7 +2,11 @@
 title: Model adapter options
 layer: backend
 public_api: no
-summary: config/project.json `models.options`, read through scripts/config_loader.py from this checkout: the `base_url` and `model` a project builds an adapter with, so pointing one at another server or model is a config edit. `configured_options(adapter, accepted)` is the entry for *adapter*, empty when it has none; registry.py get_model passes it to the adapter beneath the caller's own arguments. The whole map is judged on each read against *accepted*, the arguments each registered adapter takes: a name no adapter has, or an option its adapter does not take, is config_loader.WrongValue naming it, since ignoring it would run another model than the config says. It decides no destination: a configured `base_url` goes through the adapter's own check against `models.allowed_hosts` (docs/adr/keel/K-0018-model-endpoint-host-allowlist.md).
+summary: Reads config/project.json `models.options`: the server address and model name a project sets for an adapter, so changing either is a config edit and not a code change.
+
+A name no adapter has, or an option its adapter does not take, is refused, since
+ignoring it would run another model than the config says. A configured `base_url`
+still goes through the adapter's own `models.allowed_hosts` check.
 """
 
 from __future__ import annotations

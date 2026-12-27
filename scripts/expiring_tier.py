@@ -2,8 +2,21 @@
 title: expiring_tier — a generated project's own finding warns until a hard date, from a record that only shrinks
 kind: script
 layer: n/a
-summary: The tier a keel gate test hands its findings to (docs/adr/keel/K-0027-a-project-s-own-code-warns-until-a-hard-date.md). `judge` takes a check id scripts/expiring_tier_data.py `CHECKS` or `WARN_ONLY` registers and the test's finding lines, each `<file>:<line>: <rule> — <fix>`, and returns a Verdict: the lines that are red, the lines that warn, and the note the warning carries. The policy is loaded first in either place, so a bad or too-late date fails closed in the template too. In the template repository, which holds copier.yml (`TEMPLATE_MARK`), every line is red and nothing warns. In a generated project a finding's identity is its line with the line number dropped, and the identities config/project.json `expiring_tier.baseline` records for the check are counted as a multiset: a finding with an entry left for it warns until `expiring_tier.expires` and is red from that day; a finding with none, a copy over the recorded count included, is red at once and names `make gate-baseline` (`RECORD_TARGET`); an entry no finding matches is red, so the record only shrinks; a line outside the grammar is red whatever the record holds; and with no baseline file every finding is red and names the target. A `WARN_ONLY` check is the one exception: in the template and in a project, with a baseline or none, before the date and after it, each of its findings warns with the reason that map gives and none is red, save a line outside the grammar; it records no baseline. `load_policy` refuses an `expires` that is not a YYYY-MM-DD calendar date or is later than `CEILING`, so a project may end the grace sooner and never later. `apply` is `judge` for a gate test: it issues one ExpiringTierWarning when anything warns and returns the red lines. `read_baseline` reads and checks the file. `baseline_findings` names a baseline check id `CHECKS` does not register. `start_recording` makes every `judge` keep the lines it was handed as a multiset, two identical lines two entries, which tests/conftest.py writes out for scripts/record_gate_baseline.py. The day is scripts/run_date.py `today`, so a run that crossed midnight judges by the day it began. It reads config/project.json and the baseline through scripts/config_loader.py `read` and `resolve`, and any fault in either is a TierError naming the file and the key; it does not stop a hand edit of the baseline or of the data file, which review holds. A refusal of the baseline file hides its configured path when it holds an `@` (scripts/config_loader.py `shown`). It starts no process and writes nothing.
+summary: Lets a generated project's own findings in a new keel check warn until a fixed date instead of failing at once. Findings recorded by `make gate-baseline` warn; a new one is red, and from the date all are. In the template every finding is red.
 effect: read-only
+
+A finding is its line without the line number, counted, so a second copy of a
+recorded one is red. The record only shrinks: an entry no finding matches is red
+too. With no baseline file every finding is red and names `make gate-baseline`. The
+date is config/project.json `expiring_tier.expires`; a project may set it sooner
+than `CEILING` and never later.
+
+A `WARN_ONLY` check is the exception: its findings warn everywhere, before and after
+the date, and it records no baseline. A line outside the finding grammar is always
+red.
+
+It does not stop a hand edit of the baseline, which review holds
+(docs/adr/keel/K-0027-a-project-s-own-code-warns-until-a-hard-date.md).
 """
 
 import collections

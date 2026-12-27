@@ -2,8 +2,24 @@
 title: Integration — the live eval path against a stub model server over a real socket
 kind: tests
 layer: n/a
-summary: scripts/run_evals.py --mode live runs every shipped case through models.registry.get_model with the openai-compatible adapter pointed, by config/project.json `evals.live.model_options`, at tests/stub_model_server.py on a loopback port the OS assigns, so the real HTTP path is proven with no paid call. With replies that pass, it exits 0, counts one call per case, sends exactly one request per case, writes one candidate per case under `evals.report_dir` whose hashes match the reply and the prompt the server received, leaves the tracked dataset unchanged, and a candidate promoted by hand over its case replays green. Each red path keeps its own exit: a reply that fails its scorer or an HTTP 500 is a fail (1); a case count above `evals.live.max_calls` or a null model is refused (2) before any request; a port with nothing listening is absent (BACKEND_ABSENT), the first case absent and the rest not run; and a refused or absent run leaves no candidate from an earlier run behind. An `evals.live.model_options.api_key_env` that `models.credential_env` does not declare for the adapter is refused (2) with no request sent, and the variable's value appears in neither the output nor the report. The config lists the stub's `host:port` in `models.allowed_hosts.openai-compatible`; with it unlisted the run is refused (2) with nothing sent to the server and a detail naming that key and not the path. A 301, 302, 303, 307 or 308 from a listed endpoint is a RuntimeError naming the first endpoint and the status, never the Location, and the second server receives no request, so the credential never follows a redirect. A setting the model reads that the loader refuses stops the run as CONFIG with a refused report naming the key and no candidate: models.max_reply_bytes 0, refused when the openai-compatible adapter is built, before any request; and no models.timeout_seconds entry for claude-code-headless, read at each call inside the case loop, which stops the run instead of scoring every case as an error (a stand-in `claude` first on PATH, so no paid model could be reached).
+summary: Runs the live evals (scripts/run_evals.py --mode live) against a stub model server on a local port, so the real HTTP path is tested with no paid call. Read it to learn what each kind of failure exits with.
 @covers scripts/run_evals.py
+
+- A reply that fails its scorer, or an HTTP 500, is a fail (1).
+- Too many cases, a null model, a credential variable the config does not declare, or a
+  host it does not list is refused (2) before any request.
+- A port with nothing listening is BACKEND_ABSENT: the first case is absent and the rest
+  do not run.
+- A setting the loader refuses is CONFIG and stops the run, instead of scoring every
+  case as an error.
+
+A refused or absent run leaves no candidate from an earlier run behind. No message or
+report contains the credential's value.
+
+A redirect from a listed host is an error that names the first endpoint and the status,
+never the Location. The second server gets no request, so the credential never follows a
+redirect. The case for the command-line model puts a stand-in `claude` first on PATH, so
+no paid model can be reached.
 """
 
 import hashlib

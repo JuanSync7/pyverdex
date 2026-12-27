@@ -2,7 +2,11 @@
 title: The gated edit loop two agents share
 layer: backend
 public_api: yes
-summary: What agents/doc_reviewer and agents/practice_refactor do the same way, in one place: run a scripts/ doer as a bounded child (run_doer), prove a green gate before any edit (baseline), read one bounded edit spec from a model's reply (parse_spec), save it or the chunk the model declined (proposed), apply it through scripts/apply_refactor.py bound to the chunk's own file and record it as landed or skipped (apply), the loop's step order and guards (loop_plan), and start or resume the durable run (run_loop). Each agent keeps what differs: how it finds its chunks, its prompt, its report, the state key its landed files go under, and what it checks before a saved run is resumed. The step names and state keys are what a saved snapshot holds, so changing one strands every run in flight. A reply nested past the depth limit raises JsonTooDeep from parse_spec, and each agent says what that means for its run.
+summary: The edit loop the doc reviewer and the refactor agent share: check that the gate is green, ask the model for one edit, apply it through scripts/apply_refactor.py, and keep it only if the gate stays green.
+
+Each agent keeps what differs: how it finds its chunks, its prompt, its report, and
+what it checks before a saved run is resumed. The step names and state keys are what
+a saved snapshot holds, so changing one strands every run in flight.
 """
 
 from __future__ import annotations

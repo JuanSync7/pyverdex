@@ -2,7 +2,12 @@
 title: MCP action server
 layer: backend
 public_api: no
-summary: State-changing MCP tools that delegate to scripts/jobs doers; defaults to dry-run. `rebuild_index` writes one file, `wiki/INDEX.md`: any other `out`, and an index reached through a symlink, is a tool error before the doer runs, on a dry run too. A doer runs through scripts/resource_limits.py run_tool, held to config/project.json `agents.tool_timeout_seconds` and `agents.tool_max_output_bytes`; past either its session is ended and the tool call is an error naming the key. `main` is the entry: it serves through mcp/protocol.py run_stdio_server and exits 0 once the loop ends, or CONFIG through scripts/exit_codes.py report, naming the key, when a setting it reads, those two included, is refused before it serves. A manifest hunk is USAGE (2); other loader refusals and refused tool schemas are CONFIG (14).
+summary: An MCP server whose tools change files, through the jobs in scripts/jobs. Every tool is a dry run unless the call passes `execute: true`. Today it has one tool, which rebuilds `wiki/INDEX.md`.
+
+Any other `out`, or an index reached through a symlink, is a tool error before the
+job runs, on a dry run too. The job is held to `agents.tool_timeout_seconds` and
+`agents.tool_max_output_bytes`. A refused setting ends the server before it serves:
+USAGE for a conflict hunk, CONFIG for anything else.
 """
 
 from __future__ import annotations

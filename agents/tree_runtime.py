@@ -2,7 +2,10 @@
 title: The runtime an agent runs on a given checkout
 layer: backend
 public_api: yes
-summary: runtime_for builds the named runtimes engine from the config of the checkout an agent works on, so `runtimes.max_steps` caps the run where it was set and not in the checkout the agent's code sits in. A checkout with no config/project.json takes this one's settings; a manifest that is there and refused raises config_loader.ConfigError. Every agent that runs a Plan over a root starts it here.
+summary: Builds the engine an agent runs on from the settings of the checkout it works on, so `runtimes.max_steps` counts where it was set and not where the agent's code sits. Every agent that runs a plan over a root starts here.
+
+A checkout with no config/project.json takes this one's settings. One that is there
+and refused raises config_loader.ConfigError.
 """
 
 from __future__ import annotations

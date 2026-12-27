@@ -3,8 +3,16 @@
 title: doctor — one line per thing this machine needs, marked ok, warning or problem
 kind: script
 layer: n/a
-summary: `make doctor`'s doer. Judges the interpreter that runs it, .venv, the packages pyproject.toml declares, the git repository and its first commit, the commit hooks, the secret scanner's record, the shell tools and, for each frontend app named on the command line, Node, the npm packages and the journey's browser, and prints every item on its own line, never only the first failure. Each verdict is another module's (check_python_version, check_venv, git_tree, commit_hooks, scan_secrets, shell_gate, check_toolchain, preflight, the Makefile's `fe-installed`), whose last stderr line, the one naming the fix, becomes the item's text; an item that cannot be judged until another is fixed is a problem that says so. OK when no item is a problem, warnings included; CONFIG when a config value the loader refuses stopped an item; otherwise FAILED naming the items. It installs nothing: scripts/setup_machine.py does. Stdlib-only and 3.6-safe, because it runs before any venv exists.
+summary: `make doctor`: checks what this machine needs to work on the project and prints one line per item, marked ok, warning or problem, each with its fix. It covers Python, packages, git, commit hooks, the secret scanner, shell tools and Node.
 effect: read-only
+
+Each verdict is another module's, whose last stderr line becomes the item's text. An
+item that cannot be judged until another is fixed is a problem that says so. OK when
+no item is a problem, warnings included; CONFIG when a refused setting stopped an
+item; otherwise FAILED.
+
+It installs nothing (`make setup` does). 3.6-safe, because it runs before any venv
+exists.
 """
 
 import collections

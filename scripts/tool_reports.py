@@ -2,7 +2,7 @@
 title: Shared tool-report reader
 kind: script
 layer: n/a
-summary: Reads an agent tool's JSON object or list of objects; malformed, deeply nested or wrong-shaped output raises ToolReportUnreadable with the tool, status, root, stderr and remedy. require_field validates present field types and optional list item types without changing read_report's container contract. Never ends the process.
+summary: Reads the JSON report of a tool an agent ran. Output that is not the expected object or list raises ToolReportUnreadable, naming the tool, its status and the remedy, so it is never taken for an empty result.
 effect: read-only
 """
 

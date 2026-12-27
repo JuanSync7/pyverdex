@@ -2,8 +2,24 @@
 title: corpus_level — the levels a file states, read the way the corpus build reads them, and the checkout a corpus is read in
 kind: script
 layer: n/a
-summary: The one reader of the visibility a file states on disk. `split_frontmatter` and `docstring_meta` are the corpus build's frontmatter and module-docstring grammars; `opens_frontmatter` is the one test of whether a text opens a frontmatter block (its first line is exactly three dashes after trailing whitespace), which the four block readers (`split_frontmatter`, `frontmatter_keys`, `top_level_values`, `quoted_top_level_keys`) and scripts/jobs/stamp_docs.py all ask. `read_readme` is the one read of the level a README.md states, a README that cannot be read standing for UNREADABLE_README, whose UNREADABLE_VISIBILITY is a value outside CONVENTIONS §1's vocabulary. `readmes_upward` names each README.md from a directory up to the root, and `readme_chain` is the chain a file takes its level from: its walked directory's, then, for a symlink to a file elsewhere in the root, its real directory's. `served_chain(path, root, walked)` adds the chain of every other path the walk reaches the same real file by (`walked_paths` of a `sorted_tree` walk, or of the gate's own), the chain build_corpus ranks a node by and a reader that checks a file now must take too. scripts/check_structure.py re-exports these, so check_A and scripts/jobs/build_corpus.py, which ranks a node over check_structure served_chain, judge a README.md by the same reader. `content_state(path)` is the digest or the distinct non-reading state of a name, the key a reader of the live tree keeps what it derived from a file under. `stated_now(root, relpath, walked)` reads the file at *relpath* again and returns its own level followed by each README.md's on its readme_chain (its served_chain when *walked* is given), or None when the file cannot be read, is a Markdown file with no frontmatter, a Python file that does not parse or has no docstring, or any other kind of file, so a reader that checks a node's file now (CONVENTIONS §1 lists them) decides with `config_loader.is_served_now` on the level the file states now as well as the corpus's. `CORPUS_PATH` is where a checkout keeps its corpus, and `checkout(root, corpus, default, name)` is every corpus reader's one way to name what it reads: it derives the corpus from a root, or the root from a corpus at some directory's CORPUS_PATH (*default* when neither is given), and raises NotACheckout, a ValueError carrying report()'s three parts, for both given, an empty root, or a corpus anywhere else, since no rule can tell a stale copy or another project from the real checkout by the files it holds, and for a corpus named that does not exist, so only a root, given or the default, can name a checkout with no corpus yet. Callers must pass `config_loader.checkout_name` as the required `name` callback so every refusal names the checkout folder without its host path; the rule is passed in to keep this module free of project imports, and it never changes the paths read. `shape_fault(corpus)` is the one shape definition for retrieval, showcase exporters and index-enforcer counts, naming the first malformed field and node before consumers proceed. `ChainWalkRefused` names an existing directory that cannot be listed; absent and non-directory paths are skipped; chain_walk refuses the entire incomplete chain. `chain_walk(root, leave_out)` is the one walk that ranks a file by its README.md chain: scripts/check_structure.py `walked_paths` (the corpus build's) and every live reader of the chain take it with the same set of left-out directories, and a reader that cannot ask for the set (it sits below scripts/, and git is the judge) takes it from the corpus: `leave_out_record` writes the real left-out directories under a root as sorted root-relative `/` paths (one outside the root, or the root itself, cannot change a walk of it and is not written) and `leave_out_from_record` reads them back as real paths, or raises ValueError, naming no path and no value, for anything that is not such a list. `stated_in` is `stated_now` for the bytes its caller already read, so a reader judges one read of the file and serves that read; `decode_text` is the one decoding of those bytes and `content_state_of` their digest, the state `content_state` reports for a file that reads. Its only project import is scripts/module_identity.py register_module, which makes the module reached as `corpus_level` and as `scripts.corpus_level` one object; ranking the levels is scripts/config_loader.py's. Stdlib-only and 3.6-safe; it reads files and writes none.
+summary: Decides the visibility of a document or module from what is on disk: its frontmatter or docstring, and the README.md files above it. The corpus build, check_A and every reader that serves documents use it, so they all judge a file by the same rule.
 effect: read-only
+
+A file takes its level from its own text and from every README.md chain that reaches
+it, links included (`served_chain`). `stated_now` answers for the file as it is now,
+so a file reclassified after the build is served at its new level. A level that
+cannot be read is None, and a reader then serves nothing.
+
+`checkout` is how every corpus reader names what it reads: a root or a corpus, never
+both, since no rule can tell a stale copy from the real checkout by the files it
+holds. Refusals name the checkout folder and never its host path; the caller passes
+`config_loader.checkout_name` in, which keeps this module in the bottom layer.
+
+A reader that cannot ask git which directories to leave out takes the set the corpus
+recorded (`leave_out_from_record`), so both walk the same tree.
+
+It ranks no levels (scripts/config_loader.py does) and writes nothing. Stdlib-only
+and 3.6-safe.
 """
 
 # NB: stdlib only, no `from __future__ import annotations`, no f-strings, no
@@ -64,6 +80,7 @@ __all__ = [
     "is_import_stub",
     "is_leave_out_dir",
     "is_left_out",
+    "known_doc_stamps",
     "leave_out_from_record",
     "leave_out_record",
     "opens_frontmatter",
@@ -165,7 +182,14 @@ class ChainWalkRefused(OSError):
 
 
 # The node fields retrieval and showcase exports read, by their shared shape.
-_TEXT_FIELDS = ("title", "summary", "text_excerpt", "kind", "summary_source")
+_TEXT_FIELDS = (
+    "title",
+    "summary",
+    "text_excerpt",
+    "body",
+    "kind",
+    "summary_source",
+)
 _TEXT_OR_NULL_FIELDS = ("path", "parent", "owner", "owner_source", "anchor")
 _STRING_LIST_FIELDS = ("tags", "children")
 
@@ -371,6 +395,11 @@ def doc_stamp() -> str:
     return "%s/%d" % (DOC_FORMAT_FAMILY, max(DOC_FORMAT_VERSIONS))
 
 
+def known_doc_stamps() -> Tuple[str, ...]:
+    """Every stamp a governed document may carry, the oldest first."""
+    return tuple("%s/%d" % (DOC_FORMAT_FAMILY, n) for n in DOC_FORMAT_VERSIONS)
+
+
 # The module-docstring keys the corpus reads; any other `key:` line is prose.
 _DOCSTRING_KEYS = ("title", "summary", "layer", "public_api", "owner", "visibility")
 
@@ -534,12 +563,16 @@ def is_import_stub(name: str) -> bool:
     return name == IMPORT_STUB_NAME
 
 
+_CHANGELOG_NAME = "CHANGELOG.md"
+
+
 def is_governed(top: str, name: str, fm: Optional[Dict[str, str]]) -> bool:
     """True when check_A judges the file *name* under the top-level directory
     *top* ("" at the root; the first segment of its relative path otherwise):
     a README.md or AGENTS.md anywhere (never the CLAUDE.md import file, which
-    is_import_stub names), any `.md` under docs/ or
-    test-docs/, an `agents/` tool spec, and any other `.md` or `.md.jinja`
+    is_import_stub names), any `.md` under docs/ or test-docs/ but a
+    CHANGELOG.md, whose text is the project's own history, an `agents/` tool
+    spec, and any other `.md` or `.md.jinja`
     whose frontmatter *fm* (None when it has no closed block) says `kind: doc`
     or carries a `form` key. The one place the rule is written: check_A and the
     stamp writer both ask it. Pure."""
@@ -547,7 +580,11 @@ def is_governed(top: str, name: str, fm: Optional[Dict[str, str]]) -> bool:
         return False
     if name in ("README.md", "AGENTS.md"):
         return True
-    if top in ("docs", "test-docs") and name.endswith(".md"):
+    if (
+        top in ("docs", "test-docs")
+        and name.endswith(".md")
+        and name != _CHANGELOG_NAME
+    ):
         return True
     if top == "agents" and name.endswith(".tool.md"):
         return True

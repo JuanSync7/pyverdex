@@ -2,10 +2,25 @@
 title: exit_code_table — generate the exit-code table from the enum and the gate's scripts
 kind: script
 layer: n/a
-summary: Writes the region between the `<!-- exit-codes:begin -->` and `<!-- exit-codes:end -->` lines of the guide config/project.json `doc_drift.limits_guide` names. The region holds two tables. The first has one row per member of ExitCode, read from the syntax tree of scripts/exit_codes.py and never by importing it: value, name, meaning, what to do. The second has one row per script a recipe reachable from make `doc_drift.gate_target` runs, naming the values that script's entry function can return and `passes through` when it returns a wrapped tool's status. `read_script` is the one reader of what a script can exit with, and it reads a closed grammar from the syntax tree: OK itself, `report(<member>, ...)`, `passthrough(...)`, a conditional between those, a name every binding of which is a plain assignment of those, or a call to a function of the same module whose every return is one of those, plus the member of every `fail(<member>, ...)` call in the module; the reader retains the codes of a status-returning function whose result the entry block drops, including, in a module that binds the helper, assignment to a name `finish` is never handed directly (a result copied to a second name before `finish` is a drop, so the entry line is `finish(main())`), even beside a `finish` call, and tests/integration/test_exit_gate.py rejects the drop; a status-returning function is `main`, another entry function, or one whose value-carrying returns all follow that status grammar; binding any other function's result counts as use; any other return, a name also bound another way (a parameter, an unpacking, a loop, `+=`, `:=`, `as`, `global`), a `report` of a member with nothing to report, and a function that can reach its end without returning, is a finding, never a guess. `passthrough` marks a wrapped tool's status, so one handed the script's own status is a finding too: the entry function's result (the function `finish` is handed, or `main`), directly or through a plain-assigned name, an int literal, a member, a `report`, or a call to a function of the module with any such return, including a mix with tool statuses and such a status under a sign (`-1`), in an arithmetic or `and`/`or` with any such operand, or handed to a builtin the module does not rebind (`int(main())`); and so is an entry line that hands `finish` a `passthrough(...)`. Bitwise masking of a tool status is accepted; augmented assignment is refused and cycles add no evidence. A helper whose every return converts another process's status passes; a helper mixing a script-chosen literal with a tool status is refused. An enum member written with an annotation is refused, not skipped. `--check` writes nothing and exits 1 naming each difference when the region is stale. It reads config/project.json `doc_drift` through scripts/config_loader.py and refuses, exit CONFIG, a manifest or block it cannot use, after the loader's line for each key at fault. It refuses, exit 2, a guide or marker that is missing, repeated or out of order, a guide reached through a symlink (scripts/git_tree.py `through_symlink`) and a script whose exits it cannot read. Every message names the configured guide path and gate target, and an error's text that may quote one, through scripts/config_loader.py `shown` and `joined`, hidden when it holds an `@`. It replaces the file whole through a temporary file beside it and never touches `updated:`. It does not hold exits to the helper (tests/integration/test_exit_gate.py does) and it does not write the per-script prose below the region, which is hand-written. `--shell` writes the shell helper scripts/exit_codes.sh instead, whole and from the same enum (`render_shell`): one `EXIT_<NAME>=<value>` per member and the functions `exit_fail` and `exit_passthrough`, the shell `report` and `passthrough`; with `--check` it writes nothing and exits 1 when the helper is stale or absent, it refuses, exit 2, a helper reached through a symlink and an enum without the OK and USAGE members the helper names, whatever config/project.json `shell.enabled` says, because that switches the shell tools only. Needs the project interpreter. Publication uses scripts/atomic_write.py with a unique, exclusively created sibling temporary file and leaves identical bytes untouched.
+summary: Generates the exit-code table in the limits guide, and with `--shell` the helper scripts/exit_codes.sh, from the ExitCode enum and the gate's scripts. `--check` writes nothing and exits 1 when they are stale. `make exit-codes` runs it.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-exit-codes
+
+The table has one row per ExitCode member and one per script a recipe reachable from
+`doc_drift.gate_target` runs, with the codes that script can return. The guide is
+the one config/project.json `doc_drift.limits_guide` names; only the region between
+its two marker lines is written, and `updated:` is never touched. The prose below
+the region is written by hand.
+
+Everything is read from syntax trees and never imported. A return the reader cannot
+follow is a finding, never a guess. `passthrough` is for a wrapped tool's status, so
+one handed the script's own status is a finding too.
+tests/integration/test_exit_gate.py holds every script to the same reading.
+
+A guide, marker, script or enum it cannot use exits 2, and so does an output reached
+through a symlink. A refused `doc_drift` setting is CONFIG. `--shell` works whatever
+`shell.enabled` says, because that setting switches the shell tools only.
 """
 
 import argparse
@@ -1173,9 +1188,11 @@ _SHELL_HEAD = (
     "`make exit-codes-sh`; do not edit it, because `make check-exit-codes` fails a "
     "copy the enum has moved past. Source it (`. scripts/exit_codes.sh`), then end "
     'with `exit "$EXIT_<NAME>"`, with `exit_fail "$EXIT_<NAME>" WHAT ON NEXT` for a '
-    "failure, which prints `WHAT: ON; NEXT` to stderr first, or with "
-    '`exit_passthrough "$status"` for a wrapped tool\'s status. Inside `$(...)` '
-    "either one ends only that subshell.",
+    'failure, or with `exit_passthrough "$status"` for a wrapped tool\'s status. '
+    "Sourcing it sets an EXIT trap that prints the script's last stderr line, "
+    "`<prog>: exit <code> <NAME>: <meaning>`; `exit_fail` puts `WHAT: ON; NEXT` "
+    "there as the meaning. Inside `$(...)` either function ends only that subshell, "
+    "where `exit_fail` still prints its line.",
     "# effect: read-only",
     # The variables are read by the scripts that source this file, which
     # shellcheck does not see from here.
@@ -1183,20 +1200,64 @@ _SHELL_HEAD = (
 )
 # Indented with four spaces, as .editorconfig sets for every file shfmt reads.
 _SHELL_FUNCTIONS = """
-# Refuse a misuse of this helper: the message on stderr, then EXIT_USAGE.
+_exit_codes_said=
+_exit_codes_wrapped=
+_exit_codes_nl='
+'
+
+# Print the last line for STATUS, `<prog>: exit <code> <NAME>: <meaning>`, to
+# stderr, so stdout stays the script's own. MEANING, when given, replaces the
+# status's own.
+_exit_codes_say() {
+    case "$1" in
+%(arms)s
+    *)
+        _exit_codes_name=%(unlisted)s
+        _exit_codes_text=%(unlisted_text)s
+        ;;
+    esac
+    if [ -n "$_exit_codes_wrapped" ] && [ "$1" != "$EXIT_OK" ]; then
+        _exit_codes_name=%(wrapped)s
+        _exit_codes_text=%(wrapped_text)s
+    fi
+    if [ "$#" -gt 1 ]; then
+        _exit_codes_text=$2
+    fi
+    # A message part may hold a tool's own lines; the last line is one line.
+    while :; do
+        case "$_exit_codes_text" in
+        *"$_exit_codes_nl"*) _exit_codes_text=${_exit_codes_text%%%%"$_exit_codes_nl"*}' '${_exit_codes_text#*"$_exit_codes_nl"} ;;
+        *) break ;;
+        esac
+    done
+    # A stderr nobody reads must not change the status.
+    trap '' PIPE
+    printf '%%s: exit %%s %%s: %%s\\n' "${0##*/}" "$1" "$_exit_codes_name" "$_exit_codes_text" >&2 || :
+    _exit_codes_said=1
+}
+
+# Print the last line for STATUS unless this shell has. The EXIT trap below
+# calls it; a script that sets its own EXIT trap starts it with
+# `exit_line "$?"`.
+exit_line() {
+    [ -n "$_exit_codes_said" ] || _exit_codes_say "$1"
+}
+trap 'exit_line "$?"' EXIT
+
+# Refuse a misuse of this helper: the message on the last line, then EXIT_USAGE.
 _exit_codes_refuse() {
-    printf '%%s\\n' "$1" >&2
+    _exit_codes_say "$EXIT_USAGE" "$1"
     exit "$EXIT_USAGE"
 }
 
-# End the script with CODE, a member other than OK, after printing
-# `WHAT: ON; NEXT` to stderr: what failed, on which input, what to do next.
+# End the script with CODE, a member other than OK, and `WHAT: ON; NEXT` as the
+# last line's meaning: what failed, on which input, what to do next.
 exit_fail() {
     if [ "$#" -ne 4 ]; then
         _exit_codes_refuse "exit_fail: takes four arguments, CODE WHAT ON NEXT, and got $#"
     fi
     case "$1" in
-    %s) ;;
+    %(failures)s) ;;
     *) _exit_codes_refuse "exit_fail: $1 is not a failure member; pass \\"\\$EXIT_<NAME>\\" for a member other than OK" ;;
     esac
     for _exit_codes_part in "$2" "$3" "$4"; do
@@ -1205,7 +1266,8 @@ exit_fail() {
         *) _exit_codes_refuse "exit_fail: a message part is blank; say what failed, on which input and what to do next" ;;
         esac
     done
-    printf '%%s: %%s; %%s\\n' "$2" "$3" "$4" >&2
+    # Said here, not by the trap: a subshell such as `$(...)` has no trap.
+    _exit_codes_say "$1" "$2: $3; $4"
     exit "$1"
 }
 
@@ -1221,16 +1283,22 @@ exit_passthrough() {
     if [ "$1" -gt 255 ]; then
         _exit_codes_refuse "exit_passthrough: $1 is not a status from 0 to 255"
     fi
+    _exit_codes_wrapped=1
     exit "$1"
 }
 """
 
 
+def _quoted(text):
+    """*text* as one single-quoted shell word."""
+    return "'%s'" % text.replace("'", "'\\''")
+
+
 def render_shell(members):
     """The text of the shell helper for *members*: a header check_O and
     check_V accept, one `EXIT_<NAME>=<value>` per member in value order under
-    a comment carrying its meaning and what to do, then `exit_fail` and
-    `exit_passthrough`. Raises TableError when a member the helper's own code
+    a comment carrying its meaning and what to do, then the EXIT trap that
+    prints the last line, `exit_fail` and `exit_passthrough`. Raises TableError when a member the helper's own code
     names is missing."""
     names = {m.name for m in members}
     missing = [name for name in _SHELL_USES if name not in names]
@@ -1248,7 +1316,26 @@ def render_shell(members):
     failures = " | ".join(
         '"$EXIT_%s"' % m.name for m in members if m.name != _SHELL_USES[0]
     )
-    return "\n".join(lines) + "\n" + _SHELL_FUNCTIONS % failures
+    arms = "\n".join(
+        '    "$EXIT_%s")\n        _exit_codes_name=%s\n        _exit_codes_text=%s\n'
+        "        ;;" % (m.name, m.name, _quoted(m.meaning))
+        for m in members
+    )
+    # The same two words the Python helper has for a status that is no member's.
+    unlisted, wrapped = _helper.UNLISTED, _helper.WRAPPED
+    return (
+        "\n".join(lines)
+        + "\n"
+        + _SHELL_FUNCTIONS
+        % {
+            "arms": arms,
+            "failures": failures,
+            "unlisted": unlisted[0],
+            "unlisted_text": _quoted(unlisted[1]),
+            "wrapped": wrapped[0],
+            "wrapped_text": _quoted(wrapped[1]),
+        }
+    )
 
 
 def shell_text(root):

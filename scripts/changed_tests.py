@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """
 title: Changed-tests loop — rerun recorded failures with a checkout-local cache
-summary: test-changed uses pytest's --lf selection, running all selected tests on a cold cache. Refuses a disabled cacheprovider before collection and validates tests.cache_dir for path shape and git write safety before pytest runs; check_H judges only path shape. --help describes the loop; other arguments pass to pytest. Never gate evidence.
+summary: `make test-changed`: reruns only the tests that failed last time, or all of them when nothing is recorded. A quick loop while you work, never proof that the gate is green.
 effect: writes
 rerun: unsafe
+
+It refuses to start when pytest's cache is disabled or config/project.json
+`tests.cache_dir` is not safe to write. Arguments other than `--help` pass to
+pytest.
 """
 
 import os

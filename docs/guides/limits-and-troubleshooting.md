@@ -10,7 +10,7 @@ tags: [limits, waivers, exit-codes, troubleshooting, guide]
 summary: What adopting keel costs, the risks its rails leave open, the checks that pass by skipping, what no gate can see, every waiver a project may use, every exit code the gate's scripts return, and the symptom-to-fix list for the failures a newcomer meets first.
 id: docs-guides-limits-and-troubleshooting
 created: 2026-10-09
-updated: 2026-12-25
+updated: 2026-12-27
 visibility: internal
 canonical: true
 ---
@@ -254,9 +254,8 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
   directory-listing calls under `scripts/` and `tests/`, excluding `tests/unit/`
   and declared left-out trees. Each row pins
   the enclosing scope and call syntax, retaining duplicates and ignoring line
-  shifts, so replacing a call without changing its count fails. It skips in
-  a generated project, because the table names template-only modules. Its
-  other tests run there.
+  shifts, so replacing a call without changing its count fails. It stays in the
+  template, so a generated project's own listing calls are not inventoried.
 
 ## What the gates cannot see
 
@@ -410,7 +409,7 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
   External method replacement, such as `TestC.test_a = None`, remains unseen.
   Walrus binding edge cases, absolute `python_files` patterns and
   `except ... as` name-cleanup edge cases remain known limits.
-  `tests/integration/test_requirement_traceability.py` does: it asks a child
+  `tests/integration/test_requirement_trace_gate.py` does: it asks a child
   `pytest --collect-only` which collected tests carry which id and fails when
   that differs from the reader's collection mapping, including skipped tests
   and an unseen requirement-marker alias. That comparison runs in `make test`, not in `make trace`.
@@ -511,7 +510,7 @@ decision in the tree, so a reviewer sees it.
 | `structure.project_checks` | `config/project.json` | nothing: it adds the project's own checks |
 | `commit_subject.adoption_boundary` | `config/project.json` | subject checks for commits reachable from the boundary; merge subjects are counted separately without judgment |
 | `work_naming.adoption_boundary` | `config/project.json` | check of commit trailers before the named commit |
-| `doc_drift.history_paths` | `config/project.json` | the prose rules of `tests/integration/test_doc_drift.py` for Markdown under a listed prefix; the excluded-path rule scans every shipped text source for paths under unconditional `docs/` exclusions only, including history, tables and fences (other exclusions, including Copier defaults, generated views and template-only tools, and conditional entries are outside this rule), and exempts only a test module with the module-level copier-absent `pytest.mark.skipif` guard using `_TEMPLATE_ONLY` |
+| `doc_drift.history_paths` | `config/project.json` | the prose rules of `tests/integration/test_doc_drift.py` for Markdown under a listed prefix; the excluded-path rule (in the template, `tests/integration/test_doc_drift_proof.py`) scans every shipped text source for paths under unconditional `docs/` exclusions only, including history, tables and fences (other exclusions, including Copier defaults, generated views and template-only tools, and conditional entries are outside this rule), and exempts only a test module with the module-level copier-absent `pytest.mark.skipif` guard using `_TEMPLATE_ONLY` |
 | `exempt` | `config/project.json` `e2e` | lets one named endpoint through `tests/integration/test_e2e_coverage.py` with no scenario, with the reason; a stale, redundant or reasonless entry is red |
 | `gaps` | `config/project.json` `traceability` | lets one named unit, a criterion or a requirement that has none, through `make trace` with no test, with the reason; an entry for a covered, undefined or malformed id is red, and a blank reason is refused |
 | `no_requirements` | `config/project.json` `traceability` | lets a project with zero requirements through `make trace`, with the reason; red once a requirement or a `req` marker exists |
@@ -676,6 +675,28 @@ A literal bound by tuple unpacking, `:=` or a loop target is not seen.
 This scan does not infer a function parameter's provenance or follow a
 function in another module.
 
+The last stderr line of every process that ends through the helper names how it
+ended, success included: `<prog>: exit <code> <NAME>: <meaning>`. NAME is a
+member of the first table, `PASSED_THROUGH` for a wrapped tool's status, or
+`UNLISTED` for a number neither explains. On a failure the meaning is the
+`<what failed>: <on which input>; <what to do next>` text that `report` or
+`exit_fail` was given; on any other ending it is the member's own. argparse's
+usage exit, its `--help` and an uncaught exception end on the line too.
+
+- It is never on stdout, so a caller that parses a script's JSON or reads it with
+  `$(...)` is not disturbed. A caller that merges stderr into stdout reads the
+  line last.
+- Each process prints one. A make target whose script runs another script shows
+  one line per process, the innermost first, and make's own lines follow.
+- A process that a signal kills, that `exec` replaces, or whose stderr is closed
+  prints none. When stdout cannot be written (a full disk, a reader that left)
+  the interpreter ends with 120; the line says 120 and the interpreter adds its
+  own two lines below it.
+
+`tests/integration/test_exit_codes_cli.py`, `tests/unit/scripts/test_exit_codes.py`
+and `tests/unit/scripts/test_exit_code_table.py` run each kind of ending, in
+Python and in shell, and fail when one does not print it.
+
 `scripts/exit_code_table.py` writes the two tables between the marker lines
 below. The first has one row per member, read from the enum. The second has one
 row per script `make verify` runs, read from what that script's `main` can
@@ -734,8 +755,8 @@ and holds their conflict and duplicate-key paths to this contract.
 | `tests/selection_guard.py` | 0, 2, 14 |
 <!-- exit-codes:end -->
 
-A failing script's last stderr line has three parts: `<what failed>: <on which
-input>; <what to do next>`. `scripts/exit_codes.py` `report` refuses a blank
+The meaning on a failing script's last stderr line has three parts: `<what
+failed>: <on which input>; <what to do next>`. `scripts/exit_codes.py` `report` refuses a blank
 part. `passes through` means the script exits with the status of the tool it
 wraps, which need not be a row of the first table.
 
@@ -744,8 +765,8 @@ A shell script reads the same codes from `scripts/exit_codes.sh`, which
 writes the helper alone) and `make check-exit-codes` fails when the enum has
 moved past it. It sets one `EXIT_<NAME>` variable per row of
 the first table, so a script that sources it ends with `exit "$EXIT_USAGE"`.
-`exit_fail "$EXIT_<NAME>" WHAT ON NEXT` writes the same three-part line and
-exits that code; it exits 2 instead for `OK`, a value no member has, a
+`exit_fail "$EXIT_<NAME>" WHAT ON NEXT` gives the last line the same three
+parts and exits that code; it exits 2 instead for `OK`, a value no member has, a
 blank part or a wrong argument count. `exit_passthrough "$status"` is the shell
 `passes through`: it exits a wrapped tool's status, 0 to 255, and exits 2 for
 anything else. Inside `$(...)` both end only that subshell, not the script.
@@ -854,6 +875,9 @@ the nesting opens on. An `exit "$EXIT_<NAME>"`, `exit_fail`, `exit_passthrough` 
 `return "$EXIT_<NAME>"` on a line before the one that sources the helper is
 a finding, because the helper's names are unset there; a function defined
 above that line and called below it is one too, so source the helper first.
+A `trap` in the main shell that names `EXIT` or `0` is a finding unless its
+action starts with `exit_line "$?"`, because the helper prints the script's last
+line from that trap; one in a subshell is not.
 A script that sources the helper and never ends through it is a finding,
 and so is a file the gate cannot read to its end. A line that ends with a
 carriage return, as every line of a CRLF file does, is the file's one
@@ -868,7 +892,7 @@ stays LF in the file and gets its carriage returns as it is written, as
 config/project.json `shell.no_scripts` gives the reason or
 `shell.enabled` is false. Every other finding holds whatever
 `shell.enabled` says. It cannot see
-`set -e`, `trap`, `exec`, `kill`, an `sh -c` string, a pathname
+`set -e`, what a `trap` runs, `exec`, `kill`, an `sh -c` string, a pathname
 or brace expansion in a command name (`ex?t 3`), or a script that falls off
 its end after some other ending. It reads a held name only where it is
 spelled whole, so a name spelled in pieces (`r""c`, `r\c`, `$'r\x63'`) is no
@@ -939,6 +963,7 @@ may add its own. The test does not compare the When column with the code.
 | `scripts/jobs/keep_edited_retired.py` | 0: every judged file is kept, retired, carried or pruned as required. 2: inputs are refused, a restore, carry or prune fails, or a consumed manifest holds a merge-conflict hunk. 14: another manifest refusal prevents judging |
 | `scripts/jobs/link_corpus.py` | 0: link edges are written or no corpus exists. 2: the corpus output escapes its authorized root |
 | `scripts/jobs/rebuild_index.py` | 0: the index is written. 2: the root or output path is refused, or consumed configuration holds a merge-conflict hunk. 14: consumed configuration is refused before indexing |
+| `scripts/jobs/record_shipped_targets.py` | 0: `config/shipped-targets.json` holds what the template ships. 1: a file of the template cannot be read, or the record cannot be written. 2: `--template` is missing, or a file the job imports holds a merge conflict. |
 | `scripts/jobs/resolve_stamp_conflicts.py` | 0: stamp-only conflicts are resolved and other conflicts are left for a person. 2: the root or conflict input is refused, a resolution cannot be written, or a consumed manifest holds a merge-conflict hunk. 14: another manifest refusal prevents resolution |
 | `scripts/jobs/restamp_docs.py` | 0: no restamp is needed, or every needed restamp is written. 1: --check finds stale or unreadable stamps, or a document cannot be restamped. 2: the root, date, repository or other input is refused, or a consumed manifest holds a merge-conflict hunk. 14: another manifest refusal prevents restamping |
 | `scripts/jobs/review_docs.py` | 0: freshness holds, or no git repository is present. 1: a governed document changed without its updated stamp. 2: the root, date or git read is refused, or consumed configuration holds a merge-conflict hunk. 14: another manifest or change-opener setting refusal prevents review |
@@ -1365,7 +1390,7 @@ for the evidence about the browser runner's settings.
 | `test_toolchain_gate` says `toolchain.python <release> does not satisfy` a floor | `layers.backend.python` or `requires-python` was raised above the release CI installs | set `toolchain.python` to a release that satisfies both; in a generated project, record it as the copier answer too (`copier update --data toolchain_python=<release>`) |
 | In the keel template, `make canary` ends with exit 1 and `<n> of <m> canary projects failed`, each `<set> <path> at <step>` | a project rendered from that answer set and path failed at that step; the line for it names its log, and stderr names the project it kept under the scratch root | read the log beside the kept project and the step's row in [generate-and-upgrade.md](generate-and-upgrade.md); fix keel, then rerun that project alone with `make canary CANARY_FLAGS="--set <set> --path <path>"` |
 | `scripts/assemble_fragments.py` exits 2 with `text already released in version` | an entry's complete line run appears in the newest dated section, as after an interrupted release | Delete the listed entry files because their text is already released. Then rerun assembly. The refusal writes nothing. |
-| `make canary` ends with exit 2 and `no previous release to update from` | no dated `## [X.Y.Z]` heading of `CHANGELOG.md` has a tag that is a strict ancestor of `HEAD`, as in a shallow clone with no tags | fetch the tags (`git fetch --tags`, or a checkout with full history), tag the last release, or run the fresh path alone with `CANARY_FLAGS="--path fresh"` |
+| `make canary` ends with exit 2 and `no previous release to update from` | no dated `## [X.Y.Z]` heading of `docs/internals/CHANGELOG.md` has a tag that is a strict ancestor of `HEAD`, as in a shallow clone with no tags | fetch the tags (`git fetch --tags`, or a checkout with full history), tag the last release, or run the fresh path alone with `CANARY_FLAGS="--path fresh"` |
 | `make canary` ends with exit 2 and `no such answer set` | a `--set` name in `CANARY_FLAGS` is not a key of config/project.json `canary.answer_sets` | name a set the message lists, or add the set to `canary.answer_sets` |
 | `make canary` ends with exit 13 and `there is no answer set to render` | config/project.json `canary.answer_sets` is empty | add a set to `canary.answer_sets`, then run the target again |
 | `make canary` ends with exit 14 and `the canary settings are refused`, `an answer set is not a plain name mapped to an object of answers` or `the run date is refused` | a `canary` key, or `evidence.run_date`, in config/project.json is missing or wrong, or a set name is not one plain segment of letters, digits, `.`, `_` or `-` | fix the key the message names; config/project.json's `canary._comment` says what each key holds |

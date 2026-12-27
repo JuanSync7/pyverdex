@@ -2,7 +2,14 @@
 title: Unit — eval replay and the capped live run
 kind: tests
 layer: n/a
-summary: replay drives each case's real doer against a recording backend, so a case whose prompt hash matches is scored, a case whose prompt changed is stale with the new hash named, and a doer that calls the model twice is an error; run_live refuses a null model and a case count above evals.live.max_calls before the backend factory runs, turns an unknown model name or a bad option into a config refusal, stops at an absent backend and marks the rest not-run, so a later suite is absent too, records any other exception as that case's error, raises SpendCapExceeded when a doer breaches the cap mid-run, and writes into each candidate the reply the backend returned, not the doer's output, so a promoted candidate replays green. An option the adapter refuses with a ValueError is a config refusal, and a case detail has each passed secret, or by default the value of each credential variable declared for the model, replaced by `<hidden>`, and in the reply a candidate records; a reply with a replacement is unjudged without scoring, produces no candidate, and fails the run at any threshold, including when an adapter redacted it before a doer strips it. No disk, no network: backends are small in-memory classes.
+summary: Tests the two ways evals run: replay over recorded replies, and the live run with its cap on paid calls. All backends are in memory. It also proves that a declared credential never reaches a report, a scorer or a saved candidate.
+
+A null model or too many cases is refused before the backend is built. When the backend
+is absent, the first case is absent and the rest are marked not run.
+
+A candidate records the reply the backend gave, not the doer's output, so it replays
+green once promoted. A reply from which a secret was removed is unjudged: it is not
+scored, makes no candidate, and fails the run at any threshold.
 """
 
 import hashlib

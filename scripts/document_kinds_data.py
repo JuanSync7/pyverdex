@@ -2,8 +2,12 @@
 title: Document kind homes and lifecycle vocabularies
 kind: script
 layer: n/a
-summary: The one registry of shipped document kinds, their allowed folders, statuses, optional ordered headings and defence-record obligation. Homes include descendants; a dot means root files only and ** means every folder. A nested tuple of headings is a group in either order. The readme heading contract applies to root READMEs; ADR headings apply after the template-only cutoff. Data only, stdlib-only and 3.6-safe; imports only typing, reads and writes nothing. Projects add rows through config/project.json document_kinds.extra, never by rebinding these rows.
+summary: The registry of document kinds: which folders each may live in, its allowed statuses and the headings it must have. A project adds a kind through config/project.json `document_kinds.extra`, never by editing this file.
 effect: read-only
+
+A home includes its subfolders; `.` means files at the root only and `**` every
+folder. A nested tuple of headings is a group in either order. The ADR headings
+apply after the template-only cutoff. 3.6-safe.
 """
 
 from typing import Any, Dict

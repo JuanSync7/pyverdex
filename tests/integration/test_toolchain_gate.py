@@ -2,7 +2,15 @@
 title: Integration — one configured toolchain: the runner images, Node and Python CI install, and the Node fe-install accepts
 kind: tests
 layer: n/a
-summary: config/project.json `toolchain` is the one statement of the machine the gate is built on, and every consumer is held to it. Every `runs-on` of every workflow under .github/workflows is a member of `toolchain.runner_images` and never a moving `*-latest` label, a job naming no runner or zero workflows found being a failure, not a pass. Each actions/setup-node step takes `node-version` and each actions/setup-python step takes `python-version` from the outputs of a step with id `toolchain`, earlier in the same job, that runs `scripts/check_toolchain.py versions` (which prints `toolchain.node_major` and `toolchain.python`), so no workflow carries a literal version; at least one setup step is found. `toolchain.python` satisfies both config/project.json `layers.backend.python` and pyproject.toml `requires-python`, parsed as version specifiers. The Makefile's `fe-install` recipe runs `scripts/check_toolchain.py node` before its `npm install`, and a real `make fe-install` on a copy, with a stub `node` on PATH, stops before npm when the major differs and reaches npm when it matches. Each check is a function a fixture is fed to as well: a `ubuntu-latest` runner, an unlisted image, a literal node-version, a floor the configured Python misses and a recipe that installs before it checks each make it fail, and the loader refuses a `toolchain.runner_images` list that is empty or names a blank or `-latest` label. The workflows are read with yaml, the `template` surface's parser (tests/optional_deps.py).
+summary: Holds CI and the makefile to the one toolchain in config/project.json `toolchain`: the runner images, the Node version and the Python version. A workflow may not type its own version, and `make fe-install` must refuse the wrong Node before npm runs.
+
+A setup step reads its version from an earlier step of the same job with id `toolchain`,
+which runs `scripts/check_toolchain.py versions`. A moving `*-latest` runner is refused,
+in the workflows and in the config list. The configured Python must satisfy both
+`layers.backend.python` and `requires-python`.
+
+Finding no workflow, no runner or no setup step is a failure. The workflows are read
+with yaml, from the `template` extra.
 """
 
 import json

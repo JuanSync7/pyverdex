@@ -2,7 +2,11 @@
 title: Integration — an ignored directory name is ignored as a symlink too
 kind: tests
 layer: n/a
-summary: git treats a symlink as a file, so a `.gitignore` pattern with a trailing slash matches a real directory and never a symlink of the same name; a shared `.venv` linked into a scratch copy is then picked up by `git add -A` and blocks `copier update` as an untracked file. For every plain-name pattern of `.gitignore` and its `.gitignore.jinja` twin (no glob, no anchor slash), a symlink of that name planted in a scratch repository must be ignored by real `git check-ignore`. The patterns come from the files themselves, never a list here; a file with no plain-name pattern fails, and a planted trailing-slash pattern is exactly one finding. Not a writer: it writes only under pytest's tmp_path.
+summary: Fails a .gitignore pattern that ignores a directory but not a symlink of the same name. A shared `.venv` linked into a copy would otherwise be added by `git add -A`, and would stop `copier update` as an untracked file.
+
+Git treats a symlink as a file, so a pattern with a trailing slash never matches one.
+Every plain name in .gitignore and its jinja twin is tried with the real `git
+check-ignore`. A file with no plain name fails.
 """
 
 import shutil

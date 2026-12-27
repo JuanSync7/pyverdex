@@ -1,6 +1,9 @@
 """
 title: E2E fixtures — the REST server on a loopback socket, and an MCP server over its stdio
-summary: `rest_server` starts the REST transport once per session as a real uvicorn process through tests/live_server.py (host, readiness probe and timeouts from config/project.json `e2e.server`, the port from the OS) and stops it, whatever the scenarios did; it skips, naming the `transport` extra, without uvicorn or FastAPI. `mcp_session` hands a scenario a function that runs one JSON-RPC exchange with an MCP server script over its real stdio, with `e2e.mcp_env` added to its environment and bounded by `e2e.list_timeout_s`.
+summary: Fixtures for the end-to-end tests: `rest_server` is a real REST server, started once per session and always stopped, and `mcp_session` runs one exchange with an MCP server over its stdin and stdout.
+
+Without uvicorn or FastAPI, `rest_server` skips and names the `transport` extra. Hosts,
+time limits and extra environment come from config/project.json `e2e`.
 """
 
 import os

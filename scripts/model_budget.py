@@ -2,8 +2,12 @@
 title: model_budget — the approved model-call cap an agent run is held to
 kind: script
 layer: n/a
-summary: Shared by the agents' thin CLIs (scripts/doc_review.py, scripts/refactor_practice.py and the two hooks under scripts/hooks/). cap(root) reads config/project.json `agents.max_model_calls` through models.approved_cap, which uses scripts/config_loader.py, so an absent key is the default 0, which approves no call, and a wrong value is a ConfigError. approve(needed, cap, flag) returns None for a run whose upper bound of model calls is within the cap and raises SpendRefused, carrying the three report() parts, for a bound over the cap or a run with no bound (None or negative); the unit is the model call, since the cost of one call depends on the model and is not known before the run. stopped(exc, flag) is report()'s three parts for a run its counted backend (models.CountedModel) stopped at the approved count. announce(prog, model) is the line naming the registry default and why, when no model was named, from models.choose_model. It ends no process: the entry point returns report(...) for a refusal.
+summary: Refuses an agent run that could make more model calls than config/project.json `agents.max_model_calls` approves. The agents' command lines ask it before they start. An unset limit is 0 and approves no call.
 effect: read-only
+
+A run with no upper bound is refused too. The unit is the call, since the cost of
+one call depends on the model and is not known before the run. It ends no process:
+the entry point returns `report(...)`.
 """
 
 from __future__ import annotations

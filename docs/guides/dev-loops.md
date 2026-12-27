@@ -10,7 +10,7 @@ tags: [tdd, bounded-convergence, ralph-loop, testing, e2e, workflow, agents, gui
 summary: The default working loops any human or LLM follows in this repo — test-first, bounded convergence, and end-to-end coverage — all gated by `make verify`.
 id: docs-guides-dev-loops
 created: 2026-06-22
-updated: 2026-12-25
+updated: 2026-12-27
 visibility: internal
 canonical: true
 ---
@@ -533,7 +533,7 @@ gap row whose id does not parse, names nothing a spec defines or names a unit
 a test already covers is a finding (exit 1); a blank reason is refused
 (exit 2). A marker that names an undefined or malformed id, that pytest reads
 on no collected test, or whose arguments are not string literals is a finding.
-`tests/integration/test_requirement_traceability.py` also asks pytest's own
+`tests/integration/test_requirement_trace_gate.py` also asks pytest's own
 collection which test carries which id, and fails when the reader disagrees.
 
 A project with no requirement yet states why in
@@ -544,7 +544,7 @@ place once a requirement or a marker exists.
 The command writes one file, `traceability.matrix_path`
 (`.evidence/traceability/matrix.json`): every requirement, its units, each
 unit's verdict and the tests that name it.
-`tests/integration/test_requirement_traceability.py` judges the same tree
+`tests/integration/test_requirement_trace_gate.py` judges the same tree
 inside `make test`, so a run of the suite alone still fails an uncovered
 requirement. The gate reads marker calls from source and imports no test: it
 checks that a test names a requirement, not that the test asserts what the

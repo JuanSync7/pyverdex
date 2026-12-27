@@ -2,7 +2,25 @@
 title: Doc reviewer brain
 layer: backend
 public_api: no
-summary: Plan: gather the deterministic doc findings (review_docs) -> retrieve the style rules (query_corpus) -> gate a green baseline -> (propose -> apply+gate+rollback) one finding per step; on a durable Runtime. Judgment only where a rule cannot decide. An execute run needs its approved count of model calls: every call goes through one run's models.ModelMeter, and a resumed run is first checked against the approved model and count (models.approve_resume). A saved review is continued only by the request that made it: the snapshot records the root, a SHA-256 digest of the current bytes of agents.doc_style_guide, gate, chunk bound and execute flag, and a resume under any other raises runtimes.ResumeRefused naming the field before any step, in either runtime. Before any cached rules are used on resume, the guide must pass the finding visibility check against the corpus and its current on-disk level, and its bytes must match the identity; otherwise ResumeRefused names the guide and checkpoint to discard. Every tool child runs through scripts/resource_limits.py run_tool, held to the reviewed root's config/project.json `agents.tool_timeout_seconds` and `agents.tool_max_output_bytes`, the root whose make_targets gate keys the gate runner it starts reads, so the time limit is checked against that runner's own limit: past either its session is ended and the step raises ChildTimedOut or ChildOutputTooLarge naming the key. A finding on a file the corpus does not place at a corpus.served_visibilities level (config_loader.is_served), on a file that states a level outside it on disk now or none that can be read (config_loader.is_served_now over scripts/corpus_level.py stated_now), or on any file when the corpus cannot be read, is withheld: reported with why, never sent. A style-rule retrieval that query_corpus refuses raises RulesRefused, a RuntimeError carrying report()'s three parts, before the baseline gate; so does one that finds no node at all on an execute run (`[]` from a checkout with no corpus, or a corpus with no node for the rule query), so no model is asked for edits with an empty rules section, while a dry run, which asks none, shows that empty section in its preview. A hit is a rule only when its path, as the corpus stores it, is exactly the configured guide's own path (a document that merely shares the file name, or reaches the guide through a dot-dot, a leading ./ or a backslash in a POSIX file name, is not), and a retrieval with hits but none of the guide raises the same RulesRefused, dry run and execute alike, so no other document is sent as the guide's rules. A style-rule report that is blank, non-JSON, too deeply nested or not a list of objects raises the shared scripts/tool_reports.py ToolReportUnreadable before baseline. A review_docs, run_make_target or apply_refactor run that answers with anything but a readable JSON object, or a review_docs run that exits non-zero, raises ToolReportUnreadable, a RuntimeError carrying report()'s three parts and naming the tool and the root, never an empty report read as zero findings, a red baseline or a declined chunk. review is given a root or a corpus, never both, and scripts/corpus_level.py checkout derives the other before any step (this checkout when neither; a relative path is the caller's directory's), raising NotACheckout for both, for an empty root, for a corpus that is not some checkout's wiki/corpus.json, or for a corpus that does not exist; every step keeps only the root and reads its wiki/corpus.json, so the withholding check and the style-rule retrieval, which hands query_corpus `--root` alone, read one corpus. The apply doer recovers interrupted targets before the next spec; recovered paths are logged, and journal_conflict or lock_busy stops the loop for inspection or retry. A refusal after the startup journal check that leaves no edit carries applied false and skips the chunk with its error. A failed rollback or unexplained missing applied verdict stops with the chunk and a warning that the tree may be unrestored. Consumed report fields are required with their JSON types; a missing or mistyped field raises ToolReportUnreadable. Model declines are checkpointed as declined (chunk id, path) pairs, also retained in skipped for compatibility; the command reports their count and paths apart from accepted edits and other skips.
+summary: The doc reviewer's plan: gather the findings of review_docs, retrieve the style guide's rules, check that the gate is green, then ask the model for one edit per finding and keep it only if the gate stays green. A dry run calls no model.
+
+A file's text reaches the model only when its corpus node and the level the file
+states on disk now are both served; anything else is withheld and reported with the
+reason. Only the configured style guide's own nodes count as rules, so no other
+document is sent as if it were the guide.
+
+A run is continued only by the request that made it. The snapshot records the root,
+a digest of the guide, the gate, the chunk bound and the execute flag; another
+request raises ResumeRefused naming the field. Model calls are counted against the
+approved number.
+
+An unreadable tool report raises ToolReportUnreadable; it is never read as zero
+findings, a red baseline or a declined chunk. A chunk the apply tool refuses without
+leaving an edit is skipped with its error. A failed rollback, a journal conflict or
+a busy lock stops the loop, because the tree may not be restored.
+
+A tool child is held to the `agents.tool_*` limits of the reviewed root, not of this
+checkout, because the gate runner it starts reads that root's limits.
 """
 
 from __future__ import annotations
@@ -221,7 +239,7 @@ def _chunks(report, root, max_chunks, withhold):
                 "path": o["path"],
                 "line": o["line"],
                 "finding": "opens a thought with %r: keep a present claim, move a "
-                "change report to CHANGELOG.md" % o["phrase"],
+                "change report to the changelog" % o["phrase"],
                 "around": 0,
             }
             # null when review_docs read no manifest: unchecked, nothing to judge.

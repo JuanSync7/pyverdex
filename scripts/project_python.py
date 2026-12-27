@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """
 title: Project interpreter — run a script with the current or main checkout's venv
-summary: Selects this tree's .venv/bin/python, then the main checkout's through git's common directory. Missing venvs, bare or unusual fallback layouts and a config/project.json an update left conflicted refuse with USAGE, and any other refused manifest with CONFIG; exec preserves arguments, stdin and the script's status under the child environment allowlist. Stdlib-only and Python 3.6-safe.
+summary: Runs a script with the project's own Python: this checkout's .venv, else the main checkout's when this is a git worktree. The hooks use it.
 effect: read-only
+
+A missing venv, a bare repository or a conflicted config/project.json is USAGE, and
+any other refused manifest CONFIG. 3.6-safe.
 """
 
 # The hook runs before any venv exists, on the host python3 (possibly 3.6.8).

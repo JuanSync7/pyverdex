@@ -2,8 +2,13 @@
 title: Unit — the gated edit loop two agents share
 kind: tests
 layer: n/a
-summary: The doc reviewer and the practice refactorer run one loop, agents/gated_edits.py. Its step names, their order and its state keys are pinned here, because the snapshot of a run in flight holds them; a snapshot written out by hand in that form resumes at its cursor, keeps what already landed and proposes only what is left. A snapshot the agent's own check refuses is kept and no step runs, and so is one another run is still working from. A reply nested past the depth limit declines the chunk in one agent and ends the run in the other, as each documents.
+summary: Tests agents/gated_edits.py, the loop the document reviewer and the practice refactorer share: propose an edit, apply it, keep it only if the gate stays green. It pins the step names, because saved runs in progress hold them.
 @covers agents/gated_edits.py
+
+A saved run written by hand resumes at its position and proposes only what is left. One
+that the agent refuses, or that another run still works from, is kept and runs no step.
+A reply nested too deeply declines the chunk in one agent and ends the run in the other,
+as each documents.
 """
 
 import hashlib

@@ -10,7 +10,7 @@ tags: []
 summary: Unit tests mirror src/. Integration, e2e and smoke tests go by scenario. Nested sessions inherit a scratch directory for each test-running process.
 id: tests-readme
 created: 2026-06-17
-updated: 2026-12-25
+updated: 2026-12-27
 visibility: internal
 canonical: true
 ---
@@ -29,6 +29,13 @@ Unit tests mirror src/; integration/e2e/smoke go by scenario.
 `fixtures/` holds shared data; `conftest.py` holds shared pytest
 fixtures. Markers (`unit`/`integration`/`e2e`/`smoke`) are declared
 in `pyproject.toml` — select with `pytest -m`.
+
+`tests/unit/scripts/` holds the unit tests of `scripts/`, and `make test` runs
+them. keel's own stay in the template, so a generated project starts without
+the directory and puts the tests of its own scripts there. A document that names
+a file under it names keel's test; docs/guides/generate-and-upgrade.md,
+"Tests of keel's own tools", shows how to copy one. The tests of the helpers in
+this directory and of keel's recipes and jobs stay in the template too.
 
 ## What a test may reach
 
@@ -73,7 +80,7 @@ changes directory to `tmp_path` first. `docs/adr/keel/K-0024-what-a-test-may-rea
 with a stub server to check that its child survives the launching thread and
 sees the module search and import state of `python -m uvicorn`.
 Real server shutdown and harness-death scenarios belong to
-`tests/e2e/test_server_shutdown.py`.
+`tests/e2e/test_server_shutdown.py`. The first stays in the template.
 
 ## Where test scratch lives
 
@@ -333,6 +340,12 @@ history and no committed governed documents are stated skips. The scan stays
 within the project root and leaves out check_A's excluded trees in both versions.
 It ships unchanged, has no renderer calls and therefore stays outside
 `tests.ship_set`; `test_doc_freshness.py` judges dates instead.
+
+A gate that judges a project's files ships as `test_<name>.py`. The cases that
+plant a fault to prove it go in `test_<name>_proof.py`, with any test that can run
+only where `copier.yml` is. That file imports the gate, and `copier.yml` `_exclude`
+leaves it out by that name
+(`tests/integration/test_copier_unshipped_tests.py`).
 
 The document-kind gate, `tests/integration/test_document_kinds_gate.py`, judges
 kind homes and per-kind statuses from `scripts/document_kinds_data.py` through

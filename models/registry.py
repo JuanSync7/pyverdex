@@ -2,7 +2,11 @@
 title: Model registry
 layer: backend
 public_api: yes
-summary: name -> backend, plus the default. choose_model is the one rule a name resolves by (absent or empty is DEFAULT_MODEL, and the choice says it defaulted, so a caller can tell its user which model runs and why); get_model builds the chosen backend with config/project.json `models.options` for it (options.py), a caller's own argument winning. Add a provider here.
+summary: Maps a model name to the backend that runs it, and holds the default. Add a provider here.
+
+`choose_model` says whether the default was used, so a caller can tell its user
+which model runs and why. `get_model` applies config/project.json `models.options`;
+a caller's own argument wins.
 """
 
 from __future__ import annotations

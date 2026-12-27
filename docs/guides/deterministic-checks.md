@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-12-25
+updated: 2026-12-27
 visibility: internal
 canonical: true
 ---
@@ -407,10 +407,15 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   leaving the knowledge graph pointing at the wrong sections at exit 0. It is
   an error, not the ADR-K-0008 release-long WARN: keel's tree carries no dead
   reference, so there is nothing to give anyone time for.
-  check_Q requires `CHANGELOG.md` and exactly one depth-one title wherever
+  check_Q requires the file `config/project.json` `changelog.path` names
+  (`docs/internals/CHANGELOG.md`) and exactly one depth-one title wherever
   `config/project.json` declares a `changelog` block or the file exists;
   a tree with neither owes no changelog rule, as check_Z is silent in a
   tree with neither a `work_naming` block nor a plan doc.
+  It refuses a `CHANGELOG.md` at the repository root, whatever `changelog.path`
+  says, and a list item that opens the text above the first release heading:
+  an entry there is under no release. A list after the preamble's first
+  paragraph passes.
   Depth-two headings match `changelog.headings.unreleased` or the full
   `changelog.headings.release_pattern` from `config/project.json`.
   The shipped release texts are `[Unreleased]` and `[x.y.z] — YYYY-MM-DD`.
@@ -470,11 +475,17 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   generation tests run this check inside every generated project.
 - **T. Practice mechanisms resolve** — every `config/practices.json` entry
   carries `enforced_by`, a list in a closed grammar (`check:CHECK-<LETTER>`,
-  `script:<path>`, `test:<path>`, `make:<target>`, `doc:<path>[ §N]`,
+  `script:<path>`, `test:<path>`, `template-test:<path>`, `make:<target>`, `doc:<path>[ §N]`,
   `ruff:<CODE>`, `mypy:<flag>`), and every reference resolves: the check id
   is registered in `scripts/checks_data.py` `CHECKS`, the script/test/doc exists
   (and has that numbered section), the make target is a rule.
   A bare check letter is refused with the id spelling to write.
+  `template-test:` names a test that proves keel's own script and stays in the
+  template. There the file must exist, and
+  `tests/integration/test_copier_shipping.py` holds it to a path copier always
+  leaves out. A project resolves it on the one `_commit` its
+  `.copier-answers.yml` records, and is refused without one; nothing is fetched.
+  The form is for the template's claims: name your own test with `test:`.
   Mechanism values are stripped of surrounding whitespace before section
   validation and resolution.
   A section fully matches `[0-9]{1,4}` before integer conversion; any other
@@ -607,6 +618,8 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   first target the sweep checks that `scripts/child_env.py` hands make that
   `HOME` and each kept value, and raises if it does not. `run` and `smoke` are in that sweep, and only the targets
   `make_targets.effect_proof_skip` names, each with its reason, are not. See [`docs/adr/keel/K-0011-make-target-effect-labels.md`](../adr/keel/K-0011-make-target-effect-labels.md) and, for the exemption and the converse, [`docs/adr/keel/K-0015-write-shape-exemptions-and-guarded-recipe-converse.md`](../adr/keel/K-0015-write-shape-exemptions-and-guarded-recipe-converse.md).
+  A generated project runs only the targets that differ from what keel shipped;
+  see [Which targets a project proves again](#which-targets-a-project-proves-again).
 - **X. Child processes get an allowlisted environment** — every `subprocess`
   (`run`, `Popen`, `call`, `subprocess.check_call`, `subprocess.check_output`) or `asyncio`
   (`create_subprocess_exec`, `create_subprocess_shell`) spawn passes `env=`
@@ -954,7 +967,7 @@ The CLI installs no hook.
 The shipped-doc rule has a pytest half too:
 `tests/integration/test_doc_drift.py` refuses, in a shipped document's prose,
 a concrete campaign or slice id, a `doc_drift.forbidden_phrases` pattern, a
-loopback port no non-Markdown file declares, while its excluded-path rule scans every shipped text source for paths under unconditional `docs/` exclusions only, including history, tables and fences (other exclusions, including Copier defaults, generated views and template-only tools, and conditional entries are outside this rule), and exempts only a test module with the module-level copier-absent `pytest.mark.skipif` guard using `_TEMPLATE_ONLY` (CONVENTIONS §15, `doc_drift`). It also refuses a cited
+loopback port no non-Markdown file declares, while the excluded-path rule (in the template, `tests/integration/test_doc_drift_proof.py`) scans every shipped text source for paths under unconditional `docs/` exclusions only, including history, tables and fences (other exclusions, including Copier defaults, generated views and template-only tools, and conditional entries are outside this rule), and exempts only a test module with the module-level copier-absent `pytest.mark.skipif` guard using `_TEMPLATE_ONLY` (CONVENTIONS §15, `doc_drift`). It also refuses a cited
 check that does not run: a `check_<LETTER>` or a prose "check H", "checks A–Z"
 whose letter `scripts/check_structure.py` `CHECKS` does not hold, and any other
 `check_<name>` that is neither a Python file stem nor a function or class the
@@ -1123,7 +1136,7 @@ not see a marker reached through a name other than `pytest.mark` or an
 imported `mark`, or one built at run time; the gate test's comparison with
 pytest's collection does.
 
-**Run.** `make trace` · `pytest tests/integration/test_requirement_traceability.py`
+**Run.** `make trace` · `pytest tests/integration/test_requirement_trace_gate.py`
 
 ---
 
@@ -1204,7 +1217,7 @@ sees a blank literal, not a vague one, and `report` refuses a blank value at
 run time. It does not see an exit reached through `getattr`, `os.abort`,
 `os.kill` or an uncaught exception, argparse's own `--help` (exit 0) and
 usage (exit 2) exits, a `python -c` line in a makefile, or a shell
-`set -e`, `trap`, `exec`, `kill` or `sh -c` string, a pathname or brace
+`set -e`, what a `trap` runs, `exec`, `kill` or `sh -c` string, a pathname or brace
 expansion in a command name, or a shell script that falls off its end after
 some other ending. It does not see a held name spelled in pieces (`r""c`,
 `r\c`, `$'r\x63'`), a binding that runs after the ending though the text puts
@@ -1896,7 +1909,7 @@ authenticate`) stays readable.
     `Basic` is shown, as the registry's realm is.
   - A value written as a URL's named host after a secret word
     (`password https://<value>.example`) is shown, and a single-label
-    registry host after one (`token for http://localhost:4873/`) is hidden.
+    registry host after one (`token for http://registry.example/`) is hidden.
   - A value that opens with a capital after a real sentence end is read as
     the next sentence and is shown.
   - A value joined by `-`, `.`, `_` or nothing to a key word (`auth`,
@@ -1971,7 +1984,7 @@ catalogue table above, and `make check-all` does not run it, because it reads
 the network. `tests/unit/scripts/test_audit_dependencies.py` judges saved
 reports through `--report NAME=FILE` and never runs npm.
 
-**Run.** `make fe-audit` · `python3 scripts/audit_dependencies.py src/frontend/astro --report astro=audit.json` · `pytest tests/unit/scripts/test_audit_dependencies.py`
+**Run.** `make fe-audit` · `python3 scripts/audit_dependencies.py src/frontend/astro --report astro=audit.json` · in the template, `pytest tests/unit/scripts/test_audit_dependencies.py`
 
 ---
 
@@ -2261,6 +2274,53 @@ record.
 
 `docs/adr/keel/K-0017-gate-evidence-record.md` records why the record is built
 this way.
+
+## Which targets a project proves again
+
+keel runs every `[local]` target on every version, in its own tree and in a minimal
+generated project (`tests/integration/test_copier_minimal_project.py`). In a
+generated project, `tests/integration/test_make_target_effects.py` runs only the
+targets that differ from what keel shipped, and prints why it ran each one (pytest
+`-s`). `config/shipped-targets.json` is the record it compares with:
+`scripts/jobs/record_shipped_targets.py` writes it when copier generates or updates
+the project. A project commits it and never edits it.
+
+A target runs when one of these holds:
+
+- The project added it.
+- Its rule changed: the help line, a prerequisite, a variable set for that target, or
+  a recipe line.
+- A line keel shipped outside every rule changed or is gone. Every target then runs.
+- The project added a line outside every rule. Every target then runs, unless the line
+  is a comment, `.PHONY`, an `include`, or a variable that make expands only on use and
+  that no shipped line and no environment variable names. An included makefile is
+  judged like the Makefile.
+- The project added a `GNUmakefile` or a `makefile`, which make reads in place of
+  `Makefile`. Every target then runs.
+- A program it reaches is not as keel shipped it, or keel shipped no such program. A
+  program is reached when the recipe names it, or when a program already reached
+  imports it or names its path or dotted module as a whole string.
+- It runs another target that must run.
+- It reaches `scripts/check_structure.py`, and `structure.project_checks` names checks
+  of the project's own.
+- A config file decides what it writes or runs: `demo`, `eval`, `fmt-check`, `lint-py`,
+  `run`, `site-data`, `site-static`, `trace` and `typecheck-py` always run.
+- The record is absent, or this version cannot read it. Every target then runs, so
+  removing the file is how to prove every target once.
+
+What it does not see:
+
+- a program reached only through a path built at run time, or named in a config file;
+- a shipped program that was removed while everything that names it stayed the same;
+- a data file, a setting, or a new version of an installed tool that changes what a
+  target writes;
+- what the project's own tests write under `make unit`, `make e2e` and `make smoke`.
+  `make test` runs those tests too, and `tests/isolation_guard.py` fails one that
+  writes outside its scratch directory, except from a process it starts.
+
+`scripts/run_make_target.py` still fails any gate run that changed the tree, so a
+missed target is caught when an agent or a loop first runs it. The decision is
+[`docs/adr/keel/K-0034-a-project-proves-only-the-targets-it-changed.md`](../adr/keel/K-0034-a-project-proves-only-the-targets-it-changed.md).
 
 ## Adding a new deterministic check
 

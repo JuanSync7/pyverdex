@@ -10,7 +10,7 @@ tags: [practices, style, readability, robustness, guide]
 summary: The canonical statement of how a shell script is written in this project — the opening comment block the corpus reads, the re-exec line that puts the script under the child environment allowlist, the exit helper every ending goes through, a configured value read through scripts/config_get.py, the lint, format and test tools behind make targets, and what each of those gates cannot see. The provable floor is gated (check_O, check_V, check_X, test_exit_gate, test_config_reads_gate, scripts/shell_gate.py); this guide is the judgment above it.
 id: docs-guides-shell-style
 created: 2026-11-02
-updated: 2026-12-25
+updated: 2026-12-27
 visibility: internal
 canonical: true
 ---
@@ -118,12 +118,37 @@ A script sources the generated helper `scripts/exit_codes.sh` (by a path ending
 in `/exit_codes.sh`) before its first ending, and ends in one of three ways:
 
 - `exit "$EXIT_<NAME>"`, with a member of `scripts/exit_codes.py` `ExitCode`;
-- `exit_fail "$EXIT_<NAME>" WHAT ON NEXT` for a failure, which prints
-  `WHAT: ON; NEXT` to stderr first; the code is never `OK` and no part is
+- `exit_fail "$EXIT_<NAME>" WHAT ON NEXT` for a failure, which puts
+  `WHAT: ON; NEXT` on the last line; the code is never `OK` and no part is
   blank;
 - `exit_passthrough "$?"` for a wrapped tool's status, or of a name that a
   bare `name=$?` bound earlier in the main shell and that is otherwise only
   read as `$name`.
+
+The last stderr line of every run names how it ended, success included, in the
+shape Python's `finish` prints:
+
+```text
+<prog>: exit <code> <NAME>: <meaning>
+pad_report.sh: exit 0 OK: it ran and found nothing wrong, or it skipped and said why
+pad_report.sh: exit 1 FAILED: pad_report: pads are unassigned: pads.csv; assign each pad printed above in the spec, then run it again
+```
+
+Sourcing the helper sets an `EXIT` trap that prints it, so a script that `set -e`
+stops says it too. The line is on stderr, never stdout: `$(...)` and a caller
+that parses stdout read what they read before. A wrapped tool's status is named
+`PASSED_THROUGH`, and a number that is no member `UNLISTED`. A script that needs
+its own `EXIT` trap starts the action with the line; the gate fails any other
+`EXIT` trap in the main shell:
+
+```text
+trap 'exit_line "$?"; rm -f "$tmp"' EXIT
+```
+
+Each process prints its own line. A make recipe that runs a script that runs two
+more ends with three lines, the innermost first, and `exit_fail` inside `$(...)`
+prints one before the script's own. Read the last. Without its helper sourced,
+or when a signal kills it, a script prints none.
 
 `make lint-sh` runs ShellCheck with `-x --source-path=SCRIPTDIR`, configured
 in the linter adapter's arguments in `scripts/shell_gate.py`. It follows
@@ -149,8 +174,8 @@ ends with a carriage return: save the file with LF line endings. `make
 check-exit-codes` keeps the helper in step with the enum, so never edit
 `scripts/exit_codes.sh` by hand; `make exit-codes-sh` regenerates it.
 
-**What the gate cannot see.** A `set -e`, `trap`, `exec`, `kill` or
-`sh -c` string; a script that falls off its end after some other ending; a
+**What the gate cannot see.** A `set -e`, `exec`, `kill`, a `trap`
+action or a `sh -c` string; a script that falls off its end after some other ending; a
 held status name spelled in pieces. Whether `WHAT ON NEXT` helps its reader is
 judgment: say what failed, on which input, and what to do next, as a Python
 `report` does. `docs/guides/deterministic-checks.md` lists the gate's whole

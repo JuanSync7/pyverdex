@@ -3,7 +3,10 @@
 title: cdmon adapter
 kind: script
 layer: n/a
-summary: Thin wrapper that invokes cdmon with the allowlisted environment. An absent config opts out with exit 0 and one stderr line explaining how to enable the unrun drift check. An unreadable or dangling config refuses with USAGE; an opted-in project without cdmon refuses with BACKEND_ABSENT. A failing tool reports failure and keeps its status. No tool logic lives here.
+summary: Runs cdmon, the tool that checks whether documents still match the code they describe, when the project has a cdmon config. Without one it exits 0 and says how to switch the check on.
+
+A config it cannot read is USAGE, a configured project without cdmon is
+BACKEND_ABSENT, and the tool's own failure keeps its status.
 """
 
 # NB: no `from __future__ import annotations` here on purpose, and annotations

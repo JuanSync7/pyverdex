@@ -2,7 +2,11 @@
 title: Unit — the practice refactor's model step runs on an injected backend
 kind: tests
 layer: n/a
-summary: practice_refactor.propose(practice, practice_def, node, backend=b) sends b the agent's real per-chunk prompt (its prompt.md preamble, the practice's registry row and the chunk) and returns the reply parsed into a bounded edit spec carrying the practice, or None for a decline, an unparseable reply or a reply that names its own gate; a chunk with no path, or at a level outside config/project.json corpus.served_visibilities (one that states no level included), is declined without calling b. The plan's propose step calls the same function, so the eval harness judges the code refactor() runs.
+summary: Tests the one step of the practice-refactor agent that asks the model for an edit, with an injected model. The step sends the agent's real prompt and returns one bounded edit, or None when the reply cannot be used or names its own gate.
+
+A chunk with no path, or outside `corpus.served_visibilities`, is declined without a
+model call. The plan calls the same function, so the eval harness judges the code
+refactor() runs.
 """
 
 import json
