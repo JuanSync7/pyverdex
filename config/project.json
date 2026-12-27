@@ -820,6 +820,7 @@
       "scripts/launch.py": {"reason": "tests whether any variable a farm adapter's configured inside_env names is set, so the names come from config/project.json and no variable name is spelled in the code", "sites": 1},
       "scripts/run_make_target.py": {"reason": "forwards each variable config/project.json make_targets.gate_vars names from the environment to make's command line, so the names come from config and no variable name is spelled in the code", "sites": 3},
       "tests/hermetic_git.py": {"reason": "builds a git child's environment from the whole parent environment minus the repository context, so it spells no variable name", "sites": 1},
+      "src/pyverdex/procenv.py": {"reason": "hands a child each variable the operator declared for this run and the parent holds, so the names come from the run's settings and no variable name is spelled in the code", "sites": 2},
       "tests/isolation_guard.py": {"reason": "resolves the scratch root from a mapping it defaults to os.environ, saves and restores the temporary-directory variables it lists, and points children at a scratch root by diffing the whole environment, so it spells no variable name at the read", "sites": 8}
     }
   },

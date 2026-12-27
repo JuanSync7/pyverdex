@@ -10,9 +10,7 @@
       "src/pyverdex/childenv/scripts/child_env.py: reads the environment unjudged (dynamic-key) — read the variable through scripts/config_loader.py env, naming it, or excuse the sites in config/project.json config_reads.generic with reason and sites",
       "src/pyverdex/childenv/scripts/child_env.py: reads the environment unjudged (whole-environment) — read the variable through scripts/config_loader.py env, naming it, or excuse the sites in config/project.json config_reads.generic with reason and sites",
       "src/pyverdex/childenv/scripts/config_loader.py: reads the environment unjudged (handoff) — read the variable through scripts/config_loader.py env, naming it, or excuse the sites in config/project.json config_reads.generic with reason and sites",
-      "src/pyverdex/childenv/scripts/config_loader.py: reads the environment unjudged (handoff) — read the variable through scripts/config_loader.py env, naming it, or excuse the sites in config/project.json config_reads.generic with reason and sites",
-      "src/pyverdex/procenv.py: reads the environment unjudged (dynamic-key) — read the variable through scripts/config_loader.py env, naming it, or excuse the sites in config/project.json config_reads.generic with reason and sites",
-      "src/pyverdex/procenv.py: reads the environment unjudged (dynamic-key) — read the variable through scripts/config_loader.py env, naming it, or excuse the sites in config/project.json config_reads.generic with reason and sites"
+      "src/pyverdex/childenv/scripts/config_loader.py: reads the environment unjudged (handoff) — read the variable through scripts/config_loader.py env, naming it, or excuse the sites in config/project.json config_reads.generic with reason and sites"
     ],
     "defence-record": [],
     "document-kind-home": [],
@@ -59,5 +57,5 @@
     ],
     "spawn-flow": []
   },
-  "commit": "v0.3.0-1772-ga43a847e"
+  "commit": "v0.3.0-1859-gb12af80c"
 }
