@@ -296,6 +296,7 @@
     "marker": "# keel-adapter: {adapter}",
     "steps": [
       {"run": "index=$(python scripts/install_sources.py python_index) && pip install -e \".[dev,template]\" ${index:+--index-url \"$index\"}"},
+      {"run": "git clone --quiet https://github.com/JuanSync7/juansync-synapse.git .vendor-src/juansync-synapse && git -C .vendor-src/juansync-synapse checkout --quiet 533c486407159fe8265d344846bd86698b6f8c16 && python scripts/sync_vendor.py .vendor-src"},
       {"run": "make secrets-install"},
       {"run": "make secret-scan"},
       {"run": "make fe-install"},

@@ -56,6 +56,11 @@ jobs:
       # history scan judges every commit the full checkout above carries. Both
       # run before the suite, so a committed credential fails the job even when
       # the push skipped the staged hook with --no-verify.
+      # The measurement tools and skill documents are copies of a separate public
+      # repository and are never committed here (scripts/sync_vendor.py); the
+      # engine's tests run them. The commit is pinned, so the tools the gate runs
+      # change only when this line and config/project.json ci_pipeline.steps do.
+      - run: git clone --quiet https://github.com/JuanSync7/juansync-synapse.git .vendor-src/juansync-synapse && git -C .vendor-src/juansync-synapse checkout --quiet 533c486407159fe8265d344846bd86698b6f8c16 && python scripts/sync_vendor.py .vendor-src
       - run: make secrets-install
       - run: make secret-scan
       # Install FE deps so the frontend lint/typecheck gates and suites run; no-op
