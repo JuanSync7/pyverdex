@@ -79,8 +79,6 @@ src/frontend/react-vite/dist
 # Repopulate from your own checkout: ./scripts/sync-vendor.sh <juansync-root>
 src/pyverdex/tools/vendored/
 src/pyverdex/knowledge/
-# the clone CI copies them from (config/project.json ci_pipeline.steps)
-.vendor-src
 
 # Local Playwright MCP artifacts (screenshots/snapshots)
 .playwright-mcp/
