@@ -1,4 +1,9 @@
-"""Checkout boundary: reads os.environ + json (a runtime-exposed function)."""
+"""
+title: Checkout boundary
+summary: Parses a checkout request, prices it and reserves stock, and reads the environment and JSON as a runtime boundary.
+
+Checkout boundary: reads os.environ + json (a runtime-exposed function).
+"""
 
 import json
 import os
@@ -17,4 +22,4 @@ def handle_checkout(payload: str) -> str:
             reserve(item["sku"], item["qty"])
     except OutOfStock as exc:
         return json.dumps({"ok": False, "error": str(exc)})
-    return json.dumps({"ok": True, "total": final_price(total, vip)})
+    return json.dumps({"ok": True, "total": final_price(total, vip=vip)})

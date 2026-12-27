@@ -1,4 +1,8 @@
-"""LLM client factory for the judgment nodes.
+"""
+title: LLM client factory
+summary: Builds and caches the chat client and offers plain and structured completion helpers for the judgment nodes.
+
+LLM client factory for the judgment nodes.
 
 The deterministic nodes (lint/audit/measurement) never touch this. Only the
 authoring/judgment nodes — fix, generate, evaluate-rationale, integrate —
@@ -9,12 +13,17 @@ docs (see :mod:`pyverdex.knowledge`).
 from __future__ import annotations
 
 import os
-from functools import lru_cache
-from typing import Optional, TypeVar
+from functools import (
+    lru_cache,  # noqa: TID251 -- product code cannot import the tests/ helper the rule names; the one cache here has maxsize=4
+)
+from typing import TYPE_CHECKING, Optional, TypeVar
 
 from pydantic import BaseModel
 
 from .config import Config, ModelConfig
+
+if TYPE_CHECKING:
+    from langchain_anthropic import ChatAnthropic
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -25,7 +34,9 @@ def llm_available() -> bool:
 
 
 @lru_cache(maxsize=4)
-def _build(provider: str, model: str, temperature: float, max_tokens: int):
+def _build(
+    provider: str, model: str, temperature: float, max_tokens: int
+) -> ChatAnthropic:
     if provider != "anthropic":
         raise ValueError(f"unsupported LLM provider: {provider!r}")
     from langchain_anthropic import ChatAnthropic
@@ -37,7 +48,8 @@ def _build(provider: str, model: str, temperature: float, max_tokens: int):
     )
 
 
-def get_chat(mc: ModelConfig):
+def get_chat(mc: ModelConfig) -> ChatAnthropic:
+    """Return the cached chat client for a ModelConfig; raise ValueError for an unsupported provider."""
     return _build(mc.provider, mc.model, mc.temperature, mc.max_tokens)
 
 

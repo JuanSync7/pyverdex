@@ -1,4 +1,9 @@
-"""Tiny in-memory inventory with error branches (partially tested)."""
+"""
+title: In-memory inventory
+summary: Holds stock counts and reserves quantities, with error branches for bad input and missing stock.
+
+Tiny in-memory inventory with error branches (partially tested).
+"""
 
 
 class OutOfStock(Exception):

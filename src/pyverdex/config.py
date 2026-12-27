@@ -1,4 +1,8 @@
-"""Configuration model for the pyverdex engine.
+"""
+title: Engine configuration model
+summary: Pydantic models for thresholds, per-stage enablement and gate mode, loop bounds, model choice and paths, loaded from YAML or the environment.
+
+Configuration model for the pyverdex engine.
 
 A single YAML (or env-overridable) config drives every threshold, which
 stages run, whether each gate is a blocking human approval or automatic, and
@@ -27,6 +31,8 @@ class GateMode(str, Enum):
 
 
 class StageName(str, Enum):
+    """Names of the engine stages: lint, fix, audit, generate, evaluate, integrate and report."""
+
     lint = "lint"
     fix = "fix"
     audit = "audit"
@@ -107,6 +113,8 @@ class Thresholds(BaseModel):
 
 
 class StageConfig(BaseModel):
+    """Per-stage settings: whether the stage runs and whether its gate is gated or automatic."""
+
     enabled: bool = True
     gate: GateMode = GateMode.gated
 
@@ -116,7 +124,9 @@ class ModelConfig(BaseModel):
 
     provider: str = "anthropic"  # "anthropic" | "claude-code" | "fake"
     model: str = "claude-sonnet-4-6"  # Anthropic API model id
-    claude_code_model: Optional[str] = None  # claude CLI alias (e.g. "sonnet"); None => CLI default
+    claude_code_model: Optional[str] = (
+        None  # claude CLI alias (e.g. "sonnet"); None => CLI default
+    )
     temperature: float = 0.0
     max_tokens: int = 8000
 
@@ -201,6 +211,8 @@ class AuditConfig(BaseModel):
 
 
 class LoopConfig(BaseModel):
+    """Bounds for the audit and generate loop: the maximum cycles and the gaps handled per cycle, each at least one."""
+
     max_cycles: int = 3  # audit→generate→audit loop bound
     max_gaps_per_cycle: int = 10
 
@@ -213,6 +225,8 @@ class LoopConfig(BaseModel):
 
 
 class PathsConfig(BaseModel):
+    """Locations of the source root, test root, state directory, report directory and checkpoint database, relative to the project root."""
+
     source_root: str = "src"
     test_root: str = "tests"
     state_dir: str = "project/coverage/state"
@@ -241,11 +255,19 @@ LEVEL_STAGES: dict[TestLevel, set[StageName]] = {
     TestLevel.smoke: {StageName.audit, StageName.report},
     TestLevel.unit: {StageName.audit, StageName.generate, StageName.report},
     TestLevel.integration: {
-        StageName.audit, StageName.evaluate, StageName.integrate, StageName.report},
+        StageName.audit,
+        StageName.evaluate,
+        StageName.integrate,
+        StageName.report,
+    },
     # e2e is reserved: no dedicated harness yet, so it aliases the integration
     # pipeline for now (documented in ADR 0002 rather than silently faked).
     TestLevel.e2e: {
-        StageName.audit, StageName.evaluate, StageName.integrate, StageName.report},
+        StageName.audit,
+        StageName.evaluate,
+        StageName.integrate,
+        StageName.report,
+    },
 }
 
 
@@ -264,7 +286,9 @@ def parse_levels(spec: str) -> list[TestLevel]:
             lvl = TestLevel(token)
         except ValueError:
             valid = ", ".join(t.value for t in TestLevel)
-            raise ValueError(f"unknown test level '{token}'; choose from: {valid}") from None
+            raise ValueError(
+                f"unknown test level '{token}'; choose from: {valid}"
+            ) from None
         if lvl not in out:
             out.append(lvl)
     if not out:
@@ -299,11 +323,25 @@ class Config(BaseSettings):
     # (the seam for unittest/other runners — see ADR 0003). Kept in sync with
     # adapters._RUNNERS; validated at load so a typo fails fast, not mid-run.
     runner: str = "pytest"
+    # Variables added to the allowlisted environment of every process the
+    # engine starts (see procenv.py). Empty by default; the report names them.
+    child_env_passthrough: list[str] = Field(default_factory=list)
+
+    @field_validator("child_env_passthrough")
+    @classmethod
+    def _variable_names(cls, v: list[str]) -> list[str]:
+        # a variable name: ASCII letters, digits and underscores, no digit first
+        bad = [n for n in v if not (n.isascii() and n.isidentifier())]
+        if bad:
+            raise ValueError(
+                f"child_env_passthrough holds {bad}, not environment variable names"
+            )
+        return v
 
     @field_validator("runner")
     @classmethod
     def _known_runner(cls, v: str) -> str:
-        if v not in {"pytest"}:
+        if v != "pytest":
             raise ValueError("runner must be 'pytest' (the only runner today)")
         return v
 
@@ -352,8 +390,10 @@ class Config(BaseSettings):
         wanted: set[StageName] = set()
         for lvl in levels:
             wanted |= LEVEL_STAGES.get(lvl, set())
-        self.stages = {n: self.stage(n).model_copy(update={"enabled": n in wanted})
-                       for n in StageName}
+        self.stages = {
+            n: self.stage(n).model_copy(update={"enabled": n in wanted})
+            for n in StageName
+        }
 
     def ensure_dirs(self) -> None:
         self.abs_state_dir.mkdir(parents=True, exist_ok=True)
@@ -363,7 +403,9 @@ class Config(BaseSettings):
 
     @classmethod
     def from_yaml(cls, path: str | Path) -> "Config":
-        data: dict[str, Any] = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+        data: dict[str, Any] = (
+            yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+        )
         return cls(**data)
 
     @classmethod

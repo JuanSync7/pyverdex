@@ -1,4 +1,8 @@
-"""Phase H1 — per-test dynamic contexts: collection, attribution, verdicts.
+"""
+title: Dynamic context tests
+summary: Checks context collection, test attribution to boundaries and the covered, executed-only and uncovered verdicts.
+
+Phase H1 — per-test dynamic contexts: collection, attribution, verdicts.
 
 Three layers are locked here:
 
@@ -22,11 +26,13 @@ from pathlib import Path
 from pyverdex.config import Config
 from pyverdex.models import DimensionStatus
 from pyverdex.report.builder import build_unified_report
-from pyverdex.skills import _contexts
+from pyverdex.skills import contexts as _contexts
 from pyverdex.skills.audit import build_audit_graph
 from pyverdex.tools import adapters
 from pyverdex.tools.adapters import _contexts_rcfile, _target_run_options
-
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 # --- fixture: the spike project (known line numbers matter below) -----------
 
@@ -63,14 +69,15 @@ def test_double(n):
     assert double(n) == n * 2
 """
 
-HAPPY_RETURN_LINE = 4   # only test_ok reaches it
+HAPPY_RETURN_LINE = 4  # only test_ok reaches it
 HANDLER_RETURN_LINE = 6  # only test_failure_path forces it
 DOUBLE_BODY_LINE = 10
 
 
 def _ctx_project(tmp_path: Path) -> Path:
     (tmp_path / "pytest.ini").write_text(
-        "[pytest]\npythonpath = src\n", encoding="utf-8")
+        "[pytest]\npythonpath = src\n", encoding="utf-8"
+    )
     pkg = tmp_path / "src" / "svc"
     pkg.mkdir(parents=True)
     (pkg / "__init__.py").write_text("", encoding="utf-8")
@@ -81,13 +88,15 @@ def _ctx_project(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def _collect(root: Path, dynamic_contexts: bool) -> None:
+def _collect(root: Path, *, dynamic_contexts: bool) -> None:
     res = adapters.collect_coverage(
-        root, root / "src", root / "tests", dynamic_contexts=dynamic_contexts)
+        root, root / "src", root / "tests", dynamic_contexts=dynamic_contexts
+    )
     assert res.returncode in (0, 1), res.stderr[-500:]
 
 
 # --- rcfile merge -----------------------------------------------------------
+
 
 def test_target_run_options_precedence_and_toml_conversion(tmp_path):
     # no config at all -> no inherited options
@@ -95,9 +104,7 @@ def test_target_run_options_precedence_and_toml_conversion(tmp_path):
 
     # pyproject-only target: toml types normalise to ini strings
     (tmp_path / "pyproject.toml").write_text(
-        "[tool.coverage.run]\n"
-        'omit = ["*/skip.py", "*/gen/*"]\n'
-        "relative_files = true\n",
+        '[tool.coverage.run]\nomit = ["*/skip.py", "*/gen/*"]\nrelative_files = true\n',
         encoding="utf-8",
     )
     opts = _target_run_options(tmp_path)
@@ -106,14 +113,16 @@ def test_target_run_options_precedence_and_toml_conversion(tmp_path):
 
     # .coveragerc outranks pyproject (coverage.py precedence, first file wins)
     (tmp_path / ".coveragerc").write_text(
-        "[run]\nomit = */rc_wins.py\n", encoding="utf-8")
+        "[run]\nomit = */rc_wins.py\n", encoding="utf-8"
+    )
     assert _target_run_options(tmp_path) == {"omit": "*/rc_wins.py"}
 
 
 def test_target_run_options_survives_percent_and_report_only_sections(tmp_path):
     # a literal % in a pattern must not trip configparser interpolation
     (tmp_path / ".coveragerc").write_text(
-        "[run]\nomit = */%templates/*.py\n", encoding="utf-8")
+        "[run]\nomit = */%templates/*.py\n", encoding="utf-8"
+    )
     assert _target_run_options(tmp_path) == {"omit": "*/%templates/*.py"}
     (tmp_path / ".coveragerc").unlink()
 
@@ -121,15 +130,18 @@ def test_target_run_options_survives_percent_and_report_only_sections(tmp_path):
     # (coverage.py uses the first file WITH coverage sections) -> empty [run],
     # pyproject is NOT consulted
     (tmp_path / "setup.cfg").write_text(
-        "[coverage:report]\nshow_missing = True\n", encoding="utf-8")
+        "[coverage:report]\nshow_missing = True\n", encoding="utf-8"
+    )
     (tmp_path / "pyproject.toml").write_text(
-        '[tool.coverage.run]\nomit = ["*/never.py"]\n', encoding="utf-8")
+        '[tool.coverage.run]\nomit = ["*/never.py"]\n', encoding="utf-8"
+    )
     assert _target_run_options(tmp_path) == {}
 
 
 def test_contexts_rcfile_merges_target_options_and_wins_on_dynamic_context(tmp_path):
     (tmp_path / ".coveragerc").write_text(
-        "[run]\nconcurrency = thread\ndynamic_context = none\n", encoding="utf-8")
+        "[run]\nconcurrency = thread\ndynamic_context = none\n", encoding="utf-8"
+    )
     rcfile = _contexts_rcfile(tmp_path)
     try:
         # absolute: the runner unlinks it in a finally, and a relative path
@@ -147,6 +159,7 @@ def test_contexts_rcfile_merges_target_options_and_wins_on_dynamic_context(tmp_p
 
 
 # --- end-to-end collection + reader (the Step 0 spike, as a regression) -----
+
 
 def test_collect_with_contexts_records_per_test_labels(tmp_path):
     root = _ctx_project(tmp_path)
@@ -178,7 +191,8 @@ def test_merge_preserves_target_omit_end_to_end(tmp_path):
     root = _ctx_project(tmp_path)
     (root / "src" / "svc" / "extra.py").write_text("SKIPPED = 1\n", encoding="utf-8")
     (root / "pyproject.toml").write_text(
-        '[tool.coverage.run]\nomit = ["*/extra.py"]\n', encoding="utf-8")
+        '[tool.coverage.run]\nomit = ["*/extra.py"]\n', encoding="utf-8"
+    )
     _collect(root, dynamic_contexts=True)
     ctx = _contexts.read_test_contexts(root, root / "src")
     assert ctx is not None and "svc.api" in ctx
@@ -198,6 +212,7 @@ def test_read_test_contexts_degrades_to_none(tmp_path):
 
 # --- span computation + pure join -------------------------------------------
 
+
 def test_function_spans_cover_methods_and_keep_duplicate_names_separate(tmp_path):
     src = tmp_path / "src"
     (src / "pkg").mkdir(parents=True)
@@ -216,18 +231,23 @@ def test_function_spans_cover_methods_and_keep_duplicate_names_separate(tmp_path
 
 
 def test_boundary_test_attribution_joins_spans_with_contexts():
-    boundaries = [{"module": "m", "function_name": "f"},
-                  {"module": "m", "function_name": "g"},
-                  {"module": "other", "function_name": "h"}]
-    contexts = {"m": {2: {"test_x.test_a"}, 3: {"test_x.test_b"}, 20: {"test_x.test_c"}}}
+    boundaries = [
+        {"module": "m", "function_name": "f"},
+        {"module": "m", "function_name": "g"},
+        {"module": "other", "function_name": "h"},
+    ]
+    contexts = {
+        "m": {2: {"test_x.test_a"}, 3: {"test_x.test_b"}, 20: {"test_x.test_c"}}
+    }
     spans = {("m", "f"): [(1, 5)], ("m", "g"): [(10, 12)]}
     attrib = _contexts.boundary_test_attribution(boundaries, contexts, spans)
     assert attrib[("m", "f")] == ["test_x.test_a", "test_x.test_b"]
-    assert attrib[("m", "g")] == []      # its span saw no test lines
+    assert attrib[("m", "g")] == []  # its span saw no test lines
     assert attrib[("other", "h")] == []  # no span known -> never invented
 
 
 # --- audit-graph integration -------------------------------------------------
+
 
 def _audit_cfg(project: Path) -> Config:
     cfg = Config()
@@ -238,8 +258,13 @@ def _audit_cfg(project: Path) -> Config:
 
 
 def _audit_state(cfg: Config) -> dict:
-    return {"project_root": str(cfg.root), "source_root": str(cfg.abs_source_root),
-            "test_root": str(cfg.abs_test_root), "log": [], "errors": []}
+    return {
+        "project_root": str(cfg.root),
+        "source_root": str(cfg.abs_source_root),
+        "test_root": str(cfg.abs_test_root),
+        "log": [],
+        "errors": [],
+    }
 
 
 def test_audit_graph_populates_test_attribution(tmp_path):
@@ -267,36 +292,57 @@ def test_audit_toggle_off_skips_attribution(tmp_path):
 
 # --- builder verdicts ---------------------------------------------------------
 
+
 def _builder_state(**extra) -> dict:
     return {"project_root": ".", "source_root": "src", "test_root": "tests", **extra}
 
 
-BOUNDARIES = {"boundaries": [
-    {"module": "m", "function_name": "f1", "boundary_type": "http_handler"},
-    {"module": "m", "function_name": "f2", "boundary_type": "env_reader"},
-]}
+BOUNDARIES = {
+    "boundaries": [
+        {"module": "m", "function_name": "f1", "boundary_type": "http_handler"},
+        {"module": "m", "function_name": "f2", "boundary_type": "env_reader"},
+    ]
+}
 
 
 def test_builder_covered_vs_executed_only():
     state = _builder_state(
         boundary_report=BOUNDARIES,
-        test_attribution={"have_contexts": True, "tests_seen": 2, "boundaries": [
-            {"module": "m", "function_name": "f1",
-             "covering_tests": ["tests.test_a.test_asserts"]},
-            {"module": "m", "function_name": "f2",
-             "covering_tests": ["test_b.test_noassert"]},
-        ]},
-        assertion_report={"scores": [
-            {"test_file": "/p/tests/test_a.py", "test_function": "test_asserts",
-             "has_meaningful_assertion": True},
-            {"test_file": "/p/tests/test_b.py", "test_function": "test_noassert",
-             "has_meaningful_assertion": False},
-        ]},
+        test_attribution={
+            "have_contexts": True,
+            "tests_seen": 2,
+            "boundaries": [
+                {
+                    "module": "m",
+                    "function_name": "f1",
+                    "covering_tests": ["tests.test_a.test_asserts"],
+                },
+                {
+                    "module": "m",
+                    "function_name": "f2",
+                    "covering_tests": ["test_b.test_noassert"],
+                },
+            ],
+        },
+        assertion_report={
+            "scores": [
+                {
+                    "test_file": "/p/tests/test_a.py",
+                    "test_function": "test_asserts",
+                    "has_meaningful_assertion": True,
+                },
+                {
+                    "test_file": "/p/tests/test_b.py",
+                    "test_function": "test_noassert",
+                    "has_meaningful_assertion": False,
+                },
+            ]
+        },
         generated=[],
     )
     report = build_unified_report(state, Config())
     assert report.boundaries_total == 2
-    assert report.boundaries_covered == 1        # f1: asserting test ran it
+    assert report.boundaries_covered == 1  # f1: asserting test ran it
     assert report.boundaries_executed_only == 1  # f2: ran, nothing asserted
     assert report.boundary_coverage_pct == 50.0
     dim = next(d for d in report.dimensions if d.name.startswith("system"))
@@ -309,14 +355,26 @@ def test_builder_covered_vs_executed_only():
 def test_builder_all_asserted_passes():
     state = _builder_state(
         boundary_report={"boundaries": [BOUNDARIES["boundaries"][0]]},
-        test_attribution={"have_contexts": True, "tests_seen": 1, "boundaries": [
-            {"module": "m", "function_name": "f1",
-             "covering_tests": ["test_a.test_asserts"]},
-        ]},
-        assertion_report={"scores": [
-            {"test_file": "tests/test_a.py", "test_function": "test_asserts",
-             "has_meaningful_assertion": True},
-        ]},
+        test_attribution={
+            "have_contexts": True,
+            "tests_seen": 1,
+            "boundaries": [
+                {
+                    "module": "m",
+                    "function_name": "f1",
+                    "covering_tests": ["test_a.test_asserts"],
+                },
+            ],
+        },
+        assertion_report={
+            "scores": [
+                {
+                    "test_file": "tests/test_a.py",
+                    "test_function": "test_asserts",
+                    "has_meaningful_assertion": True,
+                },
+            ]
+        },
         generated=[],
     )
     report = build_unified_report(state, Config())
@@ -331,13 +389,22 @@ def test_builder_malformed_label_degrades_to_uncovered():
     reads executed_only (never a crash, never silent coverage)."""
     state = _builder_state(
         boundary_report={"boundaries": [BOUNDARIES["boundaries"][0]]},
-        test_attribution={"have_contexts": True, "tests_seen": 1, "boundaries": [
-            {"module": "m", "function_name": "f1", "covering_tests": ["oddlabel"]},
-        ]},
-        assertion_report={"scores": [
-            {"test_file": "tests/test_a.py", "test_function": "oddlabel",
-             "has_meaningful_assertion": True},
-        ]},
+        test_attribution={
+            "have_contexts": True,
+            "tests_seen": 1,
+            "boundaries": [
+                {"module": "m", "function_name": "f1", "covering_tests": ["oddlabel"]},
+            ],
+        },
+        assertion_report={
+            "scores": [
+                {
+                    "test_file": "tests/test_a.py",
+                    "test_function": "oddlabel",
+                    "has_meaningful_assertion": True,
+                },
+            ]
+        },
         generated=[],
     )
     report = build_unified_report(state, Config())
@@ -351,14 +418,26 @@ def test_builder_engine_pass_lifts_without_assertion_join():
     already enforced green-run + scans."""
     state = _builder_state(
         boundary_report={"boundaries": [BOUNDARIES["boundaries"][0]]},
-        test_attribution={"have_contexts": True, "tests_seen": 1, "boundaries": [
-            {"module": "m", "function_name": "f1",
-             "covering_tests": ["test_x.test_weak"]},
-        ]},
+        test_attribution={
+            "have_contexts": True,
+            "tests_seen": 1,
+            "boundaries": [
+                {
+                    "module": "m",
+                    "function_name": "f1",
+                    "covering_tests": ["test_x.test_weak"],
+                },
+            ],
+        },
         assertion_report={"scores": []},  # nothing asserts per the analyzer
-        generated=[{"module": "m", "boundary_fn": "f1",
-                    "test_path": "tests/pyverdex_integration/test_f1.py",
-                    "gate": "pass"}],
+        generated=[
+            {
+                "module": "m",
+                "boundary_fn": "f1",
+                "test_path": "tests/pyverdex_integration/test_f1.py",
+                "gate": "pass",
+            }
+        ],
     )
     report = build_unified_report(state, Config())
     assert report.boundaries_covered == 1
@@ -371,9 +450,14 @@ def test_builder_engine_only_fallback_preserves_phase_g():
     with executed_only pinned to zero (no fake attribution)."""
     state = _builder_state(
         boundary_report=BOUNDARIES,
-        generated=[{"module": "m", "boundary_fn": "f1",
-                    "test_path": "tests/pyverdex_integration/test_f1.py",
-                    "gate": "pass"}],
+        generated=[
+            {
+                "module": "m",
+                "boundary_fn": "f1",
+                "test_path": "tests/pyverdex_integration/test_f1.py",
+                "gate": "pass",
+            }
+        ],
     )
     report = build_unified_report(state, Config())
     assert report.boundaries_covered == 1

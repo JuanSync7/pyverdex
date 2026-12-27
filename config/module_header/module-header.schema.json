@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "module-header.schema.json",
+  "title": "Module header",
+  "description": "The keys a Python module's docstring header and a shell file's opening comment block carry, one `key: value` line each (CONVENTIONS section 1 and section 6). scripts/check_structure.py check_O and check_V read this file through config/project.json module_header.schema: the names under properties are the only keys their parser reads (a line whose key is not one of them is prose), properties.effect.enum is the only owner of the effect words and properties.rerun.enum of the rerun words. The file owns those three things and nothing else: check_O's requirement that title and summary be non-empty, the layer words, the visibility words and which rerun word needs a proof stay with the checks that judge them. A reader that does not import the config loader (scripts/corpus_level.py, which of the project imports only scripts/module_identity.py) does not read this file and keeps its own list of the keys it reads, held to a subset of these by a test. x-format-version names the version of this format as one family/n value (ADR-K-0028). A header carries no line for it: it is written to the version this file names, and the version moves only when the fields change.",
+  "x-format-version": "keel-module/1",
+  "type": "object",
+  "properties": {
+    "title": {
+      "description": "What the module is, in one line. The corpus's name for it.",
+      "type": "string"
+    },
+    "summary": {
+      "description": "What the module does and what it is not for. The corpus's description of it.",
+      "type": "string"
+    },
+    "layer": {
+      "description": "The layer the module sits in, or n/a. The words are the layer words of CONVENTIONS section 6, which this file does not own.",
+      "type": "string"
+    },
+    "public_api": {
+      "description": "The repo-relative path of the public entry point a reader should call, or none.",
+      "type": "string"
+    },
+    "owner": {
+      "description": "Who answers for the module.",
+      "type": "string"
+    },
+    "visibility": {
+      "description": "The visibility level the module states for itself. The words are CONVENTIONS section 1's, which this file does not own.",
+      "type": "string"
+    },
+    "effect": {
+      "description": "What running the module does to the world: read-only reads and writes nothing, writes changes files, model-call sends a prompt to a model. This enum is the only owner of the words for a module header: check_V reads it from here.",
+      "enum": ["read-only",
+        "writes",
+        "model-call"]
+    },
+    "rerun": {
+      "description": "What a second run of a module that writes does: fixed-point leaves the same result and must name its rerun_proof, append-only adds to what is there, unsafe makes no claim. This enum is the only owner of the words for a module header: check_V reads it from here.",
+      "enum": ["fixed-point",
+        "append-only",
+        "unsafe"]
+    },
+    "rerun_proof": {
+      "description": "The proof a fixed-point claim names, in the grammar check_T holds enforced_by to.",
+      "type": "string"
+    }
+  }
+}

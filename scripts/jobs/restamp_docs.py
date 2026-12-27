@@ -1,0 +1,621 @@
+#!/usr/bin/env python3
+"""
+title: restamp_docs — the writer that keeps `updated:` true
+kind: script
+layer: n/a
+summary: `make restamp-docs`: sets the `updated:` date of every Markdown document you changed, or that was committed with an old date, and changes no other byte. Run it when `make check-docs` reports a stale date. `--check` only lists.
+effect: writes
+rerun: fixed-point
+rerun_proof: template-test:tests/integration/test_idempotence_keel.py
+
+scripts/jobs/review_docs.py is the judge of the date rule; this writer shares its
+stamp reader and its clock. The date is today, or the author date of the document's
+last commit when that is later, because the judge reads that date from git. A
+`.jinja` twin is stamped with its document. With no git, every Markdown file is on
+the list.
+
+A document in an unresolved merge is left alone and named, and the exit code stays
+the same: a stamp written inside a conflict would settle half of it. A stamp that is
+not a date, or a file that cannot be read or written, is named and exits 1 while the
+rest are written. A bad date source or an output outside the project exits 2. An
+update's conflicted manifest exits 2 before anything is listed.
+
+Copier runs it on every render and as the last `after` migration. It imports nothing
+from check_structure, so a conflict in a file only the checks read never stops it.
+Two runs at the same time are not serialized and can overwrite each other's stamps.
+"""
+
+# 3.6-safe and stdlib-only on purpose: copier runs this under its own
+# interpreter in a project that may have no virtualenv yet, and the host
+# python3 here is 3.6.
+import argparse
+import datetime
+import os
+import stat
+import sys
+from typing import Dict, List, Tuple
+
+_JOBS = os.path.dirname(os.path.abspath(__file__))
+_SCRIPTS = os.path.dirname(_JOBS)
+for _dir in (_JOBS, _SCRIPTS):
+    if _dir not in sys.path:
+        sys.path.insert(0, _dir)
+# copier runs this inside a project it has just written; importing the two
+# siblings below would otherwise leave scripts/__pycache__/*.pyc in it, which
+# made two generations with the same answers differ (measured). Only when run
+# as a script: an importer's own bytecode policy is not this module's to change.
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True
+
+import conflict_guard  # noqa: E402
+
+# Before every import below: copier runs this in a project mid-update,
+# where a module it imports may hold conflict markers, and that import
+# would die on a SyntaxError traceback naming neither the file nor the
+# remedy. Only when run as a script: an importer's imports are its own.
+# The make target reruns the task; under an update (`--finish-with`, which
+# copier.yml passes the migration) the rerun is the step that finishes it.
+_RERUN = "make restamp-docs"
+
+
+def rerun(finish_with):
+    """The command a refusal names: the finish command under an update."""
+    return conflict_guard.finish_rerun(finish_with) if finish_with else _RERUN
+
+
+if __name__ == "__main__":
+    conflict_guard.exit_if_conflicted(
+        __file__,
+        os.path.dirname(_SCRIPTS),
+        "restamp_docs",
+        rerun(conflict_guard.finish_with_arg(sys.argv[1:])),
+        search_path=(_JOBS, _SCRIPTS),
+    )
+
+import atomic_write  # noqa: E402
+import changed_cache  # noqa: E402
+import child_env  # noqa: E402
+import config_loader  # noqa: E402
+import corpus_level  # noqa: E402
+import git_tree  # noqa: E402
+import review_docs  # noqa: E402
+from exit_codes import ExitCode, finish, report  # noqa: E402
+from git_tree import PathEscape, confined_path  # noqa: E402
+
+ROOT = os.path.dirname(_SCRIPTS)
+# The fixed project file this job reads itself (to name its hunk), declared
+# for conflict_guard; child_env declares it too, for the git it starts.
+PROJECT_READS = ("config/project.json",)
+# The directories no walk descends into live in corpus_level, beside the walk
+# both writers share; tests/unit/scripts/test_restamp_docs.py pins them equal
+# to check_structure's IGNORE_DIRS.
+WALK_SKIP_DIRS = corpus_level.WALK_SKIP_DIRS
+# A document's template twin is `<doc>` plus this suffix: check_N's own
+# `_TWIN_SUFFIX` (pinned equal by the same test), so the writer moves exactly
+# the twins the parity gate compares.
+TWIN_SUFFIX = ".jinja"
+
+
+class RestampError(Exception):
+    """A stamp or a date source this writer refuses to guess about. *remedy*,
+    when set, is the next step a caller reports in place of its own."""
+
+    def __init__(self, message, remedy=None):
+        Exception.__init__(self, message)
+        self.remedy = remedy
+
+
+def restamp_text(text, today, *, governed=True, template=False):
+    """*text* with its frontmatter `updated:` value set to *today* (a date), or
+    None when there is nothing to do: no governed stamp, or a stamp already on or
+    after *today*. Only the value's own characters change. Raises RestampError
+    when the stamp is not an ISO date, because the judge reports that and a
+    writer that overwrote it would hide what the author meant. With *governed*,
+    also refuse frontmatter spellings check_A rejects."""
+    fault = review_docs.updated_fault(text)
+    if fault:
+        raise RestampError(fault)
+    if governed and text.startswith("\ufeff"):
+        raise RestampError("leading byte-order mark; remove the mark")
+    fields = corpus_level.frontmatter_keys(text)
+    if governed and fields is not None:
+        quoted = corpus_level.quoted_top_level_keys(text)
+        if quoted:
+            raise RestampError(
+                "quoted top-level key %s; write it bare" % ", ".join(quoted)
+            )
+        duplicates = corpus_level.duplicate_frontmatter_keys(text, template=template)
+        if duplicates:
+            raise RestampError(
+                "duplicate top-level '%s' key; keep one" % duplicates[0][1]
+            )
+    span = review_docs.updated_span(text)
+    if span is None:
+        return None
+    start, end = span
+    value = text[start:end]
+    if not config_loader.is_iso_date(value):
+        raise RestampError("`updated: %s` is not an ISO date (YYYY-MM-DD)" % value)
+    stamp = today.isoformat()
+    if value >= stamp:
+        return None
+    return text[:start] + stamp + text[end:]
+
+
+def resolve_today(argv_today, environ):
+    """The writer's today: the judge's own resolver (scripts/jobs/review_docs.py
+    `resolve_today` — `--today`, else SOURCE_DATE_EPOCH in UTC, else the gate
+    run's date, else the local clock), so the two can never stand on different
+    days. A malformed or refused source is a RestampError, never a silent
+    fallback to the clock."""
+    try:
+        return review_docs.resolve_today(argv_today, environ)
+    except review_docs.DateSourceError as exc:
+        raise RestampError(str(exc), exc.remedy) from exc
+
+
+def target_date(today, last_commit):
+    """The date a stamp must reach: *today*, or the ISO author date of the file's last
+    commit when that is later. The judge's first rule reads the author date from
+    git, not from any clock, so a writer that stamped only its own today left a
+    committed-stale document stale whenever today was behind the commit (a
+    pinned SOURCE_DATE_EPOCH, or an author timezone ahead of UTC)."""
+    if last_commit is None:
+        return today
+    if not config_loader.is_iso_date(last_commit):
+        raise RestampError(
+            "git author date %r is not a calendar date written YYYY-MM-DD" % last_commit
+        )
+    return max(today, datetime.datetime.strptime(last_commit, "%Y-%m-%d").date())
+
+
+class GitUnreadable(RestampError):
+    """The repository is there and git could not read it: unknown, not absent.
+    A subclass, so a caller that only reports a refusal stays right, and one
+    that must tell it from a bad date can."""
+
+
+def _unreadable_git(exc):
+    return GitUnreadable(
+        "git could not be read: %s" % exc,
+        "repair the repository (or mark the directory safe), then run again",
+    )
+
+
+def _git(root, *args):
+    """git's stdout at *root*, or None when there is no git to ask (the judge's
+    read-only call, `review_docs.git_output`). A repository git cannot read is
+    a RestampError, never "no git": a worklist built from it would be empty
+    or would restamp every file."""
+    try:
+        return review_docs.git_output(root, *args)
+    except git_tree.GitFailedError as exc:
+        raise _unreadable_git(exc) from exc
+
+
+def _split(out):
+    return [p for p in (out or "").split("\0") if p]
+
+
+def _inside_work_tree(root):
+    out = _git(root, "rev-parse", "--is-inside-work-tree")
+    return out is not None and out.strip() == "true"
+
+
+# Why a document is left out of the run; the remedy is the job's own target.
+CONFLICTED = "conflicted; left for the merge, run `make restamp-docs` after resolving"
+TWIN_OF_CONFLICTED = "its twin is conflicted; left with it for the merge"
+
+
+def conflicted_paths(root):
+    """The root-relative paths git records as unmerged at *root* (`git ls-files
+    -u`, read-only), as a set; empty outside a work tree."""
+    paths = set()
+    for entry in _split(_git(root, "ls-files", "-u", "-z")):
+        path = entry.partition("\t")[2]
+        if path:
+            paths.add(path)
+    return paths
+
+
+def _holds_conflict(full):
+    """True when the file at *full* holds a conflict hunk. A file that cannot be
+    read or decoded is not judged here: the restamp names an unreadable one."""
+    if os.path.islink(full) or not os.path.isfile(full):
+        return False
+    try:
+        with open(full, "rb") as fh:
+            return conflict_guard.has_conflict(fh.read().decode("utf-8"))
+    except (OSError, ValueError):  # noqa: DROP001 -- a file that cannot be read is judged by the read that follows it
+        return False
+
+
+def _confined_targets(
+    root: str, rows: List[Tuple[str, datetime.date]]
+) -> Dict[str, str]:
+    """Checked destinations for a batch, retaining the leaf-symlink skip rule."""
+    targets = {}
+    for rel, _day in rows:
+        for target in (rel, rel + TWIN_SUFFIX):
+            full = os.path.join(root, target)
+            parent = confined_path(root, os.path.dirname(full))
+            targets[target] = (
+                os.path.join(parent, os.path.basename(full))
+                if os.path.islink(full)
+                else confined_path(root, full)
+            )
+    return targets
+
+
+def _drop_conflicted(root, rows, skipped):
+    """*rows* without each document that, or whose twin, is unmerged in the
+    index or holds a conflict hunk in the work tree: a stamp inside a merge is
+    the merge's to settle, and restamping one side of it turned a stamp-only
+    conflict into one with two identical sides (measured). Each one left out is
+    appended to *skipped* (a list, or None) as (path, reason)."""
+    unmerged = conflicted_paths(root)
+    _confined_targets(root, rows)
+    kept = []
+    for rel, target_day in rows:
+        pair = (rel, rel + TWIN_SUFFIX)
+        hit = [
+            p for p in pair if p in unmerged or _holds_conflict(os.path.join(root, p))
+        ]
+        if not hit:
+            kept.append((rel, target_day))
+            continue
+        if skipped is not None:
+            for p in pair:
+                if p in hit:
+                    skipped.append((p, CONFLICTED))
+                elif os.path.lexists(os.path.join(root, p)):
+                    skipped.append((p, TWIN_OF_CONFLICTED))
+    return kept
+
+
+def worklist(root, today, skipped=None):
+    """(root-relative path, target date) for each Markdown file that may need a
+    stamp, sorted by path. A document that is conflicted, or whose twin is, is
+    left out and, when *skipped* is a list, named in it as (path, reason).
+
+    With no git work tree it is every Markdown file outside WALK_SKIP_DIRS. In a
+    work tree it is what git would commit: the untracked files (not ignored),
+    the files changed against HEAD (or, before the first commit, every tracked
+    one), and the ones the judge already finds committed stale — that last set
+    is what makes the judge's remedy ("run `make restamp-docs`") true. The
+    target is never earlier than the author date of the file's last commit
+    (`target_date`). A manifest that cannot be used is a RestampError."""
+    try:
+        leave_out = changed_cache.left_out_trees(root).dirs
+    except config_loader.ConfigError as exc:
+        raise RestampError("the manifest cannot be used: %s" % exc) from exc
+    if not _inside_work_tree(root):
+        rows = [
+            (rel, today)
+            for rel in sorted(
+                set(corpus_level.walk_markdown(root, (".md",), leave_out))
+            )
+        ]
+        return _drop_conflicted(root, rows, skipped)
+    paths = set(
+        _split(_git(root, "ls-files", "-o", "--exclude-standard", "-z", "--", "*.md"))
+    )
+    try:
+        unborn = git_tree.head_commit(root) is None
+        if unborn:
+            paths.update(_split(_git(root, "ls-files", "-z", "--", "*.md")))
+        else:
+            # The judge's reader, root-relative below the repository top and
+            # read-only: `git diff HEAD` would rewrite .git/index (measured).
+            changed = review_docs.modified_paths(root)
+            if changed is None:
+                raise RestampError("git gave no list of changed files")
+            paths.update(p for p in changed if p.endswith(".md"))
+        records = review_docs.collect(root)
+    except git_tree.GitFailedError as exc:
+        raise _unreadable_git(exc) from exc
+    if records is None:
+        raise RestampError("git gave no list of governed documents")
+    floors = {relpath: last_commit for relpath, _u, last_commit, _m in records}
+    for finding in review_docs.stale_findings(records, today.isoformat()):
+        paths.add(finding["path"])
+    rows = [
+        (rel, target_date(today, floors.get(rel)))
+        for rel in sorted(paths)
+        if not corpus_level.is_import_stub(os.path.basename(rel))
+        and not corpus_level.is_left_out(root, rel, leave_out)
+    ]
+    return _drop_conflicted(root, rows, skipped)
+
+
+class UnreadableError(Exception):
+    """A governed file exists but cannot be read; the message says why."""
+
+
+def _read_stamp(full, root=None):
+    """(text, current stamp, check_A governance) of a file, or None when there is nothing
+    to judge: a symlink, a missing path, undecodable text, or no stamp. Raises
+    UnreadableError when the file exists and cannot be opened or read."""
+    if os.path.islink(full) or not os.path.isfile(full):
+        return None
+    try:
+        with open(full, "rb") as fh:
+            raw = fh.read()
+    except OSError as exc:
+        raise UnreadableError("cannot read (%s)" % (exc.strerror or exc)) from exc
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:  # noqa: DROP001 -- None when there is no text to stamp, as documented
+        return None
+    rel = os.path.relpath(full, root or os.path.dirname(full)).replace(os.sep, "/")
+    top = rel.split("/", 1)[0] if "/" in rel else ""
+    governed = corpus_level.is_governed(
+        top,
+        os.path.basename(full),
+        corpus_level.frontmatter_keys(text.lstrip("\ufeff")),
+    )
+    span = review_docs.updated_span(text)
+    if span is None:
+        # A refused block has no span; validate it before treating it as ungoverned.
+        restamp_text(
+            text,
+            datetime.date.min,
+            governed=governed,
+            template=full.endswith(TWIN_SUFFIX),
+        )
+        return None
+    return text, text[span[0] : span[1]], governed
+
+
+def pending(root, today, errors=None, skipped=None):
+    """What a run would rewrite, written nowhere: a sorted list of (root-relative
+    path, current stamp, target stamp), a document's template twin included.
+    A stamp that is not an ISO date, or a file that cannot be read, is not
+    listed; when *errors* is a list, (path, reason) is appended to it instead.
+    A conflicted document and its twin are not listed either; when *skipped*
+    is a list, (path, reason) is appended to it. Raises RestampError on a
+    malformed author date, as a run would."""
+    rows = []
+    work = worklist(root, today, skipped)
+    targets = _confined_targets(root, work)
+    for rel, target_day in work:
+        for target in (rel, rel + TWIN_SUFFIX):
+            try:
+                read = _read_stamp(targets[target], root)
+            except (UnreadableError, RestampError) as exc:
+                if errors is not None:
+                    errors.append((target, str(exc)))
+                continue
+            if read is None:
+                continue
+            text, current, governed = read
+            try:
+                new = restamp_text(
+                    text,
+                    target_day,
+                    governed=governed,
+                    template=target.endswith(TWIN_SUFFIX),
+                )
+            except RestampError as exc:
+                if errors is not None:
+                    errors.append((target, str(exc)))
+                continue
+            if new is not None:
+                rows.append((target, current, target_day.isoformat()))
+    return sorted(rows)
+
+
+def _restamp_file(full, today, check, root=None):
+    """Restamp one file in place (or only report it, under *check*). Returns
+    (rewritten, error): *rewritten* when it was, or would be, rewritten, and
+    *error* the reason a stamp could not be read or the file written, leaving the file alone. A symlink, a missing path and non-UTF-8 text
+    are skipped: a symlink's target carries the date, a deletion has none, and
+    the judge cannot read undecodable text either, so it is not governed."""
+    try:
+        read = _read_stamp(full, root)
+    except (UnreadableError, RestampError) as exc:
+        return False, str(exc)
+    if read is None:
+        return False, None
+    text = read[0]
+    try:
+        new = restamp_text(
+            text, today, governed=read[2], template=full.endswith(TWIN_SUFFIX)
+        )
+    except RestampError as exc:
+        return False, str(exc)
+    if new is None:
+        return False, None
+    if not check:
+        try:
+            atomic_write.write_atomic(
+                full, new.encode("utf-8"), mode=stat.S_IMODE(os.stat(full).st_mode)
+            )
+        except OSError as exc:  # noqa: DROP001 -- returned as the file's error, which main names and fails on
+            return False, "cannot be written: %s" % exc
+    return True, None
+
+
+def _no_allowlist(exc, root, command):
+    """Write the stderr line for a ChildEnvError and return its exit code: no child may start, so no git runs
+    and nothing is listed or written. A manifest an update left conflicted is
+    the likely cause; then the line is conflict_guard's refusal, naming the
+    manifest and its hunk's line, so an audit reads it as the guard's own."""
+    manifest = os.path.join("config", "project.json")
+    try:
+        with open(os.path.join(root, manifest), "rb") as fh:
+            line = conflict_guard.conflict_line(fh.read().decode("utf-8"))
+    except (OSError, ValueError):  # noqa: DROP001 -- the ChildEnvError itself says the manifest is unreadable
+        line = None  # the ChildEnvError itself already says it is unreadable
+    if line is not None:
+        found = [(manifest.replace(os.sep, "/"), line)]
+        what, on, next_step = conflict_guard.refusal_parts(
+            "restamp_docs", found, command
+        )
+    else:
+        what, on, next_step = (
+            "restamp_docs: cannot start git",
+            str(exc),
+            "resolve it, then run `%s`" % command,
+        )
+    return report(ExitCode.USAGE, what, on, next_step)
+
+
+def _unusable_manifest(exc):
+    """The loader refusal behind *exc* when the manifest exists and cannot be
+    used, else None: an absent manifest takes the path the job took before it
+    read the manifest at all."""
+    refusal = config_loader.refusal_cause(exc)
+    if isinstance(refusal, config_loader.ConfigAbsent):
+        return None
+    return refusal
+
+
+def _manifest_refused(refusal, finish_with=None):
+    """The line a run over an unusable manifest ends on, and its exit code; its
+    next step names the finish command under an update."""
+    return report(
+        ExitCode.USAGE if config_loader.is_conflict(refusal) else ExitCode.CONFIG,
+        "restamp_docs: the manifest cannot be used",
+        "; ".join(refusal.lines),
+        "repair config/project.json, resolving any hunk, then %s"
+        % conflict_guard.next_run(finish_with, "rerun"),
+    )
+
+
+def _refused(on, next_step=None, finish_with=None):
+    """The line a run that could not judge ends on, and its exit code. Under an
+    update *finish_with* makes the next step name the finish command: a
+    *next_step* a shared module wrote (its own "then rerun") gets it appended,
+    since that module cannot know it ran under an update."""
+    if next_step is None:
+        next_step = "correct it and %s" % conflict_guard.next_run(
+            finish_with, "run the job again"
+        )
+    elif finish_with:
+        next_step = "%s (under this update: %s)" % (
+            next_step,
+            "run `%s`" % conflict_guard.finish_rerun(finish_with),
+        )
+    return report(ExitCode.USAGE, "restamp_docs: refused", on, next_step)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(
+        description="Set a stale frontmatter `updated:` to today; change nothing else."
+    )
+    ap.add_argument(
+        "--root", default=ROOT, help="repository root (default: this checkout)"
+    )
+    ap.add_argument(
+        "--today",
+        default=None,
+        help="the date to stamp (default: SOURCE_DATE_EPOCH in UTC, else the gate "
+        "run's date, else today)",
+    )
+    ap.add_argument(
+        "--check",
+        action="store_true",
+        help="list what would be restamped, write nothing, exit 1 if anything would be",
+    )
+    ap.add_argument(
+        "--quiet", action="store_true", help="do not list the files written"
+    )
+    ap.add_argument(
+        conflict_guard.FINISH_FLAG,
+        dest="finish_with",
+        metavar="PYTHON",
+        default=None,
+        help="run as a copier update migration: a refusal names the command "
+        "that finishes the update under this interpreter",
+    )
+    args = ap.parse_args(argv)
+    try:
+        today = resolve_today(args.today, None)
+    except RestampError as exc:
+        refusal = _unusable_manifest(exc)
+        if refusal is not None:
+            return _manifest_refused(refusal, args.finish_with)
+        return _refused(str(exc), exc.remedy, args.finish_with)
+    root = os.path.abspath(args.root)
+    if not os.path.isdir(root):
+        return _refused(
+            "--root %s is not a directory" % config_loader.checkout_name(root),
+            "name the project's directory",
+            args.finish_with,
+        )
+    # A skip is named, never a failure: an ordinary content conflict in a
+    # governed document must not fail the `copier update` that left it.
+    skipped = []
+    if args.check:
+        errors = []
+        try:
+            rows = pending(root, today, errors, skipped)
+        except (RestampError, PathEscape) as exc:
+            refusal = _unusable_manifest(exc)
+            if refusal is not None:
+                return _manifest_refused(refusal, args.finish_with)
+            return _refused(str(exc), finish_with=args.finish_with)
+        except child_env.ChildEnvError as exc:
+            refusal = _unusable_manifest(exc)
+            if refusal is not None:
+                return _manifest_refused(refusal, args.finish_with)
+            return _no_allowlist(exc, root, rerun(args.finish_with))
+        for target, reason in skipped:
+            print("restamp_docs: %s: %s" % (target, reason), file=sys.stderr)
+        for target, reason in errors:
+            print("restamp_docs: %s: %s" % (target, reason), file=sys.stderr)
+        for target, _current, _target_day in rows:
+            print(review_docs.printable(target))
+        if not errors and not rows:
+            return ExitCode.OK
+        return report(
+            ExitCode.FAILED,
+            "restamp_docs: a document's `updated:` stamp is stale or unreadable",
+            "%d to restamp, %d unreadable, each named above" % (len(rows), len(errors)),
+            "run `%s`" % rerun(args.finish_with),
+        )
+    try:
+        work = worklist(root, today, skipped)
+        targets = _confined_targets(root, work)
+    except (RestampError, PathEscape) as exc:
+        refusal = _unusable_manifest(exc)
+        if refusal is not None:
+            return _manifest_refused(refusal, args.finish_with)
+        return _refused(str(exc), finish_with=args.finish_with)
+    except child_env.ChildEnvError as exc:
+        refusal = _unusable_manifest(exc)
+        if refusal is not None:
+            return _manifest_refused(refusal, args.finish_with)
+        return _no_allowlist(exc, root, rerun(args.finish_with))
+    for target, reason in skipped:
+        print("restamp_docs: %s: %s" % (target, reason), file=sys.stderr)
+    changed, failed = [], False
+    for rel, target_day in work:
+        # The twin rides with its document: it is never in the worklist itself
+        # (it is not `*.md`), and check_N fails a parity twin whose stamp line
+        # the plain file no longer carries.
+        for target in (rel, rel + TWIN_SUFFIX):
+            rewritten, error = _restamp_file(
+                targets[target], target_day, args.check, root
+            )
+            if error is not None:
+                print("restamp_docs: %s: %s" % (target, error), file=sys.stderr)
+                failed = True
+            elif rewritten:
+                changed.append(target)
+    if args.check or not args.quiet:
+        for rel in changed:
+            print(review_docs.printable(rel))
+    if not failed:
+        return ExitCode.OK
+    return report(
+        ExitCode.FAILED,
+        "restamp_docs: a document could not be restamped",
+        "each is named above",
+        "fix what each line names, then run `%s`" % rerun(args.finish_with),
+    )
+
+
+if __name__ == "__main__":
+    finish(main())

@@ -1,8 +1,21 @@
+"""
+title: Discovery tests
+summary: Checks source and test root detection for the src and flat layouts, explicit YAML config, and the demo project.
+"""
+
 from __future__ import annotations
 
 from pathlib import Path
 
-from pyverdex.discovery import detect_source_root, detect_test_root, discover_config, project_info
+from pyverdex.discovery import (
+    detect_source_root,
+    detect_test_root,
+    discover_config,
+    project_info,
+)
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -18,7 +31,9 @@ def test_src_layout_detection():
 
 def test_flat_layout(tmp_path: Path):
     (tmp_path / "mod.py").write_text("def f(x):\n    return x + 1\n")
-    (tmp_path / "test_mod.py").write_text("from mod import f\n\ndef test_f():\n    assert f(1) == 2\n")
+    (tmp_path / "test_mod.py").write_text(
+        "from mod import f\n\ndef test_f():\n    assert f(1) == 2\n"
+    )
     assert detect_test_root(tmp_path) == "."
     assert detect_source_root(tmp_path, ".") == "."
     cfg = discover_config(tmp_path)

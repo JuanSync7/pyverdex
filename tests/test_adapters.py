@@ -1,10 +1,18 @@
-"""Deterministic-tool adapter tests (no LLM, no network)."""
+"""
+title: Tool adapter tests
+summary: Checks the adapters over the vendored tools on a vendored tool's own source, with no LLM and no network.
+
+Deterministic-tool adapter tests (no LLM, no network).
+"""
 
 from __future__ import annotations
 
 from pathlib import Path
 
 from pyverdex.tools import adapters
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 REPO = Path(__file__).resolve().parents[1]
 # Use a vendored tool's own source as a stable, self-contained target.

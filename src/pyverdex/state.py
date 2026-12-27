@@ -1,4 +1,8 @@
-"""The LangGraph engine state.
+"""
+title: Engine state
+summary: Defines the LangGraph state as a partial-update TypedDict whose log and errors accumulate and whose other keys are last-write-wins.
+
+The LangGraph engine state.
 
 A ``TypedDict`` (total=False) so every node returns a partial update that
 LangGraph merges in. ``log`` and ``errors`` accumulate across nodes via an
@@ -12,6 +16,8 @@ so the whole state stays JSON/checkpoint serialisable.
 from __future__ import annotations
 
 from typing import Annotated, Any, Optional, TypedDict
+
+from langgraph.graph.state import CompiledStateGraph
 
 
 def _accumulate(left: list[str], right: list[str]) -> list[str]:
@@ -33,6 +39,8 @@ def _accumulate(left: list[str], right: list[str]) -> list[str]:
 
 class EngineState(TypedDict, total=False):
     # --- inputs / context -------------------------------------------------
+    """State passed between engine nodes: project paths, per-stage report payloads as plain dicts, loop bookkeeping, and the accumulating log and errors."""
+
     project_root: str
     source_root: str
     test_root: str
@@ -46,10 +54,20 @@ class EngineState(TypedDict, total=False):
     edge_coverage: dict[str, Any]  # function->function call-edge coverage (Phase F)
     branch_map: dict[str, Any]
     boundary_report: dict[str, Any]
-    test_attribution: dict[str, Any]  # per-test boundary attribution via contexts (Phase H)
-    realness_report: dict[str, Any]  # per-test mock/fake/in_process/real tiers (Phase H2)
-    failure_path_report: Optional[dict[str, Any]]  # boundary except-handler coverage (Phase I)
-    boot_report: Optional[dict[str, Any]]  # app-factory executed-by-test signal (Phase I)
+    test_attribution: dict[
+        str, Any
+    ]  # per-test boundary attribution via contexts (Phase H)
+    realness_report: dict[
+        str, Any
+    ]  # per-test mock/fake/in_process/real tiers (Phase H2)
+    # files the last audit could not read: {path, stage, reason} each
+    skipped_inputs: list[dict[str, str]]
+    failure_path_report: Optional[
+        dict[str, Any]
+    ]  # boundary except-handler coverage (Phase I)
+    boot_report: Optional[
+        dict[str, Any]
+    ]  # app-factory executed-by-test signal (Phase I)
     assertion_report: dict[str, Any]
     log_contract_report: dict[str, Any]
     smoke_report: dict[str, Any]  # import-sweep health {total, imported, failures}
@@ -78,3 +96,8 @@ class EngineState(TypedDict, total=False):
 
 
 __all__ = ["EngineState"]
+
+
+# What every stage builder and the engine builder return: a compiled graph whose
+# state, input and output are all EngineState, with no run context.
+EngineGraph = CompiledStateGraph[EngineState, None, EngineState, EngineState]

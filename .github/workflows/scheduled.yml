@@ -1,0 +1,51 @@
+name: scheduled
+# A thin SCHEDULE TRIGGER (the cadence) over a doer that lives in scripts/jobs/.
+# This is the "CI equivalent" named in ops/scheduled/crontab.example: the SAME
+# doer (scripts/jobs/review_docs.py) runs from cron, systemd, or here --
+# swapping the scheduler never touches the job (CONVENTIONS §7). It runs the
+# deterministic review, never the doc-review agent: a nightly judgment has no one
+# to read it; a nightly list of stale stamps and dangling mentions does.
+on:
+  schedule:
+    - cron: "0 2 * * *"        # daily at 02:00 UTC -- matches the crontab example
+  workflow_dispatch: {}         # also runnable on demand from the Actions tab
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scheduled-doc-review
+  cancel-in-progress: false
+
+jobs:
+  doc-review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        # Full history: the review compares each document's `updated:` with the
+        # author date of its last commit, which a depth-1 checkout does not have.
+        with: { fetch-depth: 0 }
+      # The versions come from config/project.json `toolchain`, one home each,
+      # printed by the checker into this step's outputs; the runner's own python3
+      # runs it, because it is stdlib-only and 3.6-safe.
+      - id: toolchain
+        run: python3 scripts/check_toolchain.py versions >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "${{ steps.toolchain.outputs.python }}"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      # The doer is pure-stdlib; the editable install just makes `make`/imports
+      # available and keeps this identical to the other workflows.
+      # config/project.json install_sources.python_index, when set, is pip's
+      # --index-url; null passes nothing, so the runner's own pip config holds.
+      - run: index=$(python scripts/install_sources.py python_index) && pip install -e ".[dev]" ${index:+--index-url "$index"}
+      # Same invocation the cron/systemd adapters use -- the cadence changed, the
+      # doer did not. Exit 0 here even with findings: this run REPORTS (the gate
+      # is tests/integration/test_doc_freshness.py, under `make test`).
+      - run: python3 scripts/jobs/review_docs.py --json > doc-review.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: doc-review
+          path: doc-review.json

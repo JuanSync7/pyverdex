@@ -1,4 +1,8 @@
-"""Shared test-execution helpers for the apply paths (generate + integrate).
+"""
+title: Test execution helpers
+summary: Parses an authored test, runs it green under pytest and checks it for flakiness, for the generate and integrate apply paths.
+
+Shared test-execution helpers for the apply paths (generate + integrate).
 
 These run an authored test file against the target project — parse it, green-run
 it under pytest, and flakiness-check it. No LLM is involved: this is the
@@ -24,15 +28,17 @@ def test_path(test_root: Path, subdir: str, module: str, fn: str) -> Path:
 
 
 def valid_python(code: str) -> bool:
+    """Return True when the code parses as Python, False on a SyntaxError."""
     try:
         ast.parse(code)
         return True
-    except SyntaxError:
+    except SyntaxError:  # noqa: DROP001 -- the answer to "does it parse" is the return value
         return False
 
 
-def green_run(root: Path, test_path: Path, timeout: float = 120.0,
-              runner: Optional[Runner] = None) -> tuple[bool, str]:
+def green_run(
+    root: Path, test_path: Path, timeout: float = 120.0, runner: Optional[Runner] = None
+) -> tuple[bool, str]:
     """Run one test file; return (passed, short_output). rc 0 == green.
 
     ``root`` (the target project root) is the cwd so the test resolves the
@@ -42,7 +48,9 @@ def green_run(root: Path, test_path: Path, timeout: float = 120.0,
     return (runner or adapters.get_runner()).green_run(root, test_path, timeout=timeout)
 
 
-def flakiness(root: Path, test_path: Path, thresholds: Thresholds) -> tuple[bool, float | None]:
+def flakiness(
+    root: Path, test_path: Path, thresholds: Thresholds
+) -> tuple[bool, float | None]:
     """Re-run the written test to catch nondeterminism. Returns (is_flaky, fail_rate).
 
     A test only counts as flaky when the checker actually completed the minimum
@@ -53,7 +61,8 @@ def flakiness(root: Path, test_path: Path, thresholds: Thresholds) -> tuple[bool
     """
     try:
         res = adapters.run_flakiness(
-            str(test_path), runs=thresholds.flakiness_min_runs, cwd=root)
+            str(test_path), runs=thresholds.flakiness_min_runs, cwd=root
+        )
     except Exception:  # noqa: BLE001 - flakiness is advisory; never crash the caller
         return False, None
     if not res.ok or res.data is None:
@@ -61,7 +70,9 @@ def flakiness(root: Path, test_path: Path, thresholds: Thresholds) -> tuple[bool
     fail_rate = res.data.get("fail_rate")
     total = res.data.get("total_runs", 0)
     if not isinstance(fail_rate, (int, float)) or total < thresholds.flakiness_min_runs:
-        return False, (float(fail_rate) if isinstance(fail_rate, (int, float)) else None)
+        return False, (
+            float(fail_rate) if isinstance(fail_rate, (int, float)) else None
+        )
     return fail_rate >= thresholds.flakiness_max_fail_rate, float(fail_rate)
 
 

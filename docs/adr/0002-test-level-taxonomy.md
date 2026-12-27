@@ -1,5 +1,6 @@
 ---
-title: Test-level taxonomy (smoke / unit / integration / e2e)
+schema: keel-doc/1
+title: "ADR-0002: Test-level taxonomy (smoke / unit / integration / e2e)"
 kind: adr
 layer: cross-cutting
 status: accepted
@@ -7,7 +8,7 @@ owner: Juan.Kok
 summary: pyverdex names the *kind* of test each stage produces as a TestLevel, and a --level selector restricts a run to those stages; levels are orthogonal to coverage tiers.
 id: adr-0002
 created: 2026-07-01
-updated: 2026-07-01
+updated: 2026-12-08
 visibility: public
 canonical: true
 ---

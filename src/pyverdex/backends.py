@@ -1,4 +1,8 @@
-"""Pluggable LLM backends for the judgment nodes, with cross-call memory.
+"""
+title: LLM backends for the judgment nodes
+summary: Defines the LLMBackend interface with retry, an Anthropic API backend, a headless Claude Code backend that resumes one session, a fake backend for tests, and the factory that picks one from config.
+
+Pluggable LLM backends for the judgment nodes, with cross-call memory.
 
 Two real backends:
 
@@ -21,17 +25,26 @@ tokens.
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
 import time
 from abc import ABC, abstractmethod
 from typing import Callable, Optional
 
+from pyverdex.childenv import build_child_env
+
 from .config import Config, ModelConfig
+from .llm import llm_available
+from .procenv import passthrough
+
+# The adapter whose credential names the claude CLI child receives
+# (config/project.json models.credential_env).
+_CLAUDE_ADAPTER = "claude-code-headless"
 
 
 class LLMBackend(ABC):
+    """Abstract LLM backend with shared retry and backoff; subclasses implement one call and keep memory across calls."""
+
     name: str = "abstract"
 
     # diagnostics
@@ -70,6 +83,8 @@ class LLMBackend(ABC):
 
 
 class AnthropicBackend(LLMBackend):
+    """Backend that calls the Anthropic API through langchain-anthropic and keeps a running message history."""
+
     name = "anthropic"
 
     def __init__(self, mc: ModelConfig) -> None:
@@ -106,6 +121,8 @@ class AnthropicBackend(LLMBackend):
 
 
 class ClaudeCodeBackend(LLMBackend):
+    """Backend that runs the local claude CLI headless and resumes its session so later calls see earlier ones."""
+
     name = "claude-code"
 
     def __init__(self, mc: ModelConfig, *, timeout: float = 600.0) -> None:
@@ -124,20 +141,29 @@ class ClaudeCodeBackend(LLMBackend):
             cmd += ["--resume", self._session_id]
         elif system:
             cmd += ["--append-system-prompt", system.replace("\x00", "")]
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=self._timeout)
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=self._timeout,
+            env=build_child_env(_CLAUDE_ADAPTER, extra=passthrough()),
+        )
         if proc.returncode != 0:
-            raise RuntimeError(f"claude headless failed rc={proc.returncode}: "
-                               f"{proc.stderr[:300]}")
+            raise RuntimeError(
+                f"claude headless failed rc={proc.returncode}: {proc.stderr[:300]}"
+            )
         try:
             data = json.loads(proc.stdout)
         except json.JSONDecodeError as exc:
-            raise RuntimeError(f"claude headless: non-JSON output ({exc}): "
-                               f"{proc.stdout[:200]}") from exc
+            raise RuntimeError(
+                f"claude headless: non-JSON output ({exc}): {proc.stdout[:200]}"
+            ) from exc
         if data.get("is_error"):
             raise RuntimeError(f"claude headless error: {data.get('result')}")
         # chain memory: remember the session so the next call resumes it
         self._session_id = data.get("session_id") or self._session_id
-        return data.get("result", "")
+        result: str = data.get("result", "")
+        return result
 
 
 class FakeBackend(LLMBackend):
@@ -156,14 +182,13 @@ class FakeBackend(LLMBackend):
 
 
 def backend_available(config: Config) -> bool:
+    """Return True when the configured model provider can be used: an API key, the claude binary, or the fake provider."""
     provider = config.model.provider
     if provider == "anthropic":
-        return bool(os.environ.get("ANTHROPIC_API_KEY"))
+        return llm_available()
     if provider == "claude-code":
         return shutil.which("claude") is not None
-    if provider == "fake":
-        return True
-    return False
+    return provider == "fake"
 
 
 def get_backend(config: Config) -> Optional[LLMBackend]:

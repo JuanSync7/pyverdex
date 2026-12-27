@@ -1,4 +1,8 @@
-"""Function-to-function call-edge coverage (Phase F).
+"""
+title: Function call-edge coverage
+summary: Extracts internal function-to-function call edges with the AST and marks an edge exercised when any of its call-site lines ran.
+
+Function-to-function call-edge coverage (Phase F).
 
 The vendored ``coverage_analyzer --edges`` only maps *cross-package, module-to-
 module* edges — it cannot answer "which function calls which, and is that call
@@ -23,7 +27,9 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
+
+from ._skips import Skipped, note
 
 # Cap the "what to test next" worklist embedded in state/report so a large
 # codebase can't bloat the JSON; the full total is always reported alongside.
@@ -40,8 +46,9 @@ def _module_name(path: Path, source_root: Path) -> str:
     return ".".join(parts)
 
 
-def _build_import_map(tree: ast.Module, caller_module: str,
-                      is_init: bool = False) -> dict[str, str]:
+def _build_import_map(
+    tree: ast.Module, caller_module: str, *, is_init: bool = False
+) -> dict[str, str]:
     """{local_name: dotted_target} for every import (absolute + relative).
 
     Follows Python binding semantics: ``import a.b.c`` binds the top-level name
@@ -75,8 +82,13 @@ def _build_import_map(tree: ast.Module, caller_module: str,
 class _CallVisitor(ast.NodeVisitor):
     """Collect internal function->function edges, keyed by call site line."""
 
-    def __init__(self, caller_module: str, import_map: dict[str, str],
-                 known: set[tuple[str, str]], known_modules: set[str]) -> None:
+    def __init__(
+        self,
+        caller_module: str,
+        import_map: dict[str, str],
+        known: set[tuple[str, str]],
+        known_modules: set[str],
+    ) -> None:
         self.caller_module = caller_module
         self.import_map = import_map
         self.known = known  # {(module, top_level_function)}
@@ -89,10 +101,10 @@ class _CallVisitor(ast.NodeVisitor):
         self.generic_visit(node)
         self.stack.pop()
 
-    def visit_ClassDef(self, node: ast.ClassDef) -> None:  # noqa: N802
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
         self._enter(node.name, node)
 
-    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:  # noqa: N802
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
         self._enter(node.name, node)
 
     visit_AsyncFunctionDef = visit_FunctionDef  # type: ignore[assignment]
@@ -119,7 +131,7 @@ class _CallVisitor(ast.NodeVisitor):
                 return (base, func.attr)
         return None
 
-    def visit_Call(self, node: ast.Call) -> None:  # noqa: N802
+    def visit_Call(self, node: ast.Call) -> None:
         callee = self._resolve(node.func)
         if callee is not None:
             key = (self.caller_module, self._caller(), callee[0], callee[1])
@@ -127,7 +139,9 @@ class _CallVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
 
-def build_function_edges(source_root: Path) -> list[dict]:
+def build_function_edges(
+    source_root: Path, *, skipped: Optional[Skipped] = None
+) -> list[dict[str, Any]]:
     """Static function->function call edges to internal top-level functions.
 
     Two passes: gather every module's top-level function set (the resolvable
@@ -141,35 +155,50 @@ def build_function_edges(source_root: Path) -> list[dict]:
     for py in sorted(source_root.rglob("*.py")):
         try:
             tree = ast.parse(py.read_text(encoding="utf-8"), filename=str(py))
-        except (SyntaxError, OSError, ValueError):
+        except (SyntaxError, OSError, ValueError) as exc:
+            note(skipped, py, "edge map", exc)
             continue
         mod = _module_name(py, source_root)
-        parsed[mod] = (tree, _build_import_map(tree, mod, py.name == "__init__.py"))
+        parsed[mod] = (
+            tree,
+            _build_import_map(tree, mod, is_init=py.name == "__init__.py"),
+        )
         for n in tree.body:
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 known.add((mod, n.name))
 
     known_modules = set(parsed)
-    edges: list[dict] = []
+    edges: list[dict[str, Any]] = []
     for mod, (tree, imap) in parsed.items():
         v = _CallVisitor(mod, imap, known, known_modules)
         v.visit(tree)
         for (cm, cf, em, ef), lines in v.edges.items():
-            edges.append({
-                "caller_module": cm, "caller_function": cf,
-                "callee_module": em, "callee_function": ef,
-                "call_sites": sorted(lines),
-            })
-    edges.sort(key=lambda e: (e["caller_module"], e["caller_function"],
-                              e["callee_module"], e["callee_function"]))
+            edges.append(
+                {
+                    "caller_module": cm,
+                    "caller_function": cf,
+                    "callee_module": em,
+                    "callee_function": ef,
+                    "call_sites": sorted(lines),
+                }
+            )
+    edges.sort(
+        key=lambda e: (
+            e["caller_module"],
+            e["caller_function"],
+            e["callee_module"],
+            e["callee_function"],
+        )
+    )
     return edges
 
 
-def compute_edge_coverage(edges: list[dict],
-                          executed_by_module: dict[str, set[int]]) -> dict:
+def compute_edge_coverage(
+    edges: list[dict[str, Any]], executed_by_module: dict[str, set[int]]
+) -> dict[str, Any]:
     """Pure numerator: an edge is exercised iff any call site executed."""
     exercised = 0
-    uncovered: list[dict] = []
+    uncovered: list[dict[str, Any]] = []
     for e in edges:
         hit_lines = executed_by_module.get(e["caller_module"], set())
         if any(ln in hit_lines for ln in e["call_sites"]):
@@ -188,12 +217,13 @@ def compute_edge_coverage(edges: list[dict],
     }
 
 
-def _executed_lines_by_module(project_root: Path,
-                              source_root: Path) -> Optional[dict[str, set[int]]]:
+def _executed_lines_by_module(
+    project_root: Path, source_root: Path
+) -> Optional[dict[str, set[int]]]:
     """{module: {executed line numbers}} from ``.coverage``; None if unavailable."""
     try:
         import coverage as coverage_lib
-    except ImportError:  # pragma: no cover - coverage is a hard dep
+    except ImportError:  # pragma: no cover - coverage is a hard dep  # noqa: DROP001 -- None is this function's documented "no data" answer, which the audit logs as unavailable
         return None
     data_path = Path(project_root) / ".coverage"
     if not data_path.exists():
@@ -201,7 +231,10 @@ def _executed_lines_by_module(project_root: Path,
     cov = coverage_lib.Coverage(data_file=str(data_path))
     try:
         cov.load()
-    except Exception:
+    except Exception:  # noqa: BLE001 - any failure to load is "no data"
+        # Broad on purpose: besides its own error type, coverage lets through
+        # ValueError and TypeError (a damaged setting) and ImportError (a
+        # configured plugin that is not installed).
         return None
     # .load() succeeds silently on an empty/absent file in modern coverage.py, so
     # gate on whether any file was actually measured before trusting the numerator.
@@ -212,23 +245,32 @@ def _executed_lines_by_module(project_root: Path,
     for py in sorted(Path(source_root).rglob("*.py")):
         try:
             _, statements, _, missing, _ = cov.analysis2(str(py))
-        except Exception:
+        except Exception:  # noqa: BLE001 - a file that cannot be analysed is skipped
+            # Broad on purpose: Python raises SyntaxError, LookupError or
+            # UnicodeError for an encoding line before coverage wraps it.
             continue
         result[_module_name(py, Path(source_root))] = set(statements) - set(missing)
         any_data = True
     return result if any_data else None
 
 
-def edge_coverage(project_root: Path, source_root: Path) -> dict:
+def edge_coverage(project_root: Path, source_root: Path) -> dict[str, Any]:
     """Function-edge coverage for a project. JSON-serializable; degrades to
     ``exercised=None, pct=None`` (just the mapped total) with no coverage data."""
-    edges = build_function_edges(Path(source_root))
+    skipped: Skipped = []
+    edges = build_function_edges(Path(source_root), skipped=skipped)
     executed = _executed_lines_by_module(Path(project_root), Path(source_root))
     if executed is None:
-        return {"total": len(edges), "exercised": None, "pct": None,
-                "uncovered_total": len(edges),
-                "uncovered": edges[:_UNCOVERED_CAP], "have_coverage": False}
-    return compute_edge_coverage(edges, executed)
+        return {
+            "skipped_files": skipped,
+            "total": len(edges),
+            "exercised": None,
+            "pct": None,
+            "uncovered_total": len(edges),
+            "uncovered": edges[:_UNCOVERED_CAP],
+            "have_coverage": False,
+        }
+    return {**compute_edge_coverage(edges, executed), "skipped_files": skipped}
 
 
 __all__ = ["build_function_edges", "compute_edge_coverage", "edge_coverage"]

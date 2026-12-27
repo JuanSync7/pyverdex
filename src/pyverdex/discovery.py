@@ -1,4 +1,8 @@
-"""Generic adapter: point pyverdex at any pytest project and get a Config.
+"""
+title: Project discovery
+summary: Turns a target directory into a Config by reading .pyverdex.yaml or pyproject.toml, or by detecting the source and test layout, and lists the files found.
+
+Generic adapter: point pyverdex at any pytest project and get a Config.
 
 Resolution order for a target directory:
 
@@ -13,7 +17,9 @@ Resolution order for a target directory:
 
 from __future__ import annotations
 
+import logging
 import tomllib
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -22,12 +28,24 @@ import yaml
 from .config import Config
 
 _IGNORE_DIRS = {
-    ".git", ".venv", "venv", "__pycache__", ".tox", ".mypy_cache", ".pytest_cache",
-    ".ruff_cache", "node_modules", "build", "dist", ".eggs", "project", "site-packages",
+    ".git",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".tox",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    "node_modules",
+    "build",
+    "dist",
+    ".eggs",
+    "project",
+    "site-packages",
 }
 
 
-def _iter_py(root: Path):
+def _iter_py(root: Path) -> Iterator[Path]:
     for p in root.rglob("*.py"):
         if any(part in _IGNORE_DIRS or part.endswith(".egg-info") for part in p.parts):
             continue
@@ -35,6 +53,7 @@ def _iter_py(root: Path):
 
 
 def detect_test_root(root: Path) -> str:
+    """Return the tests directory name: tests or test if present, else the shallowest directory holding test files."""
     for name in ("tests", "test"):
         if (root / name).is_dir():
             return name
@@ -51,12 +70,15 @@ def detect_test_root(root: Path) -> str:
 
 
 def detect_source_root(root: Path, test_root: str) -> str:
+    """Return the source directory name: src if present, else the single top-level importable package, else the project root."""
     if (root / "src").is_dir():
         return "src"
     # a single top-level importable package (has __init__.py), excluding tests
     pkgs = [
-        d.name for d in root.iterdir()
-        if d.is_dir() and d.name not in _IGNORE_DIRS
+        d.name
+        for d in root.iterdir()
+        if d.is_dir()
+        and d.name not in _IGNORE_DIRS
         and d.name not in {test_root, "tests", "test"}
         and (d / "__init__.py").exists()
     ]
@@ -65,18 +87,28 @@ def detect_source_root(root: Path, test_root: str) -> str:
     return "."
 
 
+# Settings a project's own files may not set; the operator's config or
+# environment is their only source.
+_OPERATOR_ONLY = frozenset({"child_env_passthrough"})
+_log = logging.getLogger(__name__)
+
+
 def _pyproject_overrides(root: Path) -> dict[str, Any]:
     pp = root / "pyproject.toml"
     if not pp.exists():
         return {}
     try:
         data = tomllib.loads(pp.read_text(encoding="utf-8"))
-    except (tomllib.TOMLDecodeError, OSError):
+    except (tomllib.TOMLDecodeError, OSError) as exc:
+        _log.warning(
+            "%s: unreadable, so its [tool.pyverdex] is not applied: %s", pp, exc
+        )
         return {}
     return data.get("tool", {}).get("pyverdex", {}) or {}
 
 
 def discover_config(path: str | Path, **overrides: Any) -> Config:
+    """Build a Config for a project directory from its explicit config or detected layout, with keyword overrides applied; raise NotADirectoryError if the path is not a directory."""
     root = Path(path).resolve()
     if not root.is_dir():
         raise NotADirectoryError(f"not a directory: {root}")
@@ -87,6 +119,22 @@ def discover_config(path: str | Path, **overrides: Any) -> Config:
         data = yaml.safe_load(yaml_path.read_text(encoding="utf-8")) or {}
     elif _pyproject_overrides(root):
         data = _pyproject_overrides(root)
+
+    # A project's own file sets declared settings only, and none of the
+    # operator's: the code under test must not choose which of the operator's
+    # variables its processes receive (see procenv.py), directly or through a
+    # settings-loader keyword such as _env_file.
+    allowed = set(Config.model_fields) - _OPERATOR_ONLY
+    dropped = sorted(str(k) for k in data if k not in allowed)
+    if dropped:
+        _log.warning(
+            "%s: ignored %s from the project's own settings; a project file "
+            "sets declared settings only, and the operator's stay in the "
+            "operator's config file or environment",
+            root,
+            ", ".join(dropped),
+        )
+        data = {k: v for k, v in data.items() if k in allowed}
 
     cfg = Config(**data)
     cfg.project_root = str(root)
@@ -116,7 +164,8 @@ def project_info(cfg: Config) -> dict[str, Any]:
 
     source_files = sorted(_rel(p) for p in _iter_py(src)) if src.is_dir() else []
     test_files = sorted(
-        _rel(p) for p in (_iter_py(test) if test.is_dir() else [])
+        _rel(p)
+        for p in (_iter_py(test) if test.is_dir() else [])
         if p.name.startswith("test_") or p.name.endswith("_test.py")
     )
     return {

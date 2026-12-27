@@ -1,16 +1,20 @@
-"""Apply-mode (loop-closure) + backend tests — hermetic, FakeBackend only."""
+"""
+title: Apply-mode and backend tests
+summary: Checks the apply-mode loop and the backend helpers using only the fake backend.
+
+Apply-mode (loop-closure) + backend tests — hermetic, FakeBackend only.
+"""
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 
 from pyverdex.backends import FakeBackend, backend_available
 from pyverdex.config import Config, GateMode, StageConfig, StageName
 from pyverdex.graph import build_engine, initial_state
-
-REPO = Path(__file__).resolve().parents[1]
-SAMPLE = REPO / "examples" / "sample_project"
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 STRONG_TEST = '''\
 """Covers the negative and zero branches of classify."""
@@ -32,22 +36,25 @@ def _apply_cfg(project: Path, tmp_path: Path) -> Config:
     cfg.paths.state_dir = str(tmp_path / "state")
     cfg.generate.apply = True
     cfg.stages = {
-        n: StageConfig(enabled=(n in (StageName.audit, StageName.generate, StageName.report)),
-                       gate=GateMode.auto)
+        n: StageConfig(
+            enabled=(n in (StageName.audit, StageName.generate, StageName.report)),
+            gate=GateMode.auto,
+        )
         for n in StageName
     }
     cfg.ensure_dirs()
     return cfg
 
 
-def test_apply_mode_closes_the_loop(tmp_path):
-    project = tmp_path / "proj"
-    shutil.copytree(SAMPLE, project)
+def test_apply_mode_closes_the_loop(tmp_path, sample_root):
+    project = sample_root
     cfg = _apply_cfg(project, tmp_path)
     fake = FakeBackend(lambda _prompt: STRONG_TEST)
 
     eng = build_engine(cfg, backend=fake)
-    state = eng.invoke(initial_state(cfg), {"configurable": {"thread_id": "apply-test"}})
+    state = eng.invoke(
+        initial_state(cfg), {"configurable": {"thread_id": "apply-test"}}
+    )
 
     # the test was authored, written, and mutation-gated
     gen = state["generated"]
@@ -64,15 +71,16 @@ def test_apply_mode_closes_the_loop(tmp_path):
     assert fake.calls == 1  # authored once, no restrengthen needed
 
 
-def test_propose_only_writes_nothing(tmp_path):
-    project = tmp_path / "proj"
-    shutil.copytree(SAMPLE, project)
+def test_propose_only_writes_nothing(tmp_path, sample_root):
+    project = sample_root
     cfg = _apply_cfg(project, tmp_path)
     cfg.generate.apply = False  # propose-only
     fake = FakeBackend(lambda _prompt: STRONG_TEST)
 
     eng = build_engine(cfg, backend=fake)
-    state = eng.invoke(initial_state(cfg), {"configurable": {"thread_id": "propose-test"}})
+    state = eng.invoke(
+        initial_state(cfg), {"configurable": {"thread_id": "propose-test"}}
+    )
 
     assert len(state["generated"]) == 1
     assert "test_path" not in state["generated"][0]  # nothing written

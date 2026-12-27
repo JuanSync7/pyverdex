@@ -1,5 +1,6 @@
 ---
-title: Per-test attribution via coverage dynamic contexts
+schema: keel-doc/1
+title: "ADR-0006: Per-test attribution via coverage dynamic contexts"
 kind: adr
 layer: backend
 status: accepted
@@ -7,7 +8,7 @@ owner: Juan.Kok
 summary: record which test executed each line (coverage.py dynamic contexts on the existing audit run), join it onto detected boundaries, and grade the system dimension covered / executed_only / uncovered over ALL tests — with an additive rcfile merge because --rcfile replaces the target's coverage config.
 id: adr-0006
 created: 2026-07-18
-updated: 2026-07-18
+updated: 2026-12-08
 visibility: public
 canonical: true
 ---

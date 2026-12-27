@@ -1,4 +1,9 @@
-"""End-to-end engine tests on the sample project (deterministic, no LLM)."""
+"""
+title: Engine end-to-end tests
+summary: Runs the engine on the sample project without an LLM and checks its results, including gate resume.
+
+End-to-end engine tests on the sample project (deterministic, no LLM).
+"""
 
 from __future__ import annotations
 
@@ -7,12 +12,16 @@ from pathlib import Path
 from langgraph.types import Command
 
 from pyverdex.graph import build_engine, initial_state, make_checkpointer
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 
 def test_deterministic_run_detects_line_gap(deterministic_cfg):
     eng = build_engine(deterministic_cfg)
-    state = eng.invoke(initial_state(deterministic_cfg),
-                       {"configurable": {"thread_id": "t-det"}})
+    state = eng.invoke(
+        initial_state(deterministic_cfg), {"configurable": {"thread_id": "t-det"}}
+    )
 
     uc = state["unified_coverage"]
     # classify() is only partially covered in the sample suite
@@ -45,7 +54,9 @@ def test_hitl_gate_interrupt_and_resume(gated_eval_cfg):
     snap = eng.get_state(run_cfg)
     assert snap.next == ("evaluate",)  # paused at the gated stage
 
-    payloads = [itr.value for t in snap.tasks for itr in (getattr(t, "interrupts", []) or [])]
+    payloads = [
+        itr.value for t in snap.tasks for itr in (getattr(t, "interrupts", []) or [])
+    ]
     assert payloads and payloads[0]["stage"] == "evaluate"
 
     final = eng.invoke(Command(resume={"approve": True}), run_cfg)
@@ -57,8 +68,9 @@ def test_hitl_gate_interrupt_and_resume(gated_eval_cfg):
 def test_engine_skips_disabled_stages(deterministic_cfg):
     # generate/fix/evaluate/integrate disabled -> their nodes never log
     eng = build_engine(deterministic_cfg)
-    state = eng.invoke(initial_state(deterministic_cfg),
-                       {"configurable": {"thread_id": "t-skip"}})
+    state = eng.invoke(
+        initial_state(deterministic_cfg), {"configurable": {"thread_id": "t-skip"}}
+    )
     joined = "\n".join(state["log"])
     assert "generate/" not in joined
     assert "evaluate/" not in joined

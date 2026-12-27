@@ -1,5 +1,6 @@
 ---
-title: Failure-path coverage + boot smoke
+schema: keel-doc/1
+title: "ADR-0008: Failure-path coverage + boot smoke"
 kind: adr
 layer: backend
 status: accepted
@@ -7,7 +8,7 @@ owner: Juan.Kok
 summary: measure whether each boundary's except-handlers are ever exercised (handler-body lines executed; forcing test named via contexts; handler-less boundaries surfaced as an unprotected worklist) and whether the composition root is ever constructed by a test (factory body lines executed, import-time def lines excluded).
 id: adr-0008
 created: 2026-07-19
-updated: 2026-07-19
+updated: 2026-12-25
 visibility: public
 canonical: true
 ---
@@ -78,8 +79,13 @@ the exception*.
      Python version as the measured run (it does: one environment runs both).
      A module the target leaves out of measurement (``omit``) is unknown,
      not zero; a module no test imports is still measured, as a zero. A static
-     coverage label set by the target (``context = ...``) is dropped for the
-     run, because it would stamp import-time lines as if a test ran them.
+     coverage label set by the target (``context = ...``) is replaced for the
+     run by the engine's own mark, because a static label stamps import-time
+     lines as if a test ran them; a test is then exactly a label that follows
+     the mark, and data some other run recorded is never read as a test.
+     A generator or coroutine can be entered outside a test and continued
+     inside one without a trace, so it is a measured zero only when its first
+     line ran under no label at all.
      Without per-test contexts nothing is measured: the dimension is
      not-run, never a ratio.
    - Handlers of functions, lambdas and classes defined *inside* the boundary

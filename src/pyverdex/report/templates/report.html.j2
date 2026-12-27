@@ -29,6 +29,18 @@
     &middot; <span class="verdict {{ r.overall_status.value }}">{{ r.overall_status.value | upper }}</span>
   </div>
 
+  {% if r.skipped_inputs %}
+  <div class="dim" style="border-color:var(--fail); margin-bottom:1rem;">
+    <div class="name">{{ r.skipped_inputs | length }} file{{ '' if r.skipped_inputs | length == 1 else 's' }} could not be read</div>
+    <div>The numbers below leave {{ 'it' if r.skipped_inputs | length == 1 else 'them' }} out.</div>
+    <ul>
+      {% for s in r.skipped_inputs %}
+      <li><code>{{ s.path }}</code> &middot; {{ s.stage }} &middot; <span class="muted">{{ s.reason }}</span></li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
   <div class="dims">
     {% for d in r.dimensions %}
     <div class="dim">

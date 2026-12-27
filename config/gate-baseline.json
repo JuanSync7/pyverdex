@@ -1,0 +1,61 @@
+{
+  "checks": {
+    "config-reads-file": [],
+    "config-reads-shell": [],
+    "config-reads-variable": [
+      "src/pyverdex/childenv/scripts/child_env.py: reads the environment unjudged (dynamic-key) — read the variable through scripts/config_loader.py env, naming it, or excuse the sites in config/project.json config_reads.generic with reason and sites",
+      "src/pyverdex/childenv/scripts/child_env.py: reads the environment unjudged (dynamic-key) — read the variable through scripts/config_loader.py env, naming it, or excuse the sites in config/project.json config_reads.generic with reason and sites",
+      "src/pyverdex/childenv/scripts/child_env.py: reads the environment unjudged (dynamic-key) — read the variable through scripts/config_loader.py env, naming it, or excuse the sites in config/project.json config_reads.generic with reason and sites",
+      "src/pyverdex/childenv/scripts/child_env.py: reads the environment unjudged (dynamic-key) — read the variable through scripts/config_loader.py env, naming it, or excuse the sites in config/project.json config_reads.generic with reason and sites",
+      "src/pyverdex/childenv/scripts/child_env.py: reads the environment unjudged (dynamic-key) — read the variable through scripts/config_loader.py env, naming it, or excuse the sites in config/project.json config_reads.generic with reason and sites",
+      "src/pyverdex/childenv/scripts/child_env.py: reads the environment unjudged (whole-environment) — read the variable through scripts/config_loader.py env, naming it, or excuse the sites in config/project.json config_reads.generic with reason and sites",
+      "src/pyverdex/childenv/scripts/config_loader.py: reads the environment unjudged (handoff) — read the variable through scripts/config_loader.py env, naming it, or excuse the sites in config/project.json config_reads.generic with reason and sites",
+      "src/pyverdex/childenv/scripts/config_loader.py: reads the environment unjudged (handoff) — read the variable through scripts/config_loader.py env, naming it, or excuse the sites in config/project.json config_reads.generic with reason and sites"
+    ],
+    "defence-record": [],
+    "document-kind-home": [],
+    "dropped-error-call": [],
+    "dropped-error-narrow": [],
+    "exit-helper": [],
+    "exit-shared-module": [],
+    "hand-coverage-register": [],
+    "heading-contract": [
+      "docs/adr/0001-adopt-project-keel-structure.md: heading-contract — add ## Alternatives considered in registry order",
+      "docs/adr/0002-test-level-taxonomy.md: heading-contract — add ## Alternatives considered in registry order",
+      "docs/adr/0003-semantic-detection-and-runner-seam.md: heading-contract — add ## Alternatives considered in registry order",
+      "docs/adr/0004-function-edge-coverage.md: heading-contract — add ## Alternatives considered in registry order",
+      "docs/adr/0005-boundary-system-coverage.md: heading-contract — add ## Alternatives considered in registry order",
+      "docs/adr/0006-test-attribution-contexts.md: heading-contract — add ## Alternatives considered in registry order",
+      "docs/adr/0007-test-realness-tiers.md: heading-contract — add ## Alternatives considered in registry order",
+      "docs/adr/0008-failure-path-boot-smoke.md: heading-contract — add ## Alternatives considered in registry order",
+      "docs/adr/0009-python-verification-frontend.md: heading-contract — add ## Alternatives considered in registry order",
+      "docs/adr/0009-python-verification-frontend.md: heading-contract — add ## Consequences in registry order",
+      "docs/adr/0009-python-verification-frontend.md: heading-contract — add ## Decision in registry order"
+    ],
+    "pattern-allowlist": [
+      "src/pyverdex/childenv/scripts/child_env.py: uses re beyond its recorded count — replace text matching with a parser or string operation; the allowlist only shrinks",
+      "src/pyverdex/childenv/scripts/child_env.py: uses re beyond its recorded count — replace text matching with a parser or string operation; the allowlist only shrinks",
+      "src/pyverdex/childenv/scripts/child_env.py: uses re beyond its recorded count — replace text matching with a parser or string operation; the allowlist only shrinks",
+      "src/pyverdex/childenv/scripts/child_env.py: uses re beyond its recorded count — replace text matching with a parser or string operation; the allowlist only shrinks",
+      "src/pyverdex/childenv/scripts/child_env.py: uses re beyond its recorded count — replace text matching with a parser or string operation; the allowlist only shrinks",
+      "src/pyverdex/childenv/scripts/child_env.py: uses re beyond its recorded count — replace text matching with a parser or string operation; the allowlist only shrinks",
+      "src/pyverdex/childenv/scripts/child_env.py: uses re beyond its recorded count — replace text matching with a parser or string operation; the allowlist only shrinks",
+      "src/pyverdex/childenv/scripts/child_env.py: uses re beyond its recorded count — replace text matching with a parser or string operation; the allowlist only shrinks",
+      "src/pyverdex/childenv/scripts/child_env.py: uses re beyond its recorded count — replace text matching with a parser or string operation; the allowlist only shrinks",
+      "src/pyverdex/childenv/scripts/child_env.py: uses re beyond its recorded count — replace text matching with a parser or string operation; the allowlist only shrinks",
+      "src/pyverdex/childenv/scripts/child_env.py: uses re beyond its recorded count — replace text matching with a parser or string operation; the allowlist only shrinks",
+      "src/pyverdex/childenv/scripts/child_env.py: uses re beyond its recorded count — replace text matching with a parser or string operation; the allowlist only shrinks",
+      "src/pyverdex/childenv/scripts/child_env.py: uses re beyond its recorded count — replace text matching with a parser or string operation; the allowlist only shrinks",
+      "src/pyverdex/childenv/scripts/child_env.py: uses re beyond its recorded count — replace text matching with a parser or string operation; the allowlist only shrinks",
+      "src/pyverdex/childenv/scripts/config_loader.py: uses re beyond its recorded count — replace text matching with a parser or string operation; the allowlist only shrinks",
+      "src/pyverdex/childenv/scripts/config_loader.py: uses re beyond its recorded count — replace text matching with a parser or string operation; the allowlist only shrinks",
+      "src/pyverdex/childenv/scripts/config_loader.py: uses re beyond its recorded count — replace text matching with a parser or string operation; the allowlist only shrinks",
+      "src/pyverdex/childenv/scripts/config_loader.py: uses re beyond its recorded count — replace text matching with a parser or string operation; the allowlist only shrinks",
+      "src/pyverdex/childenv/scripts/config_loader.py: uses re beyond its recorded count — replace text matching with a parser or string operation; the allowlist only shrinks",
+      "src/pyverdex/childenv/scripts/config_loader.py: uses re beyond its recorded count — replace text matching with a parser or string operation; the allowlist only shrinks",
+      "src/pyverdex/childenv/scripts/config_loader.py: uses re beyond its recorded count — replace text matching with a parser or string operation; the allowlist only shrinks"
+    ],
+    "spawn-flow": []
+  },
+  "commit": "v0.3.0-1859-gb12af80c"
+}

@@ -1,0 +1,101 @@
+# keel-adapter: github
+# The GitHub adapter of the CI pipeline. Its run steps after the last `uses:`
+# setup step are config/project.json ci_pipeline.steps, in order, and
+# tests/integration/test_ci_pipeline_gate.py fails any difference: change a
+# step there and in every adapter the project ships. The line above marks
+# this file as keel's adapter. A later ci_pipeline answer that drops github
+# removes it only while it is what keel rendered; an edited one is kept.
+name: ci
+on: [push, pull_request]
+permissions:
+  contents: read
+# A newer run makes this workflow's run on the same ref stale.
+# Keep different refs independent so one branch cannot cancel another.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    # A named image, not ubuntu-latest: the machine the gate runs on changes
+    # only when this line is edited.
+    runs-on: ubuntu-24.04
+    # Ends a hung step before GitHub's own six hours. The longest
+    # good run of keel's own suite took 246 minutes when several ran at once; a
+    # generated project's takes about 15, so set your own number.
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+        # Full history + tags: copier resolves a template by git ref, and the
+        # default depth-1 checkout carries NO tags — so a `--vcs-ref v0.1.0` pin or
+        # any multi-commit update test would fail in CI only.
+        with: { fetch-depth: 0 }
+      # The versions come from config/project.json `toolchain`, one home each,
+      # printed by the checker into this step's outputs; the runner's own python3
+      # runs it, because it is stdlib-only and 3.6-safe.
+      - id: toolchain
+        run: python3 scripts/check_toolchain.py versions >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "${{ steps.toolchain.outputs.python }}"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-node@v6
+        with: { node-version: "${{ steps.toolchain.outputs.node }}" }
+      # The `template` extra (copier) is REQUIRED here, not optional: keel's repo root
+      # IS the template, and without copier every tests/integration/test_copier_*.py
+      # importorskips — so the generation and update gates never ran in CI at all.
+      # `dev` names the `transport` extra, so the same line installs FastAPI,
+      # uvicorn and pydantic for the REST and AAD tests; the dependency-free base
+      # install stays as it is. (The langgraph engine stays optional — its
+      # cases of the runtime contract suite skip here.)
+      # config/project.json install_sources.python_index, when set, is pip's
+      # --index-url; null passes nothing, so the runner's own pip config holds.
+      - run: index=$(python scripts/install_sources.py python_index) && pip install -e ".[dev,template]" ${index:+--index-url "$index"}
+      # The secret scanner: make secrets-install fetches the release archive
+      # config/project.json pins, checks its sha256 and records it, then the
+      # history scan judges every commit the full checkout above carries. Both
+      # run before the suite, so a committed credential fails the job even when
+      # the push skipped the staged hook with --no-verify.
+      # The measurement tools and skill documents are copies of a separate public
+      # repository and are never committed here (scripts/sync_vendor.py); the
+      # engine's tests run them. The commit is pinned, so the tools the gate runs
+      # change only when this line and config/project.json ci_pipeline.steps do.
+      - run: src=$(mktemp -d) && git clone --quiet https://github.com/JuanSync7/juansync-synapse.git "$src/juansync-synapse" && git -C "$src/juansync-synapse" checkout --quiet 533c486407159fe8265d344846bd86698b6f8c16 && python scripts/sync_vendor.py "$src"
+      - run: make secrets-install
+      - run: make secret-scan
+      # Install FE deps so the frontend lint/typecheck gates and suites run; no-op
+      # if there are no frontend apps.
+      - run: make fe-install
+      - run: make check-all   # cdmon: absent config exits 0 with stderr reason/enable; unreadable/dangling config, missing opted-in tool or tool failure refuses
+      - run: make lint
+      - run: make typecheck
+      # The corpus (wiki/corpus.json) is a generated artifact (gitignored), so a
+      # fresh checkout doesn't have it; the showcase integration tests read it.
+      # Build it before the suite runs.
+      - run: make site-data
+      # Declare the surfaces installed above REQUIRED: a missing import is then a hard
+      # collection error here instead of a silent skip that leaves whole gates
+      # unexecuted while the run stays green. A bare local clone leaves this unset and
+      # still skips gracefully. The vocabulary (and what installs each) is
+      # tests/optional_deps.py SURFACES; an unknown name here is an error, not a no-op.
+      - run: make test
+        env:
+          KEEL_REQUIRED_EXTRAS: "template,dev,transport,secrets"
+      # Judges every requirement in the specs against the tests that name it and
+      # the documented gaps (config/project.json traceability;
+      # scripts/trace_requirements.py).
+      - run: make trace
+      # Replays every eval suite against its recorded responses: no network, no
+      # credential (config/project.json evals; scripts/run_evals.py).
+      - run: make eval
+      # The browser journey needs a browser in the runner's per-user cache, which
+      # a fresh CI machine does not have and `make fe-install` does not fill.
+      # Download it here (with its system libraries) rather than skip the journey:
+      # `make test-fe` refuses, exit 2, on an app it cannot run, so a missing
+      # browser or install fails this job instead of passing over nothing.
+      - name: download the browser the frontend journey drives
+        run: make fe-browsers FE_BROWSER_FLAGS=--with-deps
+      - run: make test-fe
+      # The shell tests (scripts/shell_gate.py test). `make lint` above already
+      # ran the shell linter and the format check.
+      - run: make test-sh

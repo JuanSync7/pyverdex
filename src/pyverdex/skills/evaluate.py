@@ -1,4 +1,8 @@
-"""`evaluate` subgraph — decide what needs real integration (deterministic).
+"""
+title: Evaluate subgraph
+summary: Classifies boundary gaps, scores each candidate by tier weight, risk weight and coverage gap, and picks a lifecycle pattern to rank integration strategies.
+
+`evaluate` subgraph — decide what needs real integration (deterministic).
 
 Mirrors test-evaluate: classify boundaries, score mock-replacement value with
 ``score = tier_weight * risk_weight * coverage_gap``, and pick a lifecycle
@@ -11,11 +15,13 @@ still carry line gaps rather than from a mock inventory.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 
 from ..config import Config, StageName
-from ..state import EngineState
+from ..procenv import declare_passthrough
+from ..state import EngineGraph, EngineState
 from ._detect import CATEGORY_PATTERN as _PATTERN
 from ._detect import detect_boundary, detect_framework
 from ._gates import human_gate
@@ -51,11 +57,14 @@ def _classify_category(module: str, source_root: Path) -> str:
     return detect_framework(module, source_root) or _category(module)
 
 
-def build_evaluate_graph(config: Config):
-    def classify(state: EngineState) -> dict:
+def build_evaluate_graph(config: Config) -> EngineGraph:
+    """Build the evaluate stage subgraph that turns boundary gaps into ranked integration strategies."""
+    declare_passthrough(config.child_env_passthrough)
+
+    def classify(state: EngineState) -> dict[str, Any]:
         gap_report = state.get("audit_gap_report") or {}
         source_root = Path(state["source_root"])
-        candidates: list[dict] = []
+        candidates: list[dict[str, Any]] = []
         for g in gap_report.get("gaps", []):
             if not g.get("is_boundary"):
                 continue
@@ -63,33 +72,43 @@ def build_evaluate_graph(config: Config):
             risk = _RISK[cat]
             tier_weight = 3  # boundary fns are runtime-tier
             gap = max(0.0, (100.0 - float(g.get("coverage_pct", 100.0))) / 100.0)
-            candidates.append({
-                "module": g["module"],
-                "boundary_fn": g["function_name"],
-                "tier": "runtime",
-                "category": cat,
-                "risk": risk,
-                "tier_weight": tier_weight,
-                "gap": round(gap, 3),
-                "score": round(tier_weight * risk * gap, 3),
-                "pattern": pattern,
-            })
+            candidates.append(
+                {
+                    "module": g["module"],
+                    "boundary_fn": g["function_name"],
+                    "tier": "runtime",
+                    "category": cat,
+                    "risk": risk,
+                    "tier_weight": tier_weight,
+                    "gap": round(gap, 3),
+                    "score": round(tier_weight * risk * gap, 3),
+                    "pattern": pattern,
+                }
+            )
         candidates.sort(key=lambda c: c["score"], reverse=True)
         strategies = [{"module": c["module"], "candidates": [c]} for c in candidates]
         return {
             "integration_strategies": strategies,
-            "log": [f"evaluate/classify: {len(candidates)} real-integration "
-                    "candidates ranked by replacement value"],
+            "log": [
+                f"evaluate/classify: {len(candidates)} real-integration "
+                "candidates ranked by replacement value"
+            ],
         }
 
-    def gate(state: EngineState) -> dict:
+    def gate(state: EngineState) -> dict[str, Any]:
         strategies = state.get("integration_strategies", [])
-        decision = human_gate(config, StageName.evaluate, {
-            "strategies": len(strategies),
-            "top": strategies[0] if strategies else None,
-        })
-        return {"approvals": {**state.get("approvals", {}), "evaluate": decision},
-                "log": [f"evaluate/gate: approve={decision.get('approve')}"]}
+        decision = human_gate(
+            config,
+            StageName.evaluate,
+            {
+                "strategies": len(strategies),
+                "top": strategies[0] if strategies else None,
+            },
+        )
+        return {
+            "approvals": {**state.get("approvals", {}), "evaluate": decision},
+            "log": [f"evaluate/gate: approve={decision.get('approve')}"],
+        }
 
     g = StateGraph(EngineState)
     g.add_node("classify", classify)

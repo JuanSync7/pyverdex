@@ -1,4 +1,8 @@
-"""FastAPI server tests via the in-process TestClient (deterministic run).
+"""
+title: Web server tests
+summary: Checks the server through the in-process test client: the session token, origin policy, sandboxed file reads, and WebSocket rejection before a shell starts.
+
+FastAPI server tests via the in-process TestClient (deterministic run).
 
 Covers the auth hardening: per-process token, loopback-origin policy, the
 origin-gated token dispenser, sandboxed file reads pinned to approved roots, and
@@ -16,15 +20,18 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from pyverdex.server import create_app
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 warnings.filterwarnings("ignore")
 REPO = Path(__file__).resolve().parents[1]
 SAMPLE = str(REPO / "examples" / "sample_project")
 
 
-def _auothed():
+def _auothed(project: str = SAMPLE):
     """A client whose default headers carry the per-process token."""
-    c = TestClient(create_app(default_project=SAMPLE, allowed_hosts=["testserver"]))
+    c = TestClient(create_app(default_project=project, allowed_hosts=["testserver"]))
     token = c.get("/api/session").json()["token"]
     c.headers.update({"X-Pyverdex-Token": token})
     return c, token
@@ -57,7 +64,9 @@ def test_pinned_server_does_not_widen_to_discovered_outside_root(tmp_path):
     # With a launch default, opening a project OUTSIDE it must not approve it.
     (tmp_path / "secret.txt").write_text("top secret")
     c, _ = _auothed()
-    c.post("/api/discover", json={"path": str(tmp_path)})  # may 200, but must not approve
+    c.post(
+        "/api/discover", json={"path": str(tmp_path)}
+    )  # may 200, but must not approve
     leaked = c.get("/api/file", params={"root": str(tmp_path), "path": "secret.txt"})
     assert leaked.status_code == 403
 
@@ -68,8 +77,14 @@ def test_cross_origin_cannot_read_token_or_call_api():
     # The token dispenser refuses a non-loopback origin outright…
     assert c.get("/api/session", headers=evil).status_code == 403
     # …and even *with* a valid token, a foreign origin is rejected.
-    assert c.get("/api/file", params={"root": SAMPLE, "path": "src/sample/calc.py"},
-                 headers=evil).status_code == 403
+    assert (
+        c.get(
+            "/api/file",
+            params={"root": SAMPLE, "path": "src/sample/calc.py"},
+            headers=evil,
+        ).status_code
+        == 403
+    )
 
 
 def test_discover_endpoint():
@@ -83,16 +98,21 @@ def test_file_read_is_sandboxed_to_approved_roots():
     ok = c.get("/api/file", params={"root": SAMPLE, "path": "src/sample/calc.py"})
     assert ok.status_code == 200 and "def classify" in ok.json()["content"]
     # Traversal out of an approved root is blocked…
-    escape = c.get("/api/file", params={"root": SAMPLE, "path": "../../../../etc/passwd"})
+    escape = c.get(
+        "/api/file", params={"root": SAMPLE, "path": "../../../../etc/passwd"}
+    )
     assert escape.status_code == 403
     # …and a wholly unapproved root is refused before any read.
     unapproved = c.get("/api/file", params={"root": "/etc", "path": "passwd"})
     assert unapproved.status_code == 403
 
 
-def test_run_endpoint_produces_report():
-    c, _ = _auothed()
-    rid = c.post("/api/run", json={"path": SAMPLE, "apply": False}).json()["run_id"]
+def test_run_endpoint_produces_report(sample_root):
+    # a run writes into the project it audits, so it gets a copy
+    c, _ = _auothed(str(sample_root))
+    rid = c.post("/api/run", json={"path": str(sample_root), "apply": False}).json()[
+        "run_id"
+    ]
     snap = {}
     for _ in range(80):
         snap = c.get(f"/api/runs/{rid}").json()
@@ -113,9 +133,11 @@ def test_run_rejects_unapproved_path(tmp_path):
 def test_terminal_requires_token():
     c, _ = _auothed()
     # No ?token= → the handshake is rejected before any shell is forked.
-    with pytest.raises(WebSocketDisconnect):
-        with c.websocket_connect(f"/ws/terminal?path={SAMPLE}"):
-            pass
+    with (
+        pytest.raises(WebSocketDisconnect),
+        c.websocket_connect(f"/ws/terminal?path={SAMPLE}"),
+    ):
+        pass
 
 
 def test_terminal_websocket_echo_with_token():
@@ -126,7 +148,7 @@ def test_terminal_websocket_echo_with_token():
         for _ in range(30):
             try:
                 got += ws.receive_bytes().decode(errors="ignore")
-            except Exception:
+            except WebSocketDisconnect:  # noqa: DROP001 -- the loop ends and the assertion below judges what arrived
                 break
             if "PYVERDEX_WS_OK" in got:
                 break

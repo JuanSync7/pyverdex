@@ -1,5 +1,6 @@
 ---
-title: Semantic boundary detection + a runner seam
+schema: keel-doc/1
+title: "ADR-0003: Semantic boundary detection + a runner seam"
 kind: adr
 layer: backend
 status: accepted
@@ -7,7 +8,7 @@ owner: Juan.Kok
 summary: evaluate classifies boundaries by the frameworks a module imports (not its filename), and the pytest/coverage path moves behind a Runner protocol as groundwork for other runners.
 id: adr-0003
 created: 2026-07-01
-updated: 2026-07-01
+updated: 2026-12-08
 visibility: public
 canonical: true
 ---

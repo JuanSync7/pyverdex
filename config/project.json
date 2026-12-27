@@ -1,21 +1,957 @@
 {
-  "_comment": "Authoritative project facts (CONVENTIONS section 15), enforced by scripts/check_structure.py (check_H). pyverdex is mid-migration to the Project Keel structure: the backend currently lives in src/pyverdex (moves to src/backend in phase 2); the frontend (web/ -> src/frontend) and the REST transport (src/pyverdex/server -> api/rest_fastapi) are declared here as each phase lands. Per the refactor decision, LangGraph stays a CORE engine (kept, not demoted to an optional runtime adapter).",
+  "_comment": "Project facts, edited by hand and checked by scripts/check_structure.py. docs/reference/settings.md has a row for every key below.",
+
   "name": "pyverdex",
+  "audit": {
+    "max_judged_trees": 16
+  },
+  "audit_project": {
+    "_comment": "The pyproject.toml tables keel's scripts/audit_project.py compares with a fresh render. See `audit_project.*` in docs/reference/settings.md.",
+
+    "settings_tables": ["tool.pytest.ini_options"]
+  },
+  "structure": {
+    "_comment": "Top-level directories beyond the CONVENTIONS section 2 taxonomy, and trees no gate walks. See `structure.*` in docs/reference/settings.md.",
+
+    "extra_toplevel": ["examples"],
+    "excluded_trees": {"src/pyverdex/tools/vendored":"a git-ignored checkout of the separate juansync-synapse repository, filled by scripts/sync_vendor.py and never committed here","src/pyverdex/knowledge":"a git-ignored checkout of the separate juansync-synapse repository, filled by scripts/sync_vendor.py and never committed here"}
+  },
+  "rosters": {
+    "_comment": "The README.md files check_S holds to the contents of their directories. See `rosters.*` in docs/reference/settings.md.",
+
+    "readmes": [
+      "agents/README.md",
+      "agents/tools/README.md",
+      "docs/adr/keel/README.md",
+      "docs/guides/README.md",
+      "docs/reference/README.md",
+      "evals/README.md",
+      "mcp/README.md",
+      "models/README.md",
+      "scripts/README.md",
+      "scripts/jobs/README.md"
+    ]
+  },
+  "accountability": {
+    "_comment": "The owner that a tool or agent document marked TBD inherits. See `accountability.*` in docs/reference/settings.md.",
+
+    "default_owner": "platform-team"
+  },
+  "corpus": {
+    "_comment": "The visibility levels a corpus node may carry and still be served. See `corpus.*` in docs/reference/settings.md.",
+
+    "served_visibilities": ["public", "internal"]
+  },
+  "adr": {
+    "_comment": "Where this project's ADRs and the template's live, and how each is numbered. See `adr.*` in docs/reference/settings.md.",
+
+    "project_dir": "docs/adr",
+    "template_dir": "docs/adr/keel",
+    "template_prefix": "K-",
+    "template_contract_from": 5,
+    "number_digits": 4,
+    "template_adrs": [
+      "K-0001-record-architecture-decisions.md",
+      "K-0002-agent-surface-and-discovery.md",
+      "K-0003-agent-control-flow-runtime.md",
+      "K-0004-project-templating-copier.md",
+      "K-0005-external-environment-manifest.md",
+      "K-0006-answer-retirement-via-migrations.md",
+      "K-0007-optional-showcase-and-project-owned-identity.md",
+      "K-0008-gated-module-contract-for-agent-interpretability.md",
+      "K-0009-release-identity-and-the-tag-ordering-rule.md",
+      "K-0010-generation-needs-trust-to-stamp-docs.md",
+      "K-0011-make-target-effect-labels.md",
+      "K-0012-child-process-environment-allowlist.md",
+      "K-0013-template-and-project-adr-number-spaces.md",
+      "K-0014-project-owned-structure-checks.md",
+      "K-0015-write-shape-exemptions-and-guarded-recipe-converse.md",
+      "K-0016-release-order-tag-before-verify.md",
+      "K-0017-gate-evidence-record.md",
+      "K-0018-model-endpoint-host-allowlist.md",
+      "K-0019-one-date-per-gate-run.md",
+      "K-0020-shared-compute-launcher.md",
+      "K-0021-imports-flow-up-a-configured-layer-order.md",
+      "K-0022-one-config-loader.md",
+      "K-0023-canary-gates-a-release-not-a-commit.md",
+      "K-0024-what-a-test-may-reach.md",
+      "K-0025-committed-secrets-keyed-gate-and-scanner.md",
+      "K-0026-agent-edits-cannot-reach-the-judge.md",
+      "K-0027-a-project-s-own-code-warns-until-a-hard-date.md",
+      "K-0028-one-way-to-name-a-document-format-version.md",
+      "K-0029-playbook-copies-are-skipped-by-lock-record-not-by-path.md",
+      "K-0030-excluded-trees-leave-a-git-ignored-tree-out-of-every-walk.md",
+      "K-0031-a-packaged-copy-of-the-child-environment-helper.md",
+      "K-0032-playbooks-come-from-agent-kit-not-the-vault.md",
+      "K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md",
+      "K-0034-a-project-proves-only-the-targets-it-changed.md"
+    ]
+  },
+  "refactor": {
+    "_comment": "Where the gated edit tool keeps its undo journal. See `refactor.*` in docs/reference/settings.md.",
+
+    "journal_path": ".evidence/refactor-journal.json"
+  },
+  "agents": {
+    "doc_style_guide": "docs/guides/doc-style.md",
+    "_comment": "What an agent's edit may never reach, and the limits on its model calls and tools. See `agents.*` in docs/reference/settings.md.",
+
+    "max_model_calls": 0,
+    "max_session_model_calls": 0,
+    "tool_timeout_seconds": 15000,
+    "tool_max_output_bytes": 67108864,
+    "tool_gate_margin_seconds": 150,
+    "protected_paths": {
+      ".claude": "the hooks and skills that launch the agents and run the gates on Stop",
+      ".copier-answers.yml": "the commit copier update merges from; absent in the template",
+      ".copier-answers.yml.jinja": "the twin .copier-answers.yml renders from; absent in a generated project",
+      ".git": "git's own state: .git/config can set core.fsmonitor, which runs inside the gate's own git status, .git/hooks run on commit, and in a linked worktree .git is the file naming the repository",
+      ".github": "the CI workflows that run make verify and gate a release",
+      ".gitignore.jinja": "the twin .gitignore renders from; absent in a generated project",
+      ".gitlab-ci.yml": "the GitLab CI adapter, which runs make verify's gates like the CI workflows; absent in the template",
+      ".gitlab-ci.yml.jinja": "the twin .gitlab-ci.yml renders from; absent in a generated project",
+      ".pre-commit-config.yaml": "the commit-time gate",
+      "CONVENTIONS.md": "the taxonomy check_structure enforces; approved text (R-AGT-33)",
+      "agents": "the brains, prompts and tool cards: an agent may not rewrite its own instructions or orchestration",
+      "api/rest_fastapi/export_openapi.py": "make check-openapi's checker, a gate make check-all runs from outside scripts/",
+      "config": "the judge's own configuration: project.json, this list included, and practices.json",
+      "copier.yml": "the template's migrations and excludes; absent in a generated project",
+      "docs/adr": "the decisions the gates enforce; accepted ADRs are immutable",
+      "docs/specs": "the requirements make trace holds tests to",
+      "evals": "make verify runs make eval",
+      "models": "the adapters and the allowed_hosts boundary",
+      "pyproject.toml": "ruff, mypy and pytest settings the lint, typecheck and test gates read",
+      "pyproject.toml.jinja": "the twin pyproject.toml renders from",
+      "runtimes": "the effect guard that bounds every agent step",
+      "scripts": "check_structure and the other gate scripts, run_make_target, and apply_refactor itself",
+      "tests": "the suite make test runs, conftest and the isolation guard included"
+    },
+    "protected_names": {
+      "*.spec.*": "a browser journey make test-fe-e2e runs (each app's e2e/*.spec.ts)",
+      "*.test.*": "a unit test make test-fe-unit runs (each app's src/**/*.test.ts and .test.tsx)",
+      ".gitattributes": "the attributes git status reads (filters, line endings), so they decide what the tree-changed check sees",
+      ".gitignore": "what git status leaves out in its directory, so what the tree-changed check and the gate evidence see",
+      ".gitleaks.toml": "the secret scanner's own config, which decides what the scan judges; scripts/scan_secrets.py refuses to scan beside one (secrets.scanner.refused_files)",
+      ".gitleaksignore": "the secret scanner's own ignore file, which decides what the scan judges; scripts/scan_secrets.py refuses to scan beside one (secrets.scanner.refused_files)",
+      "AGENTS.md": "agent rules in every directory; approved text",
+      "CLAUDE.md": "the one-line import of AGENTS.md",
+      "GNUmakefile": "make verify's own recipes; make reads all three names",
+      "Makefile": "make verify's own recipes; make reads all three names",
+      "conftest.py": "pytest loads a conftest.py above tests/ too, so one anywhere on the path changes what make test runs",
+      "eslint.config.js": "the frontend lint and test gates' settings, make test-fe",
+      "makefile": "make verify's own recipes; make reads all three names",
+      "package-lock.json": "pins the frontend gates' own toolchain (vitest, playwright, tsc, eslint) make fe-install installs",
+      "package.json": "the frontend lint and test gates' settings, make test-fe",
+      "playwright.config.ts": "the frontend lint and test gates' settings, make test-fe",
+      "tsconfig*.json": "the TypeScript settings make typecheck-fe reads; tsconfig.app.json and tsconfig.node.json hold the strict flags",
+      "vitest.config.ts": "the frontend lint and test gates' settings, make test-fe"
+    },
+    "editable_names": {
+      "README.md": "every roster row doc_reviewer fixes lives in a README.md (115 of 115 measured); the one switch a gate reads in a README, its `## What ships here` heading, is held by rosters.readmes in this protected file, so a README edit cannot turn check_S off"
+    }
+  },
+  "doc_drift": {
+    "check_name_guide": "docs/guides/doc-style.md",
+    "_comment": "What a shipped document may not say, and which documents the drift tests hold. See `doc_drift.*` in docs/reference/settings.md.",
+    
+    "history_paths": ["docs/internals/CHANGELOG.md", "docs/adr/", "docs/design/"],
+    "forbidden_phrases": {
+      "(?i)\\bon this host\\b": "a claim about one machine; name the condition instead",
+      "(?i)\\bthis host's\\b": "a claim about one machine; name the condition instead",
+      "(?:^|[\\s(`'\"])/home/[^/\\s]+/": "a personal home-directory path; name the directory's role instead",
+      "(?i)\\bnow\\s+(?:uses|reads|accepts|rejects|supports|requires|ships|runs)\\b": "temporal implementation claim; say what is true, not what changed",
+      "(?i)\\b(?:no\\s+longer\\s+(?:uses|accepts|rejects|supports|requires)|is\\s+no\\s+longer\\s+used)\\b": "temporal negative implementation claim; say what is true, not what changed",
+      "(?i)\\b(?:was|were|has\\s+been|have\\s+been)\\s+(?:changed|renamed|moved)\\s+(?:to|from)\\b": "passive modification report; say what is true, not what changed"
+    },
+    "one_hop": {
+      "README.md": [
+        "AGENTS.md",
+        "CONTRIBUTING.md",
+        "CONVENTIONS.md",
+      "docs/README.md",
+      "docs/guides/README.md",
+        "docs/guides/limits-and-troubleshooting.md",
+        "docs/guides/generate-and-upgrade.md",
+        "docs/reference/settings.md",
+        "docs/reference/features.md"
+      ],
+      "docs/README.md": [
+      "docs/guides/README.md",
+      "docs/adr/README.md",
+      "docs/adr/keel/README.md",
+        "CONVENTIONS.md",
+        "docs/reference/settings.md",
+        "docs/reference/features.md"
+      ]
+    },
+    "layout_heading": "Top-level layout",
+    "roster": "docs/guides/README.md",
+    "audiences": ["adopter", "contributor"],
+    "limits_guide": "docs/guides/limits-and-troubleshooting.md",
+    "upgrade_guide": "docs/guides/generate-and-upgrade.md",
+    "gate_target": "verify",
+    "settings_reference": "docs/reference/settings.md",
+    "features_reference": "docs/reference/features.md"
+  },
+  "document_kinds": {
+    "extra": {},
+    "extra_homes": {}
+  },
+  "status_transitions": {
+    "_comment": "Documents allowed to reopen after retirement, or ADRs to undo acceptance. See `status_transitions.*` in docs/reference/settings.md.",
+    "exempt": {}
+  },
+  "commit_subject": {
+    "types": [
+      "feat",
+      "fix",
+      "docs",
+      "test",
+      "refactor",
+      "ci",
+      "chore",
+      "style",
+      "perf",
+      "release"
+    ],
+    "scope_chars": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./,-",
+    "adoption_boundary": "ea1e5f707d5883317411371f775d17e7dc0c2ef8"
+  },
+  "work_naming": {
+    "_comment": "How a campaign, a slice and a commit trailer are named. See `work_naming.*` in docs/reference/settings.md.",
+
+    "plan_kinds": ["design"],
+    "slice_column": "Slice",
+    "campaign_id": "CMP-<n>",
+    "slice_id": "CMP-<n>.S<m>",
+    "backlog_id": "^[A-Z][A-Z0-9]*(?:-[A-Z][A-Z0-9]*)*-[1-9][0-9]*$",
+    "slice_trailer": "Slice",
+    "backlog_trailer": "Backlog",
+    "adoption_boundary": null
+  },
+  "make_targets": {
+    "_comment": "Which make targets the gate runner runs, and what excuses a target from a label or a proof. See `make_targets.*` in docs/reference/settings.md.",
+
+    "write_shape_exempt": {},
+    "pattern_rule_exempt": {},
+    "effect_proof_kept_dirs": {"XDG_CACHE_HOME": ".cache", "XDG_CONFIG_HOME": ".config", "XDG_DATA_HOME": ".local/share"},
+    "unattended_vars": ["CI", "RALPH"],
+    "gate_runner_var": "RALPH",
+    "gate_effects": ["local", "read"],
+    "write_shapes": [],
+    "area_dir": null,
+    "effect_proof_timeout_seconds": 1800,
+    "effect_proof_timeouts": {},
+    "effect_proof_skip": {
+      "test-changed": "reruns a cached selection or the whole suite on a cold cache, which holds this sweep; tests/integration/test_changed_tests_loop.py proves the recipe on two synthetic tests",
+      "fe-installed": "a fresh clone has no frontend install, which is red by design; tests/integration/test_setup_and_doctor.py proves both answers through make doctor, which writes no byte",
+      "doctor": "a fresh clone has no commit hook, recorded scanner or frontend install, which is red by design; tests/integration/test_setup_and_doctor.py proves it writes no byte and is clean after make setup",
+      "preflight": "a fresh clone has no recorded scanner or frontend dependencies, which is red by design; tests/integration/test_preflight.py proves refusal and a silent installed pass",
+      "new": "generates a project outside the tree and needs DEST and a clean checkout",
+      "audit-project": "audits another project's tree and needs DEST; the template checkout proves it read-only in tests/integration/test_copier_audit.py, a whole-tree hash of DEST with .git included (in a generated project the target is a stub naming the template)",
+      "run-api": "a dev server that never exits",
+      "run-web": "a dev server that never exits and needs npm",
+      "test-ship": "repeats renderer tests already in test; tests/integration/test_copier_ship_set.py proves the real recipe runs exactly a scratch-configured set and refuses an empty set",
+      "test-fast": "runs the suite without the ship set, which holds this sweep, so it would run itself; tests/integration/test_fast_selection.py proves the selection and its refusals",
+      "test": "runs the whole suite, which holds this sweep, so it would run itself; tests/integration/test_write_guard.py runs its make-driving cases through the gate runner",
+      "integration": "runs the integration suite, which holds this proof",
+      "long-scripts": "judges recorded runs, and .launch/durations.json is git-ignored so a fresh clone has none, which is red by design (a pass over zero runs fails); tests/integration/test_launcher.py proves it read-only with a whole-tree digest",
+      "secret-scan": "runs the scanner `make secrets-install` records, and secrets.scanner.record_file is git-ignored so a fresh clone has none, which is red by design (exit 11, never a skip); tests/integration/test_secret_scan.py proves the history scan leaves what git lists unchanged",
+      "verify": "runs `test`, which holds this proof",
+      "test-fe": "with a frontend app present, a hermetic clone has no node_modules, which is red by design (a suite over zero apps' tests fails); tests/integration/test_gate_scope.py drives it",
+      "test-fe-unit": "with a frontend app present, a hermetic clone has no node_modules, which is red by design (a suite over zero apps' tests fails); tests/integration/test_gate_scope.py drives it",
+      "test-fe-e2e": "with a frontend app present, a hermetic clone has no node_modules, which is red by design (a suite over zero apps' tests fails); tests/integration/test_gate_scope.py drives it"
+    },
+    "empty_test_selections": {},
+    "gate_vars": ["PY"],
+    "gate_timeout_seconds": 14400,
+    "gate_stop_grace_seconds": 15
+  },
+  "evidence": {
+    "_comment": "Where make verify writes its record, and the one date a gate run calls today. See `evidence.*` in docs/reference/settings.md.",
+
+    "dir": ".evidence",
+    "run_date": {
+      "env": "KEEL_GATE_RUN_DATE",
+      "max_age_days": 1
+    },
+    "schema": "config/evidence/gate-record.schema.json"
+  },
+  "canary": {
+    "_comment": "Which projects keel's release canary renders and verifies; read in the template only. See `canary.*` in docs/reference/settings.md.",
+
+    "answer_sets": {
+      "default": {},
+      "skeleton": {"frontend_stack": "none", "shell": false, "showcase": false, "transports": ["grpc"]}
+    },
+    "scratch_root": ".canary",
+    "step_timeout_minutes": 90,
+    "workers": 1
+  },
+  "ci_pipeline": {
+    "_comment": "The CI steps, stated once; every CI adapter file runs exactly these. See `ci_pipeline.*` in docs/reference/settings.md.",
+
+    "adapters": {"github": ".github/workflows/ci.yml", "gitlab": ".gitlab-ci.yml"},
+    "gitlab_image": "ci-image.example.invalid/python{python}-node{node_major}",
+    "marker": "# keel-adapter: {adapter}",
+    "steps": [
+      {"run": "index=$(python scripts/install_sources.py python_index) && pip install -e \".[dev,template]\" ${index:+--index-url \"$index\"}"},
+      {"run": "src=$(mktemp -d) && git clone --quiet https://github.com/JuanSync7/juansync-synapse.git \"$src/juansync-synapse\" && git -C \"$src/juansync-synapse\" checkout --quiet 533c486407159fe8265d344846bd86698b6f8c16 && python scripts/sync_vendor.py \"$src\""},
+      {"run": "make secrets-install"},
+      {"run": "make secret-scan"},
+      {"run": "make fe-install"},
+      {"run": "make check-all"},
+      {"run": "make lint"},
+      {"run": "make typecheck"},
+      {"run": "make site-data"},
+      {"run": "make test", "env": {"KEEL_REQUIRED_EXTRAS": "template,dev,transport,secrets"}},
+      {"run": "make trace"},
+      {"run": "make eval"},
+      {"run": "make fe-browsers FE_BROWSER_FLAGS=--with-deps"},
+      {"run": "make test-fe"},
+      {"run": "make test-sh"}
+    ]
+  },
+  "install_sources": {
+    "_comment": "The mirror each install command fetches from; null keeps the tool's own setting. See `install_sources.*` in docs/reference/settings.md.",
+
+    "browser_download_host": null,
+    "npm_registry": null,
+    "python_index": null
+  },
+  "toolchain": {
+    "_comment": "The Node, Python and runner versions CI uses. See `toolchain.*` in docs/reference/settings.md.",
+
+    "node_major": 24,
+    "python": "3.11",
+    "runner_images": ["ubuntu-24.04"]
+  },
+  "venv": {
+    "_comment": "The pyproject.toml extras that must be installed before a gate runs. See `venv.*` in docs/reference/settings.md.",
+
+    "extras": ["dev"]
+  },
+  "dependency_audit": {
+    "_comment": "What make fe-audit fails on, and each advisory it accepts until a date. See `dependency_audit.*` in docs/reference/settings.md.",
+
+    "accepted": {},
+    "fail_at": "high",
+    "max_review_days": 90,
+    "max_shown_chars": 500,
+    "timeout_seconds": 120
+  },
+  "launcher": {
+    "_comment": "Where a long script runs: this host, this host at low priority, or a farm. See `launcher.*` in docs/reference/settings.md.",
+
+    "own_hosts_file": "config/own-hosts.local.json",
+    "durations_file": ".launch/durations.json",
+    "long_after_seconds": 600,
+    "long_scripts": {
+      "make verify": {"cpus": 8, "mem_gb": 16, "minutes": 180},
+      "make test": {"cpus": 8, "mem_gb": 16, "minutes": 120},
+      "make canary": {"cpus": 8, "mem_gb": 16, "minutes": 360}
+    },
+    "default_size": {"cpus": 4, "mem_gb": 8, "minutes": 120},
+    "local_only": {},
+    "credentials": {},
+    "limited": {"niceness": 10},
+    "spare": {"max_load_per_cpu": 0.25},
+    "farm": {
+      "adapter": "none",
+      "wait_seconds": 900,
+      "adapters": {
+        "none": {"kind": "none"},
+        "slurm": {
+          "kind": "argv",
+          "submit": ["srun", "--export=ALL", "--immediate={wait_seconds}", "--cpus-per-task={cpus}", "--mem={mem_gb}G", "--time={minutes}", "--"],
+          "env": {"SLURM_EXIT_IMMEDIATE": "{not_allocated_status}", "SLURM_EXIT_ERROR": "{farm_error_status}"},
+          "not_allocated_status": 251,
+          "farm_error_status": 252,
+          "inside_env": ["SLURM_JOB_ID"]
+        }
+      }
+    }
+  },
+  "evals": {
+    "_comment": "The eval suites' pass mark, and the cap on what a live run may call. See `evals.*` in docs/reference/settings.md.",
+
+    "case_schema": "config/evals/eval-case.schema.json",
+    "report_schema": "config/evals/eval-report.schema.json",
+    "dataset_dir": "evals/datasets",
+    "report_dir": ".evidence/evals",
+    "threshold": 1.0,
+    "live": {"model": null, "max_calls": 0, "model_options": {}},
+    "spend_basis": {"*": "unknown"}
+  },
+  "child_env": {
+    "_comment": "The only environment variables a process keel starts inherits. See `child_env.*` in docs/reference/settings.md.",
+
+    "config_injection_names": ["GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"],
+    "config_injection_prefixes": ["GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"],
+    "credential_value_patterns": {
+      "authorization-header": "(?i)(?:^|[^a-z0-9-])(?:proxy-)?authorization\\s*:(?:\\s+|\\s*[a-z][a-z0-9-]*\\s+)\\S",
+      "http-authorization": "^\\s*(?i:(?:(?:proxy-)?authorization\\s*:\\s*)?(?:basic|bearer|digest|negotiate|token))\\s+(?=\\S*[^a-z\\s])[A-Za-z0-9._~+/-]{12,}=*\\s*$",
+      "json-web-token": "(?:^|[^A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\\.eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]*",
+      "opaque-token": "^\\s*(?![\\s_~+=-])(?=(?:[^0-9]*[0-9]){2})(?=(?:[^A-Z]*[A-Z]){2})(?=(?:[^a-z]*[a-z]){2})[A-Za-z0-9_~+=-]{32,}\\s*$",
+      "private-key": "-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----"
+    },
+    "login_name_schemes": ["git+ssh", "sftp", "ssh", "ssh+git"],
+    "names": [
+      "ALL_PROXY",
+      "GIT_CEILING_DIRECTORIES",
+      "GIT_CONFIG_GLOBAL",
+      "GIT_CONFIG_NOSYSTEM",
+      "GIT_CONFIG_SYSTEM",
+      "HOME",
+      "HTTPS_PROXY",
+      "HTTP_PROXY",
+      "KEEL_GATE_RUN_DATE",
+      "KEEL_REQUIRED_EXTRAS",
+      "KEEL_TEST_SCRATCH",
+      "LANG",
+      "LANGUAGE",
+      "LOGNAME",
+      "NODE_EXTRA_CA_CERTS",
+      "NO_PROXY",
+      "PATH",
+      "PLAYWRIGHT_BROWSERS_PATH",
+      "REQUESTS_CA_BUNDLE",
+      "SHELL",
+      "SOURCE_DATE_EPOCH",
+      "SSL_CERT_DIR",
+      "SSL_CERT_FILE",
+      "TEMP",
+      "TERM",
+      "TMP",
+      "TMPDIR",
+      "TZ",
+      "USER",
+      "VIRTUAL_ENV",
+      "XDG_CACHE_HOME",
+      "XDG_CONFIG_HOME",
+      "XDG_DATA_HOME",
+      "all_proxy",
+      "http_proxy",
+      "https_proxy",
+      "no_proxy"
+    ],
+    "prefixes": ["LC_"],
+    "repo_context_names": [
+      "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+      "GIT_COMMON_DIR",
+      "GIT_DIR",
+      "GIT_GRAFT_FILE",
+      "GIT_IMPLICIT_WORK_TREE",
+      "GIT_INDEX_FILE",
+      "GIT_NAMESPACE",
+      "GIT_NO_REPLACE_OBJECTS",
+      "GIT_OBJECT_DIRECTORY",
+      "GIT_PREFIX",
+      "GIT_QUARANTINE_PATH",
+      "GIT_REPLACE_REF_BASE",
+      "GIT_SHALLOW_FILE",
+      "GIT_WORK_TREE"
+    ],
+    "credentialed_values": {}
+  },
   "layers": {
+    "frontend": {
+      "stack": "react-vite",
+      "language": "typescript",
+      "root": "src/frontend",
+      "available": ["react-vite"],
+      "journey": {
+        "_comment": "The server and browser the frontend browser test uses. See `layers.frontend.journey.*` in docs/reference/settings.md.",
+
+        "host": "127.0.0.1",
+        "port": 4391,
+        "server_timeout_ms": 120000,
+        "browser_executable": null
+      },
+      "browser_probe": {
+        "_comment": "Preflight's browser-registry probe reads these limits; the browser runner does not.",
+
+        "timeout_seconds": 10,
+        "stderr_max_chars": 240
+      }
+    },
     "backend": {
       "language": "python",
       "python": ">=3.11",
-      "path": "src/pyverdex"
+      "path": "src/backend"
+    },
+    "app": {
+      "language": "python",
+      "path": "src/app",
+      "module": "app"
     }
   },
   "transports": {
-    "enabled": [],
-    "available": {}
+    "_comment": "The transports this project serves, and each server's limits. See `transports.*` in docs/reference/settings.md.",
+
+    "extras": {"rest": "transport"},
+    "enabled": ["rest", "mcp"],
+    "available": {
+      "rest": "api/rest_fastapi",
+      "mcp": "mcp"
+    },
+    "mcp": {"max_request_bytes": 8388608},
+    "grpc": {"host": "127.0.0.1", "port": 50051, "workers": 8},
+    "rest": {"port": 8000, "cors_origins": []},
+    "serve": {"memory_cap_mb": 4096, "shutdown_grace_seconds": 10}
+  },
+  "e2e": {
+    "_comment": "How the end-to-end gate finds every endpoint, and which need no scenario. See `e2e.*` in docs/reference/settings.md.",
+
+    "scenario_dir": "tests/e2e",
+    "marker": "endpoint",
+    "sources": {
+      "mcp": "mcp-stdio",
+      "rest": "openapi"
+    },
+    "openapi_exporter": "export_openapi.py",
+    "list_timeout_s": 30,
+    "mcp_env": {
+      "KEEL_MCP_MODEL": "fake"
+    },
+    "apps": {},
+    "exempt": {},
+    "server": {
+      "host": "127.0.0.1",
+      "app": "app:app",
+      "probe_path": "/health",
+      "ready_timeout_s": 30,
+      "probe_interval_s": 0.1,
+      "request_timeout_s": 30,
+      "stop_timeout_s": 10
+    }
+  },
+  "secrets": {
+    "_comment": "Which files the committed-secret gate reads, and the pinned secret scanner. See `secrets.*` in docs/reference/settings.md.",
+
+    "dotenv_files": [".env", ".env.*"],
+    "json_files": ["*.json"],
+    "scanner": {
+      "exclusions": {"config/shipped-targets.json": {"generic-api-key": "the file records a content hash for each make target, and the scanner reads the hash beside the target name secret-scan as a key; it is a hash of the Makefile recipe, written by scripts/jobs/record_shipped_targets.py, not a credential"}},
+      "download_max_bytes": 104857600,
+      "download_timeout_seconds": 60,
+      "history_log_opts": ["--all"],
+      "install_root": "~/.cache/pyverdex/tools",
+      "leak_exit_code": 77,
+      "name": "gitleaks",
+      "record_file": ".secret-scan/scanner.json",
+      "refused_files": [".gitleaks.toml", ".gitleaksignore"],
+      "release_assets": {
+        "darwin-arm64": {"file": "gitleaks_8.30.1_darwin_arm64.tar.gz", "sha256": "b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5"},
+        "darwin-x86_64": {"file": "gitleaks_8.30.1_darwin_x64.tar.gz", "sha256": "dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709"},
+        "linux-aarch64": {"file": "gitleaks_8.30.1_linux_arm64.tar.gz", "sha256": "e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080"},
+        "linux-x86_64": {"file": "gitleaks_8.30.1_linux_x64.tar.gz", "sha256": "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"}
+      },
+      "release_url": "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1",
+      "rev": "v8.30.1"
+    }
+  },
+  "shell": {
+    "_comment": "Which files are shell scripts, and the tools that lint, format and test them. See `shell.*` in docs/reference/settings.md.",
+
+    "enabled": true,
+    "excluded_paths": {},
+    "formatter": "shfmt",
+    "linter": "shellcheck",
+    "no_scripts": "pyverdex ships no shell script or shell test yet. Set this to null when it adds its first.",
+    "script_suffixes": [".sh", ".bash"],
+    "shebang_shells": ["sh", "bash"],
+    "test_runner": "bats",
+    "test_suffixes": [".bats"]
+  },
+  "test_quality": {
+    "_comment": "What a test must assert, and which tests may not use a mock. See `test_quality.*` in docs/reference/settings.md.",
+
+    "assertions": {
+      "consumers": {
+        "all": "only",
+        "any": "only",
+        "dict": "only",
+        "frozenset": "only",
+        "list": "only",
+        "max": "only",
+        "min": "only",
+        "next": "first",
+        "set": "only",
+        "sorted": "only",
+        "sum": "only",
+        "tuple": "only"
+      },
+      "roots": ["tests"],
+      "helper_depth": 3,
+      "exempt": {
+        "tests/unit/models/test_budget.py::test_a_resume_on_the_approved_model_within_the_count_passes": "models/budget.py approve_resume returns None and its contract is that it does not raise; its refusals are asserted by the tests beside it.",
+        "tests/unit/models/test_budget.py::test_a_resume_with_the_flags_it_was_started_with_passes": "models/budget.py approve_same_flags returns None and its contract is that it does not raise; its refusals are asserted by the tests beside it.",
+        "tests/unit/models/test_budget.py::test_a_per_question_cap_within_the_total_or_a_total_of_zero_passes": "models/budget.py check_session_total returns None and its contract is that it does not raise; its refusal is asserted by the test beside it."
+      }
+    },
+    "realness": {
+      "roots": ["tests/e2e"],
+      "exempt": {}
+    }
+  },
+  "tests": {
+    "ship_set": [],
+    "full_gate_options": {
+      "--dist": {
+        "kind": "value",
+        "values": ["worksteal"],
+        "_comment": "Work stealing changes worker scheduling without changing test selection."
+      },
+      "-q": {
+        "kind": "flag",
+        "_comment": "Quieter reporting does not change test selection."
+      },
+      "-v": {
+        "kind": "flag",
+        "_comment": "Verbose reporting does not change test selection."
+      },
+      "-s": {
+        "kind": "flag",
+        "_comment": "Disabling capture keeps the same tests."
+      },
+      "-x": {
+        "kind": "flag",
+        "_comment": "Stopping at the first failure cannot produce a false pass."
+      },
+      "-l": {
+        "kind": "flag",
+        "_comment": "Showing locals changes failure reports only."
+      },
+      "-r": {
+        "kind": "value",
+        "_comment": "Selecting summary categories changes reporting only."
+      },
+      "-W": {
+        "kind": "value",
+        "_comment": "Warning filters do not select tests; colons belong to their value."
+      },
+      "-p": {
+        "kind": "value",
+        "_comment": "Only disabling the cache provider is harmless; other plugins can change collection.",
+
+        "values": [
+          "no:cacheprovider"
+        ]
+      },
+      "--tb": {
+        "kind": "value",
+        "_comment": "Traceback style changes reporting only."
+      },
+      "--color": {
+        "kind": "value",
+        "_comment": "Terminal color changes reporting only."
+      },
+      "--durations": {
+        "kind": "value",
+        "_comment": "Duration reporting keeps the same tests."
+      },
+      "--keel-full-gate": {
+        "kind": "flag",
+        "_comment": "The Makefile flag enables the guard itself."
+      },
+      "-n": {
+        "kind": "value",
+        "_comment": "The Makefile distributes the same suite over xdist workers."
+      },
+      "--junitxml": {
+        "kind": "value",
+        "_comment": "The Makefile report path records results without selecting tests."
+      }
+    },
+    "_comment": "Where test scratch lives, what a test may reach outside itself, and how the suite runs. See `tests.*` in docs/reference/settings.md.",
+
+    "cache_dir": ".pytest_cache",
+    "cache_max_entries": 256,
+    "child_timeout_seconds": 600,
+    "durations": 10,
+    "scratch_root": "~/.cache/pyverdex/tests",
+    "memory_scratch_root": "/dev/shm/pyverdex-tests",
+    "memory_scratch_min_free_mb": 4096,
+    "workers": 4,
+    "isolation": {
+      "tiers": {
+        "unit": {"network": "none", "writes": "temp", "stores": "temp"},
+        "integration": {"network": "loopback", "writes": "temp", "stores": "temp"},
+        "e2e": {"network": "loopback", "writes": "temp", "stores": "temp"},
+        "smoke": {"network": "any", "writes": "temp", "stores": "temp"}
+      },
+      "exempt": {
+        "network": {},
+        "writes": {},
+        "stores": {}
+      },
+      "stores": []
+    },
+    "root_config": {
+      "excused": {
+        "agents/doc_reviewer/_brain.py:review": {
+          "reason": "The resumed-guide check calls the callback returned by _withhold(root), a call on a result outside the discovery grammar. _withhold reads the normalized review root before returning the per-path visibility predicate.",
+          "sites": 1
+        },
+        "agents/doc_reviewer/_brain.py:_plan": {
+          "reason": "Its root arrives in the runtime's state dictionary, which the agent's review() fills from the root its caller parsed (scripts/doc_review.py passes the --root it parsed through corpus_level.checkout), so no static reading can follow the model step's lambda to the loader.",
+          "sites": 1
+        },
+        "agents/practice_refactor/_brain.py:_plan": {
+          "reason": "Its root arrives in the runtime's state dictionary, which the agent's refactor() fills from the root its caller parsed (scripts/refactor_practice.py passes the --root it parsed through corpus_level.checkout), so no static reading can follow the model step's lambda to the loader.",
+          "sites": 1
+        },
+        "scripts/pytest_markers.py:_test_inventory": {
+          "reason": "The name resolver it calls is a function returned by _import_resolver, a call on a result outside the discovery grammar. That function reads only the syntax tree it was built from and takes no root, so no root can reach the loader through it.",
+          "sites": 1
+        },
+        "scripts/pytest_markers.py:nonrunning_tests": {
+          "reason": "The name resolver it calls is a function returned by _import_resolver, a call on a result outside the discovery grammar. That function reads only the syntax tree it was built from and takes no root, so no root can reach the loader through it.",
+          "sites": 1
+        },
+        "scripts/launch.py:load_launcher_config": {
+          "reason": "The _credential call returns a nested validator callable outside the discovery grammar, while launch.py and long_scripts.py both supply this function with the manifest read by config_loader.read from their parsed --root.",
+          "sites": 1
+        }
+      }
+    }
+  },
+  "traceability": {
+    "_comment": "How a requirement is written, and how a test names the one it proves. See `traceability.*` in docs/reference/settings.md.",
+
+    "id_prefixes": [
+      {
+        "prefix": "REQ-",
+        "family": "requirement",
+        "digits": 4,
+        "source": "self"
+      }
+    ],
+    "specs_root": "docs/specs",
+    "tests_root": "tests",
+    "marker": "req",
+    "gaps": {},
+    "no_requirements": null,
+    "matrix_path": ".evidence/traceability/matrix.json",
+    "matrix_schema": "config/traceability/matrix.schema.json",
+    "statuses": ["proposed", "accepted", "implemented", "withdrawn"],
+    "ears_modal": "shall",
+    "ears_patterns": [
+      {"pattern": "ubiquitous", "opener": "The", "separator": null},
+      {"pattern": "event-driven", "opener": "When", "separator": ", the "},
+      {"pattern": "state-driven", "opener": "While", "separator": ", the "},
+      {"pattern": "unwanted-behaviour", "opener": "If", "separator": ", then the "},
+      {"pattern": "optional-feature", "opener": "Where", "separator": ", the "}
+    ]
   },
   "runtimes": {
-    "default": "langgraph",
+    "_comment": "The agent engines this project ships, and the cap on a run's steps. See `runtimes.*` in docs/reference/settings.md.",
+
+    "default": "inprocess",
+    "max_steps": 10000,
     "available": {
-      "langgraph": "src/pyverdex"
+      "inprocess": "runtimes",
+      "langgraph": "runtimes"
     }
+  },
+  "models": {
+    "_comment": "The model adapters this project ships, and each one's hosts, credentials and limits. See `models.*` in docs/reference/settings.md.",
+
+    "default": "claude-code-headless",
+    "available": {
+      "claude-code-headless": "models",
+      "openai-compatible": "models",
+      "fake": "models"
+    },
+    "options": {},
+    "max_reply_bytes": 8388608,
+    "timeout_seconds": {
+      "claude-code-headless": 600,
+      "openai-compatible": 60
+    },
+    "allowed_hosts": {
+      "openai-compatible": []
+    },
+    "credential_env": {
+      "claude-code-headless": ["ANTHROPIC_API_KEY", "CLAUDE_CONFIG_DIR"],
+      "openai-compatible": ["OPENAI_API_KEY"]
+    }
+  },
+  "packaged_child_env": {
+    "_comment": "Where src/ code keeps its packaged copy of the child-environment helper. See `packaged_child_env.*` in docs/reference/settings.md.",
+
+    "path": "src/pyverdex/childenv"
+  },
+  "import_layers": {
+    "_comment": "The order imports may flow in: a file never imports from a higher layer. See `import_layers.*` in docs/reference/settings.md.",
+
+    "bare_name_collisions": {
+      "src/app | api/rest_fastapi/app.py": "Both public names are retained: the composition package and the documented REST app:app entry. REST sibling imports and exporters load by file under unique names; imported REST entries restore sys.path. The generic tests/live_server.py route walker uses the configured bare name in its child."
+    },
+    "search_roots": ["", "src/", "tests/", "scripts/", "scripts/jobs/", "scripts/hooks/", "scripts/agent_surface/", "mcp/", "api/rest_fastapi/", "tests/integration/"],
+    "order": [
+      ["scripts/import_paths.py", "scripts/module_identity.py", "scripts/atomic_write.py", "scripts/bounded_match.py", "scripts/child_env.py", "scripts/config_loader.py", "scripts/corpus_level.py", "scripts/exit_codes.py", "scripts/optional_import.py", "scripts/resource_limits.py", "scripts/tool_reports.py"],
+      ["src/shared"],
+      ["src/backend", "src/pyverdex"],
+      ["src/app"],
+      ["models", "runtimes"],
+      ["agents"],
+      ["evals"],
+      ["api", "mcp", "demo", "examples"],
+      ["scripts"],
+      ["tests"]
+    ],
+    "may_end_the_process": {
+      "scripts/jobs/conflict_guard.py": "exit_if_conflicted runs in a job's entry block before the job imports anything else of the project, so there is no main yet to return a member to, and the job's next import may be the conflicted file; it ends the process through exit_codes.fail, imported only at that moment"
+    }
+  },
+  "config_reads": {
+    "_comment": "Where the config-read gate looks, and the files excused from reading through the loader. See `config_reads.*` in docs/reference/settings.md.",
+    "test_helpers_root": "tests",
+    "roots": ["agents", "api", "demo", "evals", "mcp", "models", "runtimes", "scripts", "src"],
+    "allowed": {
+      "scripts/jobs/declare_no_app.py": "rewrites the manifest's text in place, so it reads the file as text to edit, not as configuration",
+      "scripts/jobs/restamp_docs.py": "reads the manifest's raw bytes to find a merge-conflict marker before anything parses it, not a configured value",
+      "src/pyverdex/llm.py": "llm_available asks only whether ANTHROPIC_API_KEY is set, to choose between calling the model and the logged pass-through; the installed product cannot import scripts/config_loader.py, and the key's value is read by the Anthropic client, not here",
+      "src/backend/shared/__init__.py": "opens the manifest for the project name at import time; through the loader, a read at import would write a default line in every process that imports the package, and whether it should is not decided"
+    },
+    "generic": {
+      "scripts/child_env.py": {"reason": "builds a child's environment: it walks the whole parent environment and copies each variable the allowlist or a configured prefix names, so no variable name is spelled in the code", "sites": 6},
+      "scripts/launch.py": {"reason": "tests whether any variable a farm adapter's configured inside_env names is set, so the names come from config/project.json and no variable name is spelled in the code", "sites": 1},
+      "scripts/run_make_target.py": {"reason": "forwards each variable config/project.json make_targets.gate_vars names from the environment to make's command line, so the names come from config and no variable name is spelled in the code", "sites": 3},
+      "tests/hermetic_git.py": {"reason": "builds a git child's environment from the whole parent environment minus the repository context, so it spells no variable name", "sites": 1},
+      "src/pyverdex/procenv.py": {"reason": "hands a child each variable the operator declared for this run and the parent holds, so the names come from the run's settings and no variable name is spelled in the code", "sites": 2},
+      "tests/isolation_guard.py": {"reason": "resolves the scratch root from a mapping it defaults to os.environ, saves and restores the temporary-directory variables it lists, and points children at a scratch root by diffing the whole environment, so it spells no variable name at the read", "sites": 8}
+    }
+  },
+  "pattern_allowlist": {
+    "_comment": "The files that may still use re, each with its reason and exact count. See `pattern_allowlist.*` in docs/reference/settings.md.",
+    "allowed": {
+      "models/openai_compatible.py": {"reason": "matches a bounded finish-reason token in unstructured upstream diagnostics", "sites": 1},
+      "scripts/config_loader.py": {"reason": "matches configured regex syntax, history options, path and identifier spellings and diagnostic controls, all text-level constraints", "sites": 7},
+      "tests/integration/test_config_reads_gate.py": {"reason": "matches shell comment boundaries in source fragments without executing a shell parser", "sites": 1},
+      "models/redaction.py": {"reason": "matches escaped secret spellings in arbitrary text with literal replacement, which has no document grammar", "sites": 2},
+      "scripts/jobs/finish_update.py": {"reason": "matches repository shorthand prefixes in source strings, a token grammar rather than a document", "sites": 4},
+      "scripts/optional_import.py": {"reason": "matches requires-python clauses in source text to bootstrap before TOML dependencies are available", "sites": 2},
+      "tests/integration/test_e2e_coverage.py": {"reason": "matches endpoint identities, protobuf declarations and diagnostic locations with source scanners that retain line numbers", "sites": 9},
+      "tests/integration/test_evals_live_stub.py": {"reason": "matches URL-origin spans embedded in unstructured HTTP-error diagnostics", "sites": 1},
+      "scripts/make_help.py": {"reason": "matches annotated make-help lines from grep output, a line format rather than executable make syntax", "sites": 1},
+      "tests/integration/test_makefile_docs_gate.py": {"reason": "matches lists of make targets, a quoted recipe line, a workers flag and prose claims in documentation without rendering it", "sites": 12},
+      "scripts/jobs/build_corpus.py": {"reason": "matches path, list, owner, heading, acronym, word and sentence tokens in prose without a document-wide parser", "sites": 10},
+      "tests/integration/test_config_default_lines_docs.py": {"reason": "matches inline code spans in default-notice prose without rendering Markdown", "sites": 1},
+      "tests/integration/test_release_identity.py": {"reason": "matches release-version headings in changelog source without rendering Markdown", "sites": 2},
+      "tests/script_copy.py": {"reason": "matches script path tokens in make recipe source, including substitutions, without executing make", "sites": 1},
+      "tests/integration/test_practice_refactor.py": {"reason": "matches path field lines in free-form refactor prompts without a structured prompt parser", "sites": 2},
+      "tests/integration/test_gate_scope.py": {"reason": "matches dependency, recipe, configuration and documentation spellings for static gate assertions without executing them", "sites": 31},
+      "scripts/commit_subject.py": {"reason": "matches configured commit-subject tokens and delimiters, a project-specific text grammar", "sites": 3},
+      "tests/integration/test_doc_drift.py": {"reason": "matches prose citations, path and port spellings, template tags and source tokens without executing or rendering them", "sites": 25},
+      "tests/integration/test_work_trailers.py": {"reason": "matches commit trailer keys and values, including configured work keys, in a project-specific line grammar", "sites": 4},
+      "scripts/check_structure.py": {"reason": "matches document, make, shell, identifier and suppression tokens in source-preserving static scanners", "sites": 86},
+      "scripts/markdown_reader.py": {"reason": "matches CommonMark block, span, heading and link tokens in a source-preserving reader that keeps line numbers", "sites": 35},
+      "scripts/assemble_fragments.py": {"reason": "matches fragment names, release tokens, Markdown rows and freshness stamps while preserving source layout", "sites": 17},
+      "scripts/jobs/review_docs.py": {"reason": "matches freshness, Git filter, prose opener and path tokens in source-preserving document review", "sites": 10},
+      "tests/ci_adapters.py": {"reason": "matches action pins, version comments, environment prefixes and YAML boolean spellings in workflow source without executing it", "sites": 9},
+      "tests/makefile_judge.py": {"reason": "matches make and shell token boundaries for static recipe analysis without executing either language", "sites": 54},
+      "tests/integration/test_reference_drift.py": {"reason": "matches make, environment, condition and catalogue token spellings in source without executing their languages", "sites": 25},
+      "tests/integration/test_exit_gate.py": {"reason": "matches shell escape, assignment, exit and function token spellings for static analysis without executing scripts", "sites": 16},
+      "tests/integration/test_frontend_lockfile_gate.py": {"reason": "matches the sorted FE_APPS declaration spelling in make source without executing it", "sites": 2},
+      "scripts/jobs/conflict_guard.py": {"reason": "matches conflict-refusal diagnostics and their file-and-line items, a bootstrap text protocol", "sites": 4},
+      "scripts/check_practices.py": {"reason": "matches practice-ok directive text inside tokenized source comments, a project-specific grammar", "sites": 1},
+      "scripts/preflight.py": {"reason": "matches error prefixes in unstructured Node probe diagnostics", "sites": 1},
+      "scripts/check_generic.py": {"reason": "matches registry identifiers and generic-ok source comments, project-specific token grammars", "sites": 2},
+      "scripts/jobs/declare_no_app.py": {"reason": "matches manifest blocks, make directives and variable tokens while preserving source layout during removal", "sites": 7},
+      "tests/integration/test_install_sources_gate.py": {"reason": "matches python and pip executable-name spellings in shell tokens already split by shlex", "sites": 2},
+      "scripts/run_make_target.py": {"reason": "matches make targets, variable assignments and safe interpreter-path spellings, lexical constraints rather than document syntax", "sites": 3},
+      "scripts/check_toolchain.py": {"reason": "matches the full Node version reply, including suffix spelling, a probe-specific text format", "sites": 1},
+      "scripts/audit_dependencies.py": {"reason": "matches URL, auth, token, clause and error spans in arbitrary npm diagnostics, which have no uniform structured grammar", "sites": 44},
+      "scripts/query_corpus.py": {"reason": "matches search-word tokens in corpus prose, which has no structured parser", "sites": 1},
+      "scripts/jobs/resolve_stamp_conflicts.py": {"reason": "matches date and schema-line spellings in conflict hunks while preserving their source layout", "sites": 2},
+      "scripts/launch.py": {"reason": "matches placeholder, environment, adapter and control-character tokens in launcher strings, lexical constraints rather than documents", "sites": 5},
+      "tests/selection_guard.py": {"reason": "matches marker identifiers and pytest option spellings, lexical constraints beyond argument splitting", "sites": 2},
+      "scripts/child_env.py": {"reason": "matches environment, adapter, URL and credential token spellings before passing constrained values to children", "sites": 14},
+      "evals/_dataset.py": {"reason": "matches case slugs and digest spellings, lexical constraints beyond dataset decoding", "sites": 2},
+      "scripts/gate_evidence.py": {"reason": "matches gate identifier and make goal spellings, lexical constraints before constructing evidence paths", "sites": 2},
+      "scripts/traceability.py": {"reason": "matches requirement prefixes, heading closers and setext underlines in a source-preserving requirement reader", "sites": 4},
+      "tests/live_server.py": {"reason": "matches module:attribute application names before dynamic import, a token grammar beyond argument parsing", "sites": 1},
+      "tests/integration/test_aad_conformance.py": {"reason": "matches served agent slug spelling, a lexical constraint beyond JSON decoding", "sites": 1}
+    }
+  },
+  "defence_record": {
+    "no_documents": null,
+    "exempt": {}
+  },
+  "expiring_tier": {
+    "_comment": "Until when a generated project's recorded gate findings only warn. See `expiring_tier.*` in docs/reference/settings.md.",
+
+    "baseline": "config/gate-baseline.json",
+    "expires": "2027-01-31"
+  },
+  "change_comments": {
+    "_comment": "The openers that mark a code comment as reporting a change. See `change_comments.*` in docs/reference/settings.md.",
+
+    "phrases": ["now", "no longer", "previously", "was changed", "added", "fixed", "used to", "as of", "new:", "changed", "removed", "renamed", "moved"],
+    "directives": ["!", "type:", "noqa", "pragma", "fmt:"]
+  },
+  "practices": {
+    "_comment": "Turns on the coding-practice profiles config/practices.json defines. See `practices.*` in docs/reference/settings.md.",
+
+    "profiles": {
+      "ai": true,
+      "cuda": false,
+      "langgraph": true
+    }
+  },
+  "reference_fragments": {
+    "root": "docs/reference",
+    "folder_suffix": ".d",
+    "suffix": ".part",
+    "sets": []
+  },
+  "changelog": {
+    "path": "docs/internals/CHANGELOG.md",
+    "headings": {
+      "categories": ["Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"],
+      "unreleased": "[Unreleased]",
+      "release_pattern": "\\[([0-9]+\\.[0-9]+\\.[0-9]+)\\] — [0-9]{4}-[0-9]{2}-[0-9]{2}"
+    }
+  },
+  "tool_spec": {
+    "_comment": "The file that defines a tool spec's own frontmatter. See `tool_spec.*` in docs/reference/settings.md.",
+
+    "schema": "config/tool_spec/tool-spec.schema.json"
+  },
+  "agent_surface": {
+    "schema": "config/agent_surface/aad-v1.0.schema.json"
+  },
+  "document_frontmatter": {
+    "_comment": "The file that defines a governed document's frontmatter. See `document_frontmatter.*` in docs/reference/settings.md.",
+
+    "schema": "config/document_frontmatter/document-frontmatter.schema.json"
+  },
+  "format_owners": {
+    "_comment": "Which file defines each of keel's formats. See `format_owners.*` in docs/reference/settings.md.",
+
+    "owners": {
+      "agent-surface": "agent_surface.schema",
+      "document-frontmatter": "document_frontmatter.schema",
+      "eval-case": "evals.case_schema",
+      "eval-report": "evals.report_schema",
+      "gate-record": "evidence.schema",
+      "module-header": "module_header.schema",
+      "tool-spec": "tool_spec.schema",
+      "traceability-matrix": "traceability.matrix_schema"
+    },
+    "reasons": {}
+  },
+  "module_header": {
+    "_comment": "The file that defines a module header's keys and words. See `module_header.*` in docs/reference/settings.md.",
+
+    "schema": "config/module_header/module-header.schema.json"
+  },
+  "changelog_fragments": {
+    "folder": null,
+    "categories": [],
+    "unsectioned": null
   }
 }

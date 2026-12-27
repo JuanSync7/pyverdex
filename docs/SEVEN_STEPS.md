@@ -1,13 +1,15 @@
 ---
+schema: keel-doc/1
 title: The seven steps
 kind: doc
+form: explanation
 layer: n/a
 status: stable
 owner: Juan.Kok
 summary: How each of the seven pipeline steps operates, why it exists, and how it determines coverage.
 id: seven-steps-doc
 created: 2026-06-26
-updated: 2026-06-30
+updated: 2026-12-25
 visibility: public
 canonical: true
 ---
@@ -15,9 +17,9 @@ canonical: true
 # The seven steps
 
 > **Generated file — do not edit by hand.** This document is rendered from
-> `web/src/wiki/content.ts`, the single source of truth it shares with the
+> `src/frontend/react-vite/src/wiki/content.ts`, the single source of truth it shares with the
 > pyverdex wiki (the "Understand → The seven steps" pages). Regenerate with
-> `cd web && npm run gen:docs`.
+> `cd src/frontend/react-vite && npm run gen:docs`.
 
 pyverdex runs as a **deterministic LangGraph pipeline**: seven compiled subgraphs,
 each with exactly one job. Line coverage alone proves a line *ran*, not that anything

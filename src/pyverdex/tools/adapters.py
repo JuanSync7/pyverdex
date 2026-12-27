@@ -1,4 +1,8 @@
-"""Typed adapters over the vendored deterministic tools.
+"""
+title: Vendored tool adapters
+summary: Runs each vendored tool as a subprocess module, parses its JSON output into a ToolResult, and provides the coverage and test-running helpers.
+
+Typed adapters over the vendored deterministic tools.
 
 Each adapter shells out to one vendored tool via ``python -m
 pyverdex.tools.vendored.<tool>.<tool>`` (so the tools' relative imports keep
@@ -14,7 +18,9 @@ Exit-code convention inherited from the tools: ``0`` = pass/clean,
 from __future__ import annotations
 
 import configparser
+import contextlib
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -24,6 +30,12 @@ from pathlib import Path
 from typing import Any, Optional, Protocol
 
 from pydantic import BaseModel
+
+from pyverdex.childenv import build_child_env
+
+from ..procenv import passthrough
+
+_log = logging.getLogger(__name__)
 
 _VENDORED = "pyverdex.tools.vendored"
 
@@ -62,6 +74,7 @@ def _run_module(
             cmd,
             cwd=str(cwd) if cwd else None,
             capture_output=True,
+            env=build_child_env(extra=passthrough()),
             text=True,
             timeout=timeout,
         )
@@ -109,16 +122,23 @@ class Runner(Protocol):
 
     name: str
 
-    def collect_coverage(self, project_root: Path, source_root: Path,
-                         test_root: Path, *, timeout: float = 1800.0,
-                         dynamic_contexts: bool = False) -> "ToolResult":
+    def collect_coverage(
+        self,
+        project_root: Path,
+        source_root: Path,
+        test_root: Path,
+        *,
+        timeout: float = 1800.0,
+        dynamic_contexts: bool = False,
+    ) -> "ToolResult":
         """Run the suite under coverage to leave a ``.coverage`` file in
         ``project_root``. With ``dynamic_contexts`` the run also records
         per-test line attribution (coverage.py dynamic contexts)."""
         ...
 
-    def green_run(self, root: Path, test_path: Path, *,
-                  timeout: float = 120.0) -> tuple[bool, str]:
+    def green_run(
+        self, root: Path, test_path: Path, *, timeout: float = 120.0
+    ) -> tuple[bool, str]:
         """Run one test file; return ``(passed, short_output)``."""
         ...
 
@@ -134,9 +154,11 @@ def _target_run_options(project_root: Path) -> dict[str, str]:
     target's collection options (plugins, concurrency, relative_files, omit,
     include, ...) instead of silently dropping them.
     """
-    for name, section in ((".coveragerc", "run"),
-                          ("setup.cfg", "coverage:run"),
-                          ("tox.ini", "coverage:run")):
+    for name, section in (
+        (".coveragerc", "run"),
+        ("setup.cfg", "coverage:run"),
+        ("tox.ini", "coverage:run"),
+    ):
         path = project_root / name
         if not path.exists():
             continue
@@ -145,7 +167,8 @@ def _target_run_options(project_root: Path) -> dict[str, str]:
         cp = configparser.RawConfigParser()
         try:
             cp.read(path, encoding="utf-8")
-        except configparser.Error:
+        except configparser.Error as exc:
+            _log.warning("%s: unreadable coverage settings, not applied: %s", path, exc)
             continue
         if name == ".coveragerc":  # used whenever present, even without [run]
             return dict(cp.items(section)) if cp.has_section(section) else {}
@@ -155,7 +178,12 @@ def _target_run_options(project_root: Path) -> dict[str, str]:
     if pyproject.exists():
         try:
             doc = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-        except (tomllib.TOMLDecodeError, OSError):
+        except (tomllib.TOMLDecodeError, OSError) as exc:
+            _log.warning(
+                "%s: unreadable, so its coverage settings are not applied: %s",
+                pyproject,
+                exc,
+            )
             return {}
         coverage_cfg = doc.get("tool", {}).get("coverage")
         if isinstance(coverage_cfg, dict):
@@ -164,13 +192,40 @@ def _target_run_options(project_root: Path) -> dict[str, str]:
     return {}
 
 
+# The static label of the engine's own per-test coverage run. A test's label
+# in that data is "<mark>|<test>"; no test function is named like the mark.
+PER_TEST_MARK = "pyverdex-per-test"
+
+
 def target_static_context(project_root: Path) -> str:
     """The static coverage label the target stamps on every line of a run
     (its own ``[run] context``); ``""`` when it sets none.
 
     Such a label says which run a line belongs to, not which test ran it, so
-    whoever reads per-test labels back has to take it off first."""
-    return _target_run_options(Path(project_root).resolve()).get("context", "").strip()
+    whoever reads per-test labels back has to take it off first. A label
+    written as an environment reference comes back expanded, as recorded."""
+    raw = _target_run_options(Path(project_root).resolve()).get("context", "").strip()
+    if "$" not in raw:
+        return raw
+    # coverage expands environment references when it reads its settings, in
+    # the process that runs the tests, so the recorded label is the expanded
+    # one: expand the same way, against what that process receives
+    from coverage.exceptions import CoverageException
+    from coverage.misc import substitute_variables
+
+    try:
+        # not stripped: coverage records the expanded value as it is
+        return substitute_variables(raw, build_child_env(extra=passthrough()))
+    except CoverageException as exc:
+        # a required variable the run does not receive: coverage refuses to
+        # start with this setting, so no data carries the label
+        _log.warning(
+            "%s: static coverage label %r cannot be expanded: %s",
+            project_root,
+            raw,
+            exc,
+        )
+        return ""
 
 
 def _toml_to_ini(value: Any) -> str:
@@ -195,9 +250,11 @@ def _contexts_rcfile(project_root: Path) -> Path:
     project_root = Path(project_root).resolve()
     options = _target_run_options(project_root)
     options["dynamic_context"] = "test_function"  # ours wins over any target value
-    # a static label is stamped on import-time lines too, and every line with
-    # a label is read as "a test ran this" — so the target's own is dropped
-    options.pop("context", None)
+    # The target's own static label is replaced by the engine's mark. A static
+    # label is stamped on import-time lines too, so whoever reads the data
+    # back has to take it off, and the mark says in the data itself that this
+    # run recorded per-test labels: nothing is guessed from the data's shape.
+    options["context"] = PER_TEST_MARK
     lines = ["[run]"]
     for key, value in options.items():
         lines.append(f"{key} = " + value.replace("\n", "\n    "))
@@ -212,13 +269,26 @@ class PytestRunner:
 
     name = "pytest"
 
-    def collect_coverage(self, project_root: Path, source_root: Path,
-                         test_root: Path, *, timeout: float = 1800.0,
-                         dynamic_contexts: bool = False) -> "ToolResult":
+    def collect_coverage(
+        self,
+        project_root: Path,
+        source_root: Path,
+        test_root: Path,
+        *,
+        timeout: float = 1800.0,
+        dynamic_contexts: bool = False,
+    ) -> "ToolResult":
         cmd = [
-            sys.executable, "-m", "coverage", "run",
+            sys.executable,
+            "-m",
+            "coverage",
+            "run",
             "--branch",  # record arc data so coverage_totals() can report branch %
-            f"--source={source_root}", "-m", "pytest", str(test_root), "-q",
+            f"--source={source_root}",
+            "-m",
+            "pytest",
+            str(test_root),
+            "-q",
         ]
         rcfile: Optional[Path] = None
         if dynamic_contexts:
@@ -228,34 +298,63 @@ class PytestRunner:
             try:
                 rcfile = _contexts_rcfile(project_root)
                 cmd.insert(4, f"--rcfile={rcfile}")
-            except OSError:
+            except OSError as exc:
+                _log.warning(
+                    "per-test contexts are off for this run: the coverage "
+                    "settings file could not be written: %s",
+                    exc,
+                )
                 rcfile = None
         try:
-            proc = subprocess.run(cmd, cwd=str(project_root), capture_output=True,
-                                  text=True, timeout=timeout)
-        except subprocess.TimeoutExpired:
-            return ToolResult(tool="coverage-run", returncode=124, timed_out=True,
-                              stderr=f"coverage run timed out after {timeout}s")
-        finally:
-            if rcfile is not None:
-                try:
-                    rcfile.unlink()
-                except OSError:
-                    pass
-        # pytest rc: 0 pass, 1 tests failed, 5 no tests collected — all leave a
-        # usable .coverage file, so treat anything but a hard error as runnable.
-        return ToolResult(tool="coverage-run", returncode=proc.returncode,
-                          stdout=proc.stdout, stderr=proc.stderr)
-
-    def green_run(self, root: Path, test_path: Path, *,
-                  timeout: float = 120.0) -> tuple[bool, str]:
-        try:
             proc = subprocess.run(
-                [sys.executable, "-m", "pytest", str(test_path), "-q",
-                 "-p", "no:cacheprovider"],
-                cwd=str(root), capture_output=True, text=True, timeout=timeout,
+                cmd,
+                cwd=str(project_root),
+                capture_output=True,
+                env=build_child_env(extra=passthrough()),
+                text=True,
+                timeout=timeout,
             )
         except subprocess.TimeoutExpired:
+            return ToolResult(
+                tool="coverage-run",
+                returncode=124,
+                timed_out=True,
+                stderr=f"coverage run timed out after {timeout}s",
+            )
+        finally:
+            if rcfile is not None:
+                with contextlib.suppress(OSError):  # noqa: DROP002 -- removing a scratch settings file; a leftover changes no result
+                    rcfile.unlink()
+        # pytest rc: 0 pass, 1 tests failed, 5 no tests collected — all leave a
+        # usable .coverage file, so treat anything but a hard error as runnable.
+        return ToolResult(
+            tool="coverage-run",
+            returncode=proc.returncode,
+            stdout=proc.stdout,
+            stderr=proc.stderr,
+        )
+
+    def green_run(
+        self, root: Path, test_path: Path, *, timeout: float = 120.0
+    ) -> tuple[bool, str]:
+        try:
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "pytest",
+                    str(test_path),
+                    "-q",
+                    "-p",
+                    "no:cacheprovider",
+                ],
+                cwd=str(root),
+                capture_output=True,
+                env=build_child_env(extra=passthrough()),
+                text=True,
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:  # noqa: DROP001 -- the failure is returned: False with the reason
             return False, "green-run timed out"
         except OSError as exc:  # e.g. cwd gone, interpreter/pytest missing
             return False, f"green-run could not start: {exc}"
@@ -271,7 +370,8 @@ def get_runner(name: str = "pytest") -> Runner:
         return _RUNNERS[name]
     except KeyError:
         raise ValueError(
-            f"unknown runner '{name}'; known: {sorted(_RUNNERS)}") from None
+            f"unknown runner '{name}'; known: {sorted(_RUNNERS)}"
+        ) from None
 
 
 # ---------------------------------------------------------------------------
@@ -286,6 +386,7 @@ def run_lint(
     exclude: Optional[list[str]] = None,
     timeout: float = 900.0,
 ) -> ToolResult:
+    """Run the lint reporter over a source root, optionally limited to some tools or excluding paths."""
     args = [str(source_root)]
     if tools:
         args += ["--tools", tools]
@@ -295,6 +396,7 @@ def run_lint(
 
 
 def run_secret_scan(file_path: Path, *, timeout: float = 120.0) -> ToolResult:
+    """Run the secret scanner on one file and return its JSON result."""
     return _run_module(
         "secret_scanner.secret_scanner",
         [str(file_path), "--format", "json"],
@@ -324,8 +426,12 @@ def collect_coverage(
     which test executed each line (read back by ``skills._contexts``).
     """
     return (runner or get_runner()).collect_coverage(
-        project_root, source_root, test_root, timeout=timeout,
-        dynamic_contexts=dynamic_contexts)
+        project_root,
+        source_root,
+        test_root,
+        timeout=timeout,
+        dynamic_contexts=dynamic_contexts,
+    )
 
 
 def run_coverage_gaps(
@@ -360,15 +466,31 @@ def coverage_totals(project_root: Path, source_root: Path) -> ToolResult:
     try:
         import coverage as coverage_lib
     except ImportError as exc:  # pragma: no cover - coverage is a hard dep
-        return ToolResult(tool="coverage-totals", returncode=2,
-                          stderr=f"coverage library unavailable: {exc}")
+        return ToolResult(
+            tool="coverage-totals",
+            returncode=2,
+            stderr=f"coverage library unavailable: {exc}",
+        )
 
     cov = coverage_lib.Coverage(data_file=str(Path(project_root) / ".coverage"))
     try:
         cov.load()
-    except Exception as exc:  # NoDataError and friends
-        return ToolResult(tool="coverage-totals", returncode=2,
-                          stderr=f"no coverage data: {exc}")
+    except Exception as exc:  # noqa: BLE001 - see the comment below
+        # Broad on purpose. coverage wraps most failures in its own error type
+        # but lets others through: ValueError and TypeError for a damaged
+        # setting, ImportError for a configured plugin that is not installed.
+        # Whatever the cause, a file that cannot be loaded is "no data".
+        return ToolResult(
+            tool="coverage-totals", returncode=2, stderr=f"no coverage data: {exc}"
+        )
+    # load() accepts an empty file without complaint; with nothing measured the
+    # totals below would read as a real 0%, so say "no data" instead.
+    if not cov.get_data().measured_files():
+        return ToolResult(
+            tool="coverage-totals",
+            returncode=2,
+            stderr="no coverage data: the coverage file holds no measured file",
+        )
 
     exec_lines = miss_lines = 0
     tot_branches = miss_branches = 0
@@ -383,19 +505,25 @@ def coverage_totals(project_root: Path, source_root: Path) -> ToolResult:
                 have_branch = True
                 tot_branches += numbers.n_branches
                 miss_branches += numbers.n_missing_branches
-        except Exception:
-            # Fall back to the public per-file API for lines only.
+        except Exception:  # noqa: BLE001 - see the comment below
+            # Broad on purpose. Either the private call changed shape, or the
+            # source cannot be read: Python raises SyntaxError, LookupError or
+            # UnicodeError for an encoding line before coverage wraps it. Fall
+            # back to the public per-file API for lines only.
             try:
                 analysis = cov.analysis2(str(py))
-            except Exception:
+            except Exception:  # noqa: BLE001 - same failures; skip the file
                 continue
             exec_lines += len(analysis[1])
             miss_lines += len(analysis[3])
         files += 1
 
     if files == 0:
-        return ToolResult(tool="coverage-totals", returncode=2,
-                          stderr=f"no .py files under {source_root}")
+        return ToolResult(
+            tool="coverage-totals",
+            returncode=2,
+            stderr=f"no .py files under {source_root}",
+        )
 
     covered = exec_lines - miss_lines
     data: dict[str, Any] = {
@@ -473,20 +601,37 @@ def run_import_smoke(
     cmd = [sys.executable, "-c", _IMPORT_SMOKE_SRC, str(source_root), *parts]
     try:
         proc = subprocess.run(
-            cmd, cwd=str(project_root), capture_output=True, text=True, timeout=timeout,
+            cmd,
+            cwd=str(project_root),
+            capture_output=True,
+            env=build_child_env(extra=passthrough()),
+            text=True,
+            timeout=timeout,
         )
     except subprocess.TimeoutExpired:
-        return ToolResult(tool="import-smoke", returncode=124, timed_out=True,
-                          stderr=f"import sweep timed out after {timeout}s")
+        return ToolResult(
+            tool="import-smoke",
+            returncode=124,
+            timed_out=True,
+            stderr=f"import sweep timed out after {timeout}s",
+        )
     if proc.returncode != 0:
-        return ToolResult(tool="import-smoke", returncode=2,
-                          stdout=proc.stdout, stderr=proc.stderr or "import sweep crashed")
+        return ToolResult(
+            tool="import-smoke",
+            returncode=2,
+            stdout=proc.stdout,
+            stderr=proc.stderr or "import sweep crashed",
+        )
     out = proc.stdout.strip()
     try:
         data = json.loads(out)
     except json.JSONDecodeError as exc:
-        return ToolResult(tool="import-smoke", returncode=2, stdout=proc.stdout,
-                          parse_error=f"non-JSON stdout: {exc}")
+        return ToolResult(
+            tool="import-smoke",
+            returncode=2,
+            stdout=proc.stdout,
+            parse_error=f"non-JSON stdout: {exc}",
+        )
     return ToolResult(tool="import-smoke", returncode=0, data=data, stdout=proc.stdout)
 
 
@@ -520,6 +665,7 @@ def run_branch_map(
     include_private: bool = False,
     timeout: float = 600.0,
 ) -> ToolResult:
+    """Run the branch mapper over a source root, optionally for one module or function."""
     args = [str(source_root)]
     if module:
         args += ["--module", module]
@@ -536,6 +682,7 @@ def run_boundary(
     include_internals: bool = False,
     timeout: float = 600.0,
 ) -> ToolResult:
+    """Run the boundary classifier over a source root, optionally including internal functions."""
     args = [str(source_root)]
     if include_internals:
         args.append("--include-internals")
@@ -549,6 +696,7 @@ def run_log_contract(
     ignore_patterns: Optional[str] = None,
     timeout: float = 600.0,
 ) -> ToolResult:
+    """Run the log contract validator over a source root with an optional policy file and ignore patterns."""
     args = [str(source_root)]
     if policy:
         args += ["--policy", str(policy)]
@@ -571,10 +719,16 @@ def run_assertion_quality(
     min_assertions: int = 2,
     timeout: float = 600.0,
 ) -> ToolResult:
+    """Run the assertion-quality tool over a test root with a score threshold and a minimum assertion count."""
     return _run_module(
         "assertion_quality.assertion_quality",
-        [str(test_root), "--threshold", str(threshold),
-         "--min-assertions", str(min_assertions)],
+        [
+            str(test_root),
+            "--threshold",
+            str(threshold),
+            "--min-assertions",
+            str(min_assertions),
+        ],
         timeout=timeout,
     )
 
@@ -589,11 +743,21 @@ def run_mutation(
     timeout: float = 1800.0,
     cwd: Optional[Path] = None,
 ) -> ToolResult:
-    args = [str(module_path), "--test-cmd", test_cmd,
-            "--max-lines", str(max_lines), "--timeout", str(timeout_per_mutant)]
+    """Run the mutation runner on a module, optionally one function, with a test command and time limits."""
+    args = [
+        str(module_path),
+        "--test-cmd",
+        test_cmd,
+        "--max-lines",
+        str(max_lines),
+        "--timeout",
+        str(timeout_per_mutant),
+    ]
     if function:
         args += ["--function", function]
-    return _run_module("mutation_runner.mutation_runner", args, cwd=cwd, timeout=timeout)
+    return _run_module(
+        "mutation_runner.mutation_runner", args, cwd=cwd, timeout=timeout
+    )
 
 
 def run_flakiness(
@@ -623,6 +787,7 @@ def run_hypothesis_strategies(
     public_only: bool = False,
     timeout: float = 600.0,
 ) -> ToolResult:
+    """Run the Hypothesis strategy generator over a source root, optionally for one module or function."""
     args = [str(source_root)]
     if module:
         args += ["--module", module]

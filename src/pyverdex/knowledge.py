@@ -1,4 +1,8 @@
-"""Load vendored SKILL.md / rules / protocol docs and compose system prompts.
+"""
+title: Skill knowledge loader
+summary: Reads the vendored SKILL.md, rule and protocol documents and composes the system prompt each judgment node receives.
+
+Load vendored SKILL.md / rules / protocol docs and compose system prompts.
 
 The original juansync-synapse skills *are* flowcharts-as-markdown with rule
 files. Each LLM node in the engine is given a system prompt distilled from the
@@ -9,8 +13,13 @@ the original skill's constraints without re-encoding them by hand.
 
 from __future__ import annotations
 
-from functools import lru_cache
+import logging
+from functools import (
+    lru_cache,  # noqa: TID251 -- product code cannot import the tests/ helper the rule names; these caches are keyed by the fixed set of knowledge files
+)
 from pathlib import Path
+
+_log = logging.getLogger(__name__)
 
 KNOWLEDGE_DIR = Path(__file__).resolve().parent / "knowledge"
 SKILLS_DIR = KNOWLEDGE_DIR / "skills"
@@ -34,7 +43,10 @@ def _read(path: Path) -> str:
         # strip stray NUL bytes (some upstream docs carry them; they break
         # subprocess argv and prompt encoding)
         return path.read_text(encoding="utf-8", errors="replace").replace("\x00", "")
-    except OSError:
+    except OSError as exc:
+        _log.warning(
+            "knowledge file %s is unreadable and left out of the prompt: %s", path, exc
+        )
         return ""
 
 
@@ -48,8 +60,10 @@ def load_skill_doc(skill_dir: str, *, include_rules: bool = True) -> str:
         parts.append(f"# SKILL: {skill_dir}\n\n{_read(skill_md)}")
     rules_dir = base / "rules"
     if include_rules and rules_dir.is_dir():
-        for rule in sorted(rules_dir.glob("*.md")):
-            parts.append(f"\n\n## RULE: {rule.stem}\n\n{_read(rule)}")
+        parts.extend(
+            f"\n\n## RULE: {rule.stem}\n\n{_read(rule)}"
+            for rule in sorted(rules_dir.glob("*.md"))
+        )
     return "\n".join(parts).strip()
 
 
@@ -67,6 +81,7 @@ def load_protocol(name: str) -> str:
 
 @lru_cache(maxsize=None)
 def load_tool_doc(tool: str) -> str:
+    """Return the text of the vendored documentation file for the named tool."""
     return _read(TOOLS_DIR / f"{tool}.md")
 
 

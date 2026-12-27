@@ -12,14 +12,12 @@ on:
   push:
     branches: [main]
     paths:
-      - "web/**"
+      - "src/frontend/react-vite/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -27,30 +25,38 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      # The Node major comes from config/project.json `toolchain`, as in ci.yml.
+      - id: toolchain
+        run: python3 scripts/check_toolchain.py versions >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v6
         with:
-          node-version: "20"
+          node-version: "${{ steps.toolchain.outputs.node }}"
           cache: npm
-          cache-dependency-path: web/package-lock.json
-      - run: npm ci
-      - run: npm run build
+          cache-dependency-path: src/frontend/react-vite/package-lock.json
+      # config/project.json install_sources.npm_registry, when set, is npm's
+      # --registry; null passes nothing, as in `make fe-install`.
+      - run: registry=$(python3 scripts/install_sources.py npm_registry) && npm --prefix src/frontend/react-vite ci ${registry:+--registry "$registry"}
+      - run: npm --prefix src/frontend/react-vite run build
         env:
           VITE_BASE: /pyverdex/
           VITE_OUT: dist
           VITE_STATIC_DEMO: "1"
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: web/dist
+          path: src/frontend/react-vite/dist
 
   deploy:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Only this job may publish: the build job reads the repository and no more.
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

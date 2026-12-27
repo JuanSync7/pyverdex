@@ -1,4 +1,8 @@
-"""`lint` subgraph — the static-analysis stage (deterministic).
+"""
+title: Lint subgraph
+summary: Runs the vendored lint reporter over the source root and records the findings without failing the run.
+
+`lint` subgraph — the static-analysis stage (deterministic).
 
 Mirrors the test-lint SKILL.md flowchart:
 ``[SCAN] -> [RUN-LINTERS] -> [AGGREGATE] -> [EMIT]``. Runs the vendored
@@ -9,16 +13,21 @@ records a LintReport. Classifies only — never fails the build on findings.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 
 from ..config import Config
-from ..state import EngineState
+from ..procenv import declare_passthrough
+from ..state import EngineGraph, EngineState
 from ..tools import adapters
 
 
-def build_lint_graph(config: Config):
-    def run_linters(state: EngineState) -> dict:
+def build_lint_graph(config: Config) -> EngineGraph:
+    """Build the lint stage subgraph that records a lint report."""
+    declare_passthrough(config.child_env_passthrough)
+
+    def run_linters(state: EngineState) -> dict[str, Any]:
         source = Path(state["source_root"])
         res = adapters.run_lint(source)
         if not res.ok:
@@ -31,11 +40,13 @@ def build_lint_graph(config: Config):
         errs = report.get("total_errors", 0)
         return {
             "lint_report": report,
-            "log": [f"lint: {total} issues ({errs} errors) across "
-                    f"{len(report.get('summaries', []))} tools"],
+            "log": [
+                f"lint: {total} issues ({errs} errors) across "
+                f"{len(report.get('summaries', []))} tools"
+            ],
         }
 
-    def emit(state: EngineState) -> dict:
+    def emit(state: EngineState) -> dict[str, Any]:
         # lint never hard-gates; findings are surfaced to fix/audit downstream
         return {"log": ["lint: report emitted -> lint_report"]}
 

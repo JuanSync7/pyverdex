@@ -1,13 +1,15 @@
 ---
+schema: keel-doc/1
 title: Roadmap — pyverdex as the Python verification frontend
 kind: doc
+form: reference
 layer: cross-cutting
 status: draft
 owner: Juan.Kok
 summary: The ordered slices, open owner questions and found gaps for turning pyverdex into playbooks plus a deterministic measure-judge-loop layer (ADR 0009).
 id: roadmap
 created: 2026-11-24
-updated: 2026-11-26
+updated: 2026-12-27
 visibility: public
 canonical: true
 ---
@@ -102,6 +104,28 @@ position, in place of inferring it from recorded lines (it would replace the
 line rule PR #15 merged with). **Frozen:** new judgment-loop features until S1
 to S4 land (ADR P4).
 
+## In progress
+
+- **Keel adoption (Q9), on its branch, not merged.** The template is applied
+  at its current head and the tree follows it. Every step of `make verify`
+  passes except one test in `make test`:
+  `test_settings_rows_list_every_environment_variable`. It reports the
+  environment reads inside the helper copy the template itself generates under
+  `src/pyverdex/childenv/`. That copy is held byte-identical to files the
+  template already excuses, but excusing the two copied files needs two more
+  entries than the gate's limit allows, and this test does not use the
+  baseline. It is a fault in the template, reported to its maintainer; this
+  project cannot make it pass without editing a test the template owns.
+  `config/gate-baseline.json` records what the gates still find and turns
+  each into a failure on the date `config/project.json`
+  `expiring_tier.expires` holds: the environment and pattern findings in that
+  helper copy, and the design records written before the template asked for an
+  "Alternatives considered" section (the alternatives were not recorded then,
+  and are not invented now).
+- **The sync script (R17).** It is a Python script now
+  (`scripts/sync_vendor.py`), because the template's shell gates need tools
+  this project has no other use for. Retiring it is still S0b.
+
 ## Done
 
 - **Baseline on main, each gate run inside the isolation wrapper:** structure
@@ -119,16 +143,22 @@ to S4 land (ADR P4).
   label is no longer credited as a test, source with a byte order mark or a
   coding line is read, and an unmeasured count is exported as unknown, not
   zero. Open, and merged with the owner's agreement:
-  - a generator body a test resumes reads as a measured zero;
   - a function and a method with one name share a key;
   - `m.py` and `m/__init__.py` share a module name;
-  - a static label written as an environment reference is compared
-    unexpanded, so with per-test contexts off it is still credited;
-  - a static label spelled exactly like a test's full name removes that
-    test's attribution;
   - the copied-in boundary detector skips files with a byte order mark or a
     non-UTF-8 encoding.
 
+- **Three of those open points closed.** A generator or coroutine can be
+  entered outside a test and continued inside one without a trace, so it
+  reads "did not run" only when its first line ran under no label at all;
+  entered outside a test, it reads unknown. A static label written as an
+  environment reference is compared in its expanded form, expanded against
+  what the test run's process receives. The engine's own per-test run stamps
+  its own mark in place of the target's static label, so which run recorded
+  the data is read from the data: a test spelled like the target's label is
+  kept, and a label from another run that was combined in is never a test.
+  The two that remain need the join key queued above; the last is in the
+  copied-in tools, whose home is the playbook pack (S0b).
 - ADR 0009 drafted (status: proposed); rulings R1 to R24 recorded.
 - Read-only audits of both sides: the older test skills against the current
   playbooks, and this code against the playbook check contract.

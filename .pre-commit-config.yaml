@@ -1,0 +1,88 @@
+# Install once:  pip install -e ".[dev]" (it carries pre-commit) && pre-commit install
+# Installs pre-commit checks and the commit-msg subject hook.
+# The secret scanner once per checkout:  make secrets-install (fetches the
+# pinned release once per machine; the commit hook below refuses until then)
+# Each hook below is a thin TRIGGER (an adapter) that fires a doer;
+# the doer's logic lives in scripts/ or the tool, never inline here.
+default_install_hook_types: [pre-commit, commit-msg]
+default_stages: [pre-commit]
+repos:
+  - repo: local
+    hooks:
+      - id: commit-subject
+        name: commit subject policy
+        entry: python3 scripts/commit_subject.py --message-file
+        language: system
+        stages: [commit-msg]
+      - id: structure
+        name: structure & frontmatter conventions
+        entry: python3 scripts/check_structure.py
+        language: system
+        pass_filenames: false
+        always_run: true
+        verbose: true
+      - id: eslint
+        name: eslint (frontend)
+        entry: make lint-fe
+        language: system
+        pass_filenames: false
+        verbose: true
+        files: \.(ts|tsx|js|jsx|astro)$
+      - id: cdmon
+        name: cdmon code-doc drift (config opts in; missing opted-in cdmon refuses)
+        entry: python3 scripts/cdmon_sync.py --check
+        language: system
+        pass_filenames: false
+        always_run: true
+        verbose: true
+      # These two import the project's own packages, so scripts/project_python.py
+      # starts them with the checkout's .venv, whatever python3 git's PATH holds.
+      - id: aad-schema
+        name: AAD schema in sync with the model (fails naming the extra if pydantic is absent, and how to build .venv without one)
+        entry: python3 scripts/project_python.py scripts/agent_surface/generate_aad_schema.py --check
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: openapi
+        name: openapi.json in sync with the app (fails naming the extra if FastAPI is absent, and how to build .venv without one)
+        entry: python3 scripts/project_python.py api/rest_fastapi/export_openapi.py --check
+        language: system
+        pass_filenames: false
+        always_run: true
+        verbose: true
+      - id: doc-review
+        name: doc review (stale stamps fail; unresolved mentions are advisory; no git is a stated skip)
+        entry: python3 scripts/jobs/review_docs.py --strict
+        language: system
+        pass_filenames: false
+        always_run: true
+        verbose: true
+      # Every commit runs this one over the index git hands the hook: a
+      # credential-shaped value in what the commit adds is refused, printed as
+      # file, line and rule, never the value. A local hook, so pre-commit
+      # builds nothing: it runs the program `make secrets-install` fetched,
+      # checked by sha256 and recorded, which needs no Go toolchain. No
+      # always_run: pre-commit skips it when a commit adds or changes no file.
+      # `pre-commit run --all-files` runs it with nothing staged, and then it
+      # scans every commit instead, so it never passes, or fails, over zero
+      # files.
+      - id: secret-scan
+        name: secret scan (staged, or every commit when nothing is staged)
+        entry: python3 scripts/scan_secrets.py --staged-or-history
+        language: system
+        pass_filenames: false
+      # Runs nothing: its line in the output is the point. The hooks above are
+      # the fast checks, and a commit they pass can still fail `make verify`.
+      - id: not-checked
+        name: "types and tests are not checked at commit: run `make verify`"
+        entry: "true"
+        language: system
+        pass_filenames: false
+        always_run: true
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    # Must equal the `ruff==` pin in pyproject.toml's `dev` extra: a hook that
+    # runs a different ruff than the gate reports the gate's output as a defect.
+    rev: v0.15.18
+    hooks:
+      - id: ruff
+      - id: ruff-format

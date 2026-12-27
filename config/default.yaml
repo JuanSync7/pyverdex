@@ -60,3 +60,10 @@ stages:
   evaluate:  { enabled: true,  gate: auto }
   integrate: { enabled: true,  gate: gated }
   report:    { enabled: true,  gate: auto }
+
+# Every process the engine starts (the tools, the test runs, the claude CLI,
+# the web terminal) gets an allowlisted environment, not the caller's whole
+# one. Name here any extra variable your tests need; the report lists the names.
+# Read only from the operator's config file or PYVERDEX_CHILD_ENV_PASSTHROUGH,
+# never from the settings of the project being audited.
+child_env_passthrough: []

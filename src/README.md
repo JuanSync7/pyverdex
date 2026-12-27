@@ -1,29 +1,32 @@
 ---
+schema: keel-doc/1
 title: Source
-kind: readme
+kind: package
 layer: n/a
-status: stable
-owner: Juan.Kok
-summary: All production source. Migrating from src/pyverdex to the Keel src/{frontend,backend,shared,app} layout.
+status: template
+owner: TBD
+public_api: none
+tags: []
+summary: All production source, split by layer.
 id: src-readme
-created: 2026-06-26
-updated: 2026-06-26
+created: 2026-06-17
+updated: 2026-12-08
 visibility: public
 canonical: true
 ---
-# `src/`
 
-All production source. The engine currently lives in the single package
-**`src/pyverdex/`** (the LangGraph pipeline, the `skills/` subgraphs, the
-deterministic `tools/`, the `report/` builder, the FastAPI `server/`, and the
-`models.py`/`config.py`/`backends.py` support modules).
+# Source
 
-Under the [Keel migration](../docs/adr/0001-adopt-project-keel-structure.md)
-this becomes:
+All production source, split by layer.
 
-- `src/backend/` — the engine (domain/services), `__init__.py`-as-API.
-- `src/frontend/` — the UI (today the Vite/React app in `../web/`).
-- `src/shared/` — contracts/types used by both.
-- `src/app/` — the CLI / composition root.
+Layers (see `CONVENTIONS.md`):
 
-See [`CONVENTIONS.md`](../CONVENTIONS.md) for the boundary rules.
+- `frontend/` — UI / client.
+- `backend/` — server, domain, services.
+- `shared/` — contracts/types used by both FE and BE.
+- `app/` — composition root: entrypoints, wiring, CLI/`__main__`.
+
+Dependency direction: `app/` → (`frontend/`, `backend/`) → `shared/`.
+`shared/` depends on nothing else here. `frontend/` and `backend/`
+never import each other directly — they meet through `shared/`
+contracts and the `app/` wiring.

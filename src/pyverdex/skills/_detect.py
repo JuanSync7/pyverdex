@@ -1,4 +1,8 @@
-"""Semantic boundary detection (import/AST based).
+"""
+title: Semantic boundary detection
+summary: Classifies a module's boundary category and lifecycle pattern from the frameworks it imports, falling back to the filename heuristic when none are found.
+
+Semantic boundary detection (import/AST based).
 
 ``evaluate``'s filename heuristic (``_category``) guesses a boundary's category
 from substrings in its dotted *module name* — so a handler module that in fact
@@ -23,7 +27,9 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
+
+from ._skips import Skipped, note
 
 # (category, import-name tells) in PRIORITY order: the first category with any
 # tell that names (or prefixes) an imported module wins. db/queue are more
@@ -31,20 +37,62 @@ from typing import Optional
 # module touches several — e.g. a repository that imports both sqlalchemy and
 # httpx classifies as db. See ADR 0003 for the precedence rationale.
 _FRAMEWORK_SIGNS: list[tuple[str, tuple[str, ...]]] = [
-    ("db", ("sqlalchemy", "psycopg2", "psycopg", "pymongo", "asyncpg", "sqlite3",
-            "django.db", "mysql", "motor", "aiomysql", "aiosqlite", "redis")),
-    ("queue", ("celery", "kombu", "pika", "dramatiq", "kafka", "confluent_kafka",
-               "aiokafka", "temporalio")),
+    (
+        "db",
+        (
+            "sqlalchemy",
+            "psycopg2",
+            "psycopg",
+            "pymongo",
+            "asyncpg",
+            "sqlite3",
+            "django.db",
+            "mysql",
+            "motor",
+            "aiomysql",
+            "aiosqlite",
+            "redis",
+        ),
+    ),
+    (
+        "queue",
+        (
+            "celery",
+            "kombu",
+            "pika",
+            "dramatiq",
+            "kafka",
+            "confluent_kafka",
+            "aiokafka",
+            "temporalio",
+        ),
+    ),
     ("cli", ("click", "typer", "argparse")),
-    ("api", ("fastapi", "flask", "starlette", "requests", "httpx", "aiohttp",
-             "boto3", "openai", "urllib3", "grpc")),
+    (
+        "api",
+        (
+            "fastapi",
+            "flask",
+            "starlette",
+            "requests",
+            "httpx",
+            "aiohttp",
+            "boto3",
+            "openai",
+            "urllib3",
+            "grpc",
+        ),
+    ),
 ]
 
 # Canonical category → default lifecycle pattern (LifecyclePattern enum values).
 # Single source of truth: evaluate imports this for its filename-fallback path.
 CATEGORY_PATTERN: dict[str, str] = {
-    "db": "transaction-rollback", "api": "vcrpy", "queue": "celery-test-harness",
-    "file": "tmp_path", "cli": "subprocess-capture",
+    "db": "transaction-rollback",
+    "api": "vcrpy",
+    "queue": "celery-test-harness",
+    "file": "tmp_path",
+    "cli": "subprocess-capture",
 }
 
 # Per-category pattern refinements, applied ONLY when that category won precedence
@@ -99,8 +147,10 @@ def _uses_ddl(imported: set[str], tree: ast.AST) -> bool:
     or a create_all/drop_all call."""
     if _matches(imported, "alembic"):
         return True
-    return any(isinstance(node, ast.Attribute) and node.attr in _DDL_ATTRS
-               for node in ast.walk(tree))
+    return any(
+        isinstance(node, ast.Attribute) and node.attr in _DDL_ATTRS
+        for node in ast.walk(tree)
+    )
 
 
 def _pattern_for(category: str, imported: set[str], tree: ast.AST) -> str:
@@ -127,7 +177,7 @@ def detect_boundary(module: str, source_root: Path) -> Optional[tuple[str, str]]
         return None
     try:
         tree = ast.parse(path.read_text(encoding="utf-8"))
-    except (SyntaxError, OSError, UnicodeDecodeError, ValueError):
+    except (SyntaxError, OSError, UnicodeDecodeError, ValueError):  # noqa: DROP001 -- None sends the caller to its filename heuristic; the edge map names the unreadable file in the report
         return None
     imported = _imported_names(tree)
     for category, tells in _FRAMEWORK_SIGNS:
@@ -147,8 +197,14 @@ def detect_framework(module: str, source_root: Path) -> Optional[str]:
 
 # Conventional factory names, plus: any top-level function whose body
 # CONSTRUCTS a framework app object counts even under another name.
-_FACTORY_NAMES = {"create_app", "make_app", "build_app", "get_app",
-                  "build_container", "main"}
+_FACTORY_NAMES = {
+    "create_app",
+    "make_app",
+    "build_app",
+    "get_app",
+    "build_container",
+    "main",
+}
 _APP_CONSTRUCTORS = {"FastAPI", "Flask", "Starlette", "Celery", "Typer"}
 
 # You don't boot code you don't own: vendored/third-party trees ship their own
@@ -168,20 +224,26 @@ def _constructs_app(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> Optional[str]
     stack: list[ast.AST] = list(fn.body)
     while stack:
         node = stack.pop()
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef,
-                             ast.ClassDef, ast.Lambda)):
+        if isinstance(
+            node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+        ):
             continue  # nested scope constructs are its own, not ours
         if isinstance(node, ast.Call):
             target = node.func
-            name = target.attr if isinstance(target, ast.Attribute) else (
-                target.id if isinstance(target, ast.Name) else None)
+            name = (
+                target.attr
+                if isinstance(target, ast.Attribute)
+                else (target.id if isinstance(target, ast.Name) else None)
+            )
             if name in _APP_CONSTRUCTORS:
                 return name
         stack.extend(ast.iter_child_nodes(node))
     return None
 
 
-def detect_app_factories(source_root: Path) -> list[dict]:
+def detect_app_factories(
+    source_root: Path, *, skipped: Optional[Skipped] = None
+) -> list[dict[str, Any]]:
     """Composition-root candidates: top-level functions with a conventional
     factory name OR that construct a framework app object in their body.
 
@@ -192,7 +254,7 @@ def detect_app_factories(source_root: Path) -> list[dict]:
     from ._edges import _module_name
     from ._lines import ModuleCode, read_source
 
-    factories: list[dict] = []
+    factories: list[dict[str, Any]] = []
     root = Path(source_root)
     for py in sorted(root.rglob("*.py")):
         if _VENDORED_DIRS.intersection(py.relative_to(root).parts):
@@ -200,7 +262,8 @@ def detect_app_factories(source_root: Path) -> list[dict]:
         try:
             source = read_source(py)
             tree = ast.parse(source, filename=str(py))
-        except (SyntaxError, OSError, ValueError):
+        except (SyntaxError, OSError, ValueError) as exc:
+            note(skipped, py, "boot smoke", exc)
             continue
         module = _module_name(py, root)
         code: Optional[ModuleCode] = None
@@ -213,20 +276,32 @@ def detect_app_factories(source_root: Path) -> list[dict]:
                 if code is None:
                     code = ModuleCode(source)
                 anchors = code.function_anchors(node)
-                factories.append({
-                    "module": module, "function_name": node.name,
-                    "line_start": node.lineno, "line_end": end,
-                    # lines only the factory's own code can emit: one of them
-                    # running under a test proves the factory ran (_lines)
-                    "body_lines": sorted(anchors.lines),
-                    # the line a call always emits first, when it is one of
-                    # those; None -> "not executed" cannot be claimed
-                    "entry_line": anchors.entry,
-                    "reason": (f"constructs:{constructed}" if constructed
-                               else "factory-name"),
-                })
+                factories.append(
+                    {
+                        "module": module,
+                        "function_name": node.name,
+                        "line_start": node.lineno,
+                        "line_end": end,
+                        # lines only the factory's own code can emit: one of them
+                        # running under a test proves the factory ran (_lines)
+                        "body_lines": sorted(anchors.lines),
+                        # the line a call always emits first, when it is one of
+                        # those; None -> "not executed" cannot be claimed
+                        "entry_line": anchors.entry,
+                        "resumable": anchors.resumable,
+                        "reason": (
+                            f"constructs:{constructed}"
+                            if constructed
+                            else "factory-name"
+                        ),
+                    }
+                )
     return factories
 
 
-__all__ = ["detect_boundary", "detect_framework", "detect_app_factories",
-           "CATEGORY_PATTERN"]
+__all__ = [
+    "detect_boundary",
+    "detect_framework",
+    "detect_app_factories",
+    "CATEGORY_PATTERN",
+]
