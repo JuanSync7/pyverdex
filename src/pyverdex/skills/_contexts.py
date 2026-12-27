@@ -198,9 +198,14 @@ def recorded_lines(
                 continue
         except OSError:  # noqa: DROP001 -- a measured path that no longer resolves cannot be under the source root
             continue
-        result.setdefault(_module_name(resolved, src), set()).update(
-            data.lines(fpath) or ()
-        )
+        try:
+            recorded = data.lines(fpath)
+        except coverage_lib.CoverageException as exc:
+            # The file opened and listed its modules, then failed on a line
+            # query. Part of an answer would read as "these lines never ran".
+            _log.warning("coverage data could not be queried: %s", exc)
+            return None
+        result.setdefault(_module_name(resolved, src), set()).update(recorded or ())
     return result or None
 
 
