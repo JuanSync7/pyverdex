@@ -21,14 +21,23 @@ import ast
 import contextlib
 import itertools
 import sys
+import tempfile
 import textwrap
 from typing import Callable, Optional
 
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from hypothesis.configuration import set_hypothesis_home_dir
 
 from pyverdex.skills import failpaths as _failpaths
 from pyverdex.skills import lines as _lines
+
+# Hypothesis keeps its example store and its constants cache in a home folder,
+# by default `.hypothesis` in the working folder, which is the checkout. On a
+# fresh clone the first test here would create it there, and a test may write
+# only to scratch. tempfile already points at the session's scratch root, which
+# the session removes.
+set_hypothesis_home_dir(tempfile.mkdtemp(prefix="hypothesis-home-"))
 
 LABEL = "test_mod.test_x"
 
