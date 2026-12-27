@@ -8,6 +8,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from pyverdex.config import Config, GateMode, StageName
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 
 def test_defaults():

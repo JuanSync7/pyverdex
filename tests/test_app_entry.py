@@ -11,6 +11,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
+
 _ROOT = Path(__file__).resolve().parents[1]
 
 

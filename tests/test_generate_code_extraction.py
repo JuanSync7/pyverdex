@@ -6,6 +6,9 @@ summary: Checks that the code block is taken out of a model's reply whatever pro
 import pytest
 
 from pyverdex.skills import generate
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 _F = "```"
 

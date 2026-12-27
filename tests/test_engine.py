@@ -12,6 +12,9 @@ from pathlib import Path
 from langgraph.types import Command
 
 from pyverdex.graph import build_engine, initial_state, make_checkpointer
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 
 def test_deterministic_run_detects_line_gap(deterministic_cfg):

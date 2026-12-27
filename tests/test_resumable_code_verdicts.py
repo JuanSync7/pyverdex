@@ -8,6 +8,9 @@ from pathlib import Path
 
 from pyverdex.skills import boot, lines
 from pyverdex.tools import adapters
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 _SRC = (
     "def create_app():\n"  # 1

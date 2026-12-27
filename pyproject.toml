@@ -17,10 +17,7 @@ requires-python = ">=3.11"
 dependencies = [
     "anthropic>=0.111.0",
     "bandit>=1.9.4",
-    # Below 7.18: from that release coverage opens its data file by a `file:`
-    # name, which the test isolation guard cannot tell from a file in the
-    # working folder, so every test that reads coverage data is refused.
-    "coverage>=7.14.2,<7.18",
+    "coverage>=7.14.2",
     "detect-secrets>=1.5.0",
     "fastapi>=0.138.0",
     "freezegun>=1.5.5",

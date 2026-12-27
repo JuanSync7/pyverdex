@@ -22,6 +22,9 @@ from pyverdex.skills.evaluate import (
 )
 from pyverdex.tools import adapters
 from pyverdex.tools.adapters import PytestRunner, ToolResult
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 
 def _src(tmp_path: Path, files: dict[str, str]) -> Path:

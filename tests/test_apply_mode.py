@@ -12,6 +12,9 @@ from pathlib import Path
 from pyverdex.backends import FakeBackend, backend_available
 from pyverdex.config import Config, GateMode, StageConfig, StageName
 from pyverdex.graph import build_engine, initial_state
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 STRONG_TEST = '''\
 """Covers the negative and zero branches of classify."""

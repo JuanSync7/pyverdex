@@ -11,6 +11,9 @@ the sample project, and the graceful-degradation path when there is no data.
 from __future__ import annotations
 
 from pyverdex.tools import adapters
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 
 def test_coverage_totals_whole_codebase(sample_root):

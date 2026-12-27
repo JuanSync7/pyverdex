@@ -11,6 +11,9 @@ import pytest
 from pyverdex import procenv
 from pyverdex.skills import boot, contexts
 from pyverdex.tools import adapters
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 
 @pytest.fixture(autouse=True)

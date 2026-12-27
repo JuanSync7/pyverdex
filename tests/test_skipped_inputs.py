@@ -17,6 +17,9 @@ from pyverdex.skills import (
     skips,
 )
 from pyverdex.skills.audit import build_audit_graph
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 GOOD = "def helper():\n    return 1\n\n\ndef top():\n    return helper()\n"
 BROKEN = "def (:\n"

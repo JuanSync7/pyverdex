@@ -27,6 +27,9 @@ from pyverdex.models import DimensionStatus
 from pyverdex.report.builder import build_unified_report
 from pyverdex.skills.audit import build_audit_graph
 from pyverdex.skills.integrate import build_integrate_graph
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 # --- gap #1: audit really produces boundary_report + log_contract_report ----
 

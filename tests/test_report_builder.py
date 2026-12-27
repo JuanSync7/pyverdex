@@ -10,6 +10,9 @@ from __future__ import annotations
 from pyverdex.config import Config
 from pyverdex.models import DimensionStatus
 from pyverdex.report.builder import build_unified_report
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 
 def _state() -> dict:

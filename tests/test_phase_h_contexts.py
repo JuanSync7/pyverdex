@@ -30,6 +30,9 @@ from pyverdex.skills import contexts as _contexts
 from pyverdex.skills.audit import build_audit_graph
 from pyverdex.tools import adapters
 from pyverdex.tools.adapters import _contexts_rcfile, _target_run_options
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 # --- fixture: the spike project (known line numbers matter below) -----------
 

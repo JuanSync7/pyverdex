@@ -13,6 +13,9 @@ import pytest
 
 from pyverdex.skills import contexts, edge_coverage
 from pyverdex.tools import adapters
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 _BAD = {
     "garbage": b"this is not a coverage database\n" * 8,

@@ -18,6 +18,9 @@ from pyverdex.graph import build_engine, initial_state
 from pyverdex.skills.integrate import build_integrate_graph
 from pyverdex.tools import adapters
 from pyverdex.tools.adapters import ToolResult
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 CAND = {
     "module": "sample.calc",

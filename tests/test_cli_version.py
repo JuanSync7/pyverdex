@@ -10,6 +10,9 @@ import importlib.metadata
 import pytest
 
 from pyverdex import cli
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 
 @pytest.mark.parametrize(

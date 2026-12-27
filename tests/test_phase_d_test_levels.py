@@ -21,6 +21,9 @@ from pyverdex.skills.audit import build_audit_graph
 from pyverdex.skills.generate import build_generate_graph
 from pyverdex.skills.integrate import build_integrate_graph
 from pyverdex.tools import adapters
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 REPO = Path(__file__).resolve().parents[1]
 SAMPLE = REPO / "examples" / "sample_project"

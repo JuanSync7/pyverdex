@@ -17,6 +17,9 @@ from pyverdex.discovery import discover_config
 from pyverdex.report.builder import build_unified_report
 from pyverdex.skills.fix import build_fix_graph
 from pyverdex.tools import adapters
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 SECRET = "PYVERDEX_TEST_NOT_ALLOWED"
 

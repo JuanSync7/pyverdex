@@ -122,11 +122,6 @@ to S4 land (ADR P4).
   helper copy, and the design records written before the template asked for an
   "Alternatives considered" section (the alternatives were not recorded then,
   and are not invented now).
-- **Coverage is held below 7.18.** From that release coverage opens its data
-  file by a `file:` name, which the template's test isolation guard refuses
-  for every test that reads coverage data. The engine has not been run against
-  7.18 or later. Lifting the limit needs the guard to accept such a name, or
-  those tests to run from a scratch working folder.
 - **The sync script (R17).** It is a Python script now
   (`scripts/sync_vendor.py`), because the template's shell gates need tools
   this project has no other use for. Retiring it is still S0b.

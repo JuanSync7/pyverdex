@@ -31,6 +31,9 @@ from hypothesis.configuration import set_hypothesis_home_dir
 
 from pyverdex.skills import failpaths as _failpaths
 from pyverdex.skills import lines as _lines
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 # Hypothesis keeps its example store and its constants cache in a home folder,
 # by default `.hypothesis` in the working folder, which is the checkout. On a

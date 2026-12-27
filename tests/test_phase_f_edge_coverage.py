@@ -21,6 +21,9 @@ from pyverdex.skills import (
     edge_coverage,
 )
 from pyverdex.skills.audit import build_audit_graph
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 
 def _src(tmp_path: Path, files: dict[str, str]) -> Path:

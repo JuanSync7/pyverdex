@@ -9,6 +9,9 @@ from pathlib import Path
 import coverage
 
 from pyverdex.skills import contexts
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 
 def _damaged(tmp_path: Path) -> tuple[Path, Path]:

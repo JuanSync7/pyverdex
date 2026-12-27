@@ -20,6 +20,9 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from pyverdex.server import create_app
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 warnings.filterwarnings("ignore")
 REPO = Path(__file__).resolve().parents[1]

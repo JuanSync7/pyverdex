@@ -28,6 +28,9 @@ from pyverdex.skills import detect as _detect
 from pyverdex.skills import failpaths as _failpaths
 from pyverdex.skills.audit import build_audit_graph
 from pyverdex.tools import adapters
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 # --- handler enumeration (pure AST) ------------------------------------------
 

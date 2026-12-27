@@ -19,6 +19,9 @@ from pyverdex.models import DimensionStatus
 from pyverdex.report.builder import build_unified_report
 from pyverdex.skills import realness as _realness
 from pyverdex.skills.audit import build_audit_graph
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 
 def _classify(

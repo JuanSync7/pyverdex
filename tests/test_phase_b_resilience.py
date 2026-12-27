@@ -14,6 +14,9 @@ from pyverdex.backends import FakeBackend
 from pyverdex.config import Config, GateMode, StageConfig, StageName
 from pyverdex.skills.generate import _assertion_weakness
 from pyverdex.skills.integrate import build_integrate_graph
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 # --- B2: LLM retry / backoff ----------------------------------------------
 

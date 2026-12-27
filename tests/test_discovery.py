@@ -13,6 +13,9 @@ from pyverdex.discovery import (
     discover_config,
     project_info,
 )
+from scratch_cwd import (
+    scratch_cwd,  # noqa: F401 -- autouse: this file's tests run from a scratch working folder
+)
 
 REPO = Path(__file__).resolve().parents[1]
 
