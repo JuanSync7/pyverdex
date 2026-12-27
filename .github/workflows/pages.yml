@@ -27,22 +27,20 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: src/frontend/react-vite
     steps:
       - uses: actions/checkout@v7
       # The Node major comes from config/project.json `toolchain`, as in ci.yml.
       - id: toolchain
-        working-directory: .
         run: python3 scripts/check_toolchain.py versions >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v6
         with:
           node-version: "${{ steps.toolchain.outputs.node }}"
           cache: npm
           cache-dependency-path: src/frontend/react-vite/package-lock.json
-      - run: npm ci
-      - run: npm run build
+      # config/project.json install_sources.npm_registry, when set, is npm's
+      # --registry; null passes nothing, as in `make fe-install`.
+      - run: registry=$(python3 scripts/install_sources.py npm_registry) && npm --prefix src/frontend/react-vite ci ${registry:+--registry "$registry"}
+      - run: npm --prefix src/frontend/react-vite run build
         env:
           VITE_BASE: /pyverdex/
           VITE_OUT: dist
